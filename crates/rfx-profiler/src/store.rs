@@ -58,6 +58,13 @@ pub struct WorkloadEntry {
     pub timed_exits_this_tick: u64,
     /// `true` tant que l'entree porte des mesures.
     pub live: bool,
+    /// `true` tant que l'entree figure dans la liste des unites a consolider a chaque
+    /// tick (ADR-076). Une unite muette, froide et dont les moyennes sont retombees a
+    /// zero en sort, et n'est plus lue par la cloture du tick.
+    pub in_active: bool,
+    /// Dernier tick ou cette entree a ete consolidee : evite de la compter deux fois si
+    /// une eviction suivie d'une reprise l'a inscrite en double.
+    pub consolidated_tick: u64,
 }
 
 impl WorkloadEntry {
@@ -82,6 +89,8 @@ impl WorkloadEntry {
             timed_ns_this_tick: 0,
             timed_exits_this_tick: 0,
             live: true,
+            in_active: false,
+            consolidated_tick: 0,
         }
     }
 
@@ -180,6 +189,8 @@ impl WorkloadEntry {
         self.alloc_bytes_this_tick = 0;
         self.timed_ns_this_tick = 0;
         self.timed_exits_this_tick = 0;
+        self.in_active = false;
+        self.consolidated_tick = 0;
         self.live = false;
     }
 }

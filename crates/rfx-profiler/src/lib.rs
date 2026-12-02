@@ -58,6 +58,14 @@ pub const DEFAULT_MAX_WORKLOADS: usize = 20_000;
 /// de la table des niveaux a Java.
 const COMFORTABLE_TICKS_BEFORE_RAISE: u32 = 100;
 
+/// En deca de cette valeur, une moyenne mobile est tenue pour nulle (ADR-076) : une unite
+/// muette dont toutes les moyennes y sont retombees sort de la consolidation du tick.
+const SETTLED_EWMA_EPSILON: f64 = 1e-3;
+
+/// Nombre de ticks sur lesquels toutes les entrees sont examinees pour decouvrir une
+/// unite active que `ingest` n'aurait pas inscrite (ADR-076).
+const SCAN_SPAN_TICKS: u64 = 64;
+
 /// Plafond d'appels par tick au-dela duquel une sonde est eteinte (ADR-038).
 ///
 /// Sous `heavy`, six methodes vanilla faisaient de 1 055 a 8 187 appels par tick, et les
@@ -171,6 +179,19 @@ pub struct Profiler {
     levels_dirty: bool,
     /// Releve tick par tick de quelques unites, pour la chaine de mesure (ADR-069).
     tracer: trace::TickTracer,
+    /// Unites a consolider a chaque tick : celles qui ont recu une mesure, celles qui ne
+    /// sont pas froides, celles dont une moyenne n'est pas retombee a zero (ADR-076).
+    active: Vec<u32>,
+    /// Tampon de reserve de `active`, echange a chaque tick pour ne rien allouer (R-320).
+    scratch: Vec<u32>,
+    /// Unites consolidees au tick qui vient de se clore : la liste que parcourt
+    /// l'adaptation des sondes, y compris celles qui viennent de sortir de `active`.
+    processed: Vec<u32>,
+    /// Prochaine entree a examiner pour la decouverte des unites actives non inscrites.
+    scan_cursor: usize,
+    /// Plafond de sonde du dernier passage de l'adaptation : s'il change, toutes les
+    /// unites sont relues, car chacune peut devoir changer de niveau.
+    last_probe_cap: Option<ProbeLevel>,
 }
 
 impl Profiler {
@@ -210,6 +231,11 @@ impl Profiler {
             level_changes: 0,
             levels_dirty: false,
             tracer: trace::TickTracer::default(),
+            active: Vec::new(),
+            scratch: Vec::new(),
+            processed: Vec::new(),
+            scan_cursor: 0,
+            last_probe_cap: None,
         }
     }
 
@@ -236,6 +262,16 @@ impl Profiler {
     /// affecter le jeu.
     pub fn register(&mut self, work_id: rfx_model::WorkId) -> Option<u32> {
         let probe_id = self.store.register(work_id)?;
+        // Les listes d'unites actives ne doivent jamais grandir pendant le jeu (R-320) :
+        // la capacite se prend ici, au chargement des classes. Deux fois le nombre
+        // d'entrees, car une eviction suivie d'une reprise peut inscrire une unite deux
+        // fois avant que la cloture du tick ne dedoublonne.
+        let wanted_capacity = self.store.allocated_count().saturating_mul(2);
+        for list in [&mut self.active, &mut self.scratch, &mut self.processed] {
+            if list.capacity() < wanted_capacity {
+                list.reserve(wanted_capacity - list.len());
+            }
+        }
         // Une unite dont rien n'est connu est traitee comme froide : le compteur, et
         // rien de plus, sous le plafond de l'etat courant. Attendre la fin du tick
         // pour armer la sonde perdrait les mesures du tick en cours.
@@ -246,6 +282,10 @@ impl Profiler {
         let wanted = ProbeLevel::for_heat(Heat::Cold).min(self.probe_cap());
         if let Some(entry) = self.store.get_mut(probe_id) {
             entry.level = wanted;
+            if !entry.in_active {
+                entry.in_active = true;
+                self.active.push(probe_id);
+            }
         }
         self.levels_dirty = true;
         Some(probe_id)
@@ -276,6 +316,11 @@ impl Profiler {
             self.records_unknown = self.records_unknown.saturating_add(1);
             return;
         };
+        if !entry.in_active {
+            // Une mesure arrive : la cloture du tick doit relire cette unite (ADR-076).
+            entry.in_active = true;
+            self.active.push(record.probe_id);
+        }
 
         match record.kind() {
             RecordKind::Enter => {
@@ -414,7 +459,21 @@ impl Profiler {
                 self.tracer.push(probe_id, work_id, traced);
             }
         }
-        for entry in self.store.iter_mut() {
+        self.discover_active_units();
+        let mut processed = std::mem::take(&mut self.processed);
+        processed.clear();
+        let mut pending = std::mem::take(&mut self.active);
+        let mut kept = std::mem::take(&mut self.scratch);
+        kept.clear();
+        for probe_id in pending.drain(..) {
+            let Some(entry) = self.store.get_mut(probe_id) else {
+                continue;
+            };
+            if entry.consolidated_tick == tick {
+                continue;
+            }
+            entry.consolidated_tick = tick;
+            processed.push(probe_id);
             let calls = entry.calls_this_tick;
             let sampled = entry.sampled_ns_this_tick;
 
@@ -449,8 +508,65 @@ impl Profiler {
             entry.alloc_bytes_this_tick = 0;
             entry.timed_ns_this_tick = 0;
             entry.timed_exits_this_tick = 0;
+
+            if Self::is_settled(entry, tick) {
+                entry.in_active = false;
+            } else {
+                kept.push(probe_id);
+            }
         }
+        // Les deux tampons gardent leur capacite : le chemin chaud n'alloue pas (R-320).
+        self.active = kept;
+        self.processed = processed;
+        pending.clear();
+        self.scratch = pending;
         self.store.close_ranking_tick();
+    }
+
+    /// `true` si la cloture du tick n'a plus rien a faire de cette unite (ADR-076).
+    ///
+    /// Une unite muette et froide dont les moyennes sont retombees a zero ne change plus
+    /// d'etat : la relire a chaque tick ne ferait que parcourir de la memoire. Elle
+    /// reste inscrite tant qu'une mesure, une chaleur ou un plafond d'appels la concerne.
+    fn is_settled(entry: &store::WorkloadEntry, tick: u64) -> bool {
+        entry.dynamics.heat == Heat::Cold
+            && entry.calls_this_tick == 0
+            && entry.sampled_ns_this_tick == 0
+            && entry.alloc_bytes_this_tick == 0
+            && entry.call_capped_until_tick <= tick
+            && entry.dynamics.calls_per_tick.value() < SETTLED_EWMA_EPSILON
+            && entry.sampled_ns_per_tick.value() < SETTLED_EWMA_EPSILON
+            && entry.dynamics.alloc_bytes.value() < SETTLED_EWMA_EPSILON
+    }
+
+    /// Inscrit les unites actives que rien n'a signalees : un filet, pas le chemin normal.
+    ///
+    /// Les mesures arrivent par `ingest`, qui inscrit l'unite. Mais une entree modifiee
+    /// par un autre chemin ne serait jamais relue. Chaque tick examine donc une tranche
+    /// des entrees, de sorte que toutes le sont en `SCAN_SPAN_TICKS` ticks.
+    fn discover_active_units(&mut self) {
+        let total = self.store.allocated_count();
+        if total == 0 {
+            return;
+        }
+        let slice = total.div_ceil(SCAN_SPAN_TICKS as usize).max(1);
+        for _ in 0..slice {
+            if self.scan_cursor >= total {
+                self.scan_cursor = 0;
+            }
+            let index = self.scan_cursor;
+            self.scan_cursor += 1;
+            let Ok(probe_id) = u32::try_from(index) else {
+                continue;
+            };
+            let tick = self.tick;
+            if let Some(entry) = self.store.get_mut(probe_id) {
+                if !entry.in_active && !Self::is_settled(entry, tick) {
+                    entry.in_active = true;
+                    self.active.push(probe_id);
+                }
+            }
+        }
     }
 
     /// Applique le verdict de l'auto-mesure a l'etat du profiler.
@@ -606,28 +722,46 @@ impl Profiler {
         let cap = self.probe_cap();
         let now = self.tick;
         let mut dirty = false;
-        for entry in self.store.iter_mut() {
-            let wanted = if entry.call_capped_until_tick > now {
-                ProbeLevel::Off
-            } else if entry.level != ProbeLevel::Off
-                && entry.dynamics.calls_per_tick.value() > MAX_CALLS_PER_TICK
-            {
-                // Plafond par sonde (ADR-038) : une methode appelee des milliers de fois
-                // par tick paie sa sonde a chaque appel. On l'eteint, elle seule, pour
-                // une fenetre ; l'echantillonnage continue d'en rendre le cout. Le
-                // delai est indispensable : eteinte, la sonde ne compte plus ses appels,
-                // et sans lui elle se rallumerait au tick suivant.
-                entry.call_capped_until_tick = now.saturating_add(CALL_CAP_TICKS);
-                ProbeLevel::Off
-            } else {
-                ProbeLevel::for_heat(entry.dynamics.heat).min(cap)
-            };
-            if entry.level != wanted {
-                entry.level = wanted;
-                dirty = true;
+        if self.last_probe_cap == Some(cap) {
+            // Le plafond n'a pas bouge : seules les unites consolidees ce tick ont pu
+            // changer de chaleur ou de plafond d'appels, donc de niveau (ADR-076).
+            for &probe_id in &self.processed {
+                if let Some(entry) = self.store.get_mut(probe_id) {
+                    dirty |= Self::adapt_level(entry, cap, now);
+                }
+            }
+        } else {
+            // Nouveau plafond : chaque unite peut devoir changer de niveau.
+            self.last_probe_cap = Some(cap);
+            for entry in self.store.iter_mut() {
+                dirty |= Self::adapt_level(entry, cap, now);
             }
         }
         self.levels_dirty |= dirty;
+    }
+
+    /// Aligne le niveau d'une sonde sur sa chaleur ; `true` si le niveau a change.
+    fn adapt_level(entry: &mut store::WorkloadEntry, cap: ProbeLevel, now: u64) -> bool {
+        let wanted = if entry.call_capped_until_tick > now {
+            ProbeLevel::Off
+        } else if entry.level != ProbeLevel::Off
+            && entry.dynamics.calls_per_tick.value() > MAX_CALLS_PER_TICK
+        {
+            // Plafond par sonde (ADR-038) : une methode appelee des milliers de fois
+            // par tick paie sa sonde a chaque appel. On l'eteint, elle seule, pour
+            // une fenetre ; l'echantillonnage continue d'en rendre le cout. Le
+            // delai est indispensable : eteinte, la sonde ne compte plus ses appels,
+            // et sans lui elle se rallumerait au tick suivant.
+            entry.call_capped_until_tick = now.saturating_add(CALL_CAP_TICKS);
+            ProbeLevel::Off
+        } else {
+            ProbeLevel::for_heat(entry.dynamics.heat).min(cap)
+        };
+        if entry.level == wanted {
+            return false;
+        }
+        entry.level = wanted;
+        true
     }
 
     /// Sondes eteintes en ce moment par le plafond d'appels par tick (ADR-038).
@@ -1757,5 +1891,184 @@ mod tests {
         assert_eq!(status.baseline_overhead_ns, 2_000_000);
         assert_eq!(status.baseline_overhead_pct_x100, 2_000);
         assert!(status.baseline_tick > 0);
+    }
+    // ---- ADR-076 : la cloture du tick ne relit que les unites actives ----
+
+    fn register_many(profiler: &mut Profiler, count: u64) -> Vec<u32> {
+        (1..=count)
+            .map(|n| profiler.register(WorkId(n)).expect("sonde"))
+            .collect()
+    }
+
+    #[test]
+    fn silent_cold_units_leave_the_per_tick_list() {
+        let mut profiler = started();
+        let probes = register_many(&mut profiler, 500);
+        assert_eq!(
+            profiler.active.len(),
+            500,
+            "une unite neuve est relue une fois"
+        );
+
+        profiler.end_tick(cheap_tick());
+
+        assert!(
+            profiler.active.is_empty(),
+            "500 unites muettes et froides ne doivent plus etre relues ({} restent)",
+            profiler.active.len()
+        );
+        assert!(probes
+            .iter()
+            .all(|&p| !profiler.store.get(p).expect("unite").in_active));
+    }
+
+    #[test]
+    fn a_measure_brings_a_settled_unit_back_and_it_is_consolidated() {
+        let mut profiler = started();
+        let probes = register_many(&mut profiler, 10);
+        profiler.end_tick(cheap_tick());
+        assert!(profiler.active.is_empty());
+
+        profiler.ingest(&record(probes[3], RecordKind::Enter, 40));
+        profiler.end_tick(cheap_tick());
+
+        let entry = profiler.store.get(probes[3]).expect("unite");
+        assert!(
+            entry.dynamics.calls_per_tick.value() > 0.0,
+            "les 40 appels du tick ont ete integres"
+        );
+        assert_eq!(entry.dynamics.total_calls, 40);
+        assert!(
+            entry.in_active,
+            "elle reste lue tant que sa moyenne n'est pas retombee"
+        );
+    }
+
+    #[test]
+    fn a_unit_leaves_the_list_only_once_its_averages_have_decayed() {
+        let mut profiler = started();
+        let probe = register_many(&mut profiler, 1)[0];
+        profiler.ingest(&record(probe, RecordKind::Enter, 40));
+        profiler.end_tick(cheap_tick());
+
+        let mut ticks_to_settle = 0;
+        while profiler.store.get(probe).expect("unite").in_active {
+            profiler.end_tick(cheap_tick());
+            ticks_to_settle += 1;
+            assert!(ticks_to_settle < 1_000, "la moyenne doit retomber");
+        }
+
+        let entry = profiler.store.get(probe).expect("unite");
+        assert!(
+            ticks_to_settle > 10,
+            "40 appels ne s'oublient pas en un tick"
+        );
+        assert!(entry.dynamics.calls_per_tick.value() < SETTLED_EWMA_EPSILON);
+        assert_eq!(entry.dynamics.heat, Heat::Cold);
+    }
+
+    #[test]
+    fn an_entry_changed_outside_ingest_is_found_by_the_safety_net() {
+        let mut profiler = started();
+        let probe = register_many(&mut profiler, 200)[0];
+        profiler.end_tick(cheap_tick());
+        assert!(profiler.active.is_empty());
+
+        // Modifiee par un chemin que `ingest` ne voit pas.
+        profiler
+            .store_mut()
+            .get_mut(probe)
+            .expect("unite")
+            .calls_this_tick = 7;
+        for _ in 0..SCAN_SPAN_TICKS {
+            profiler.end_tick(cheap_tick());
+        }
+
+        let entry = profiler.store.get(probe).expect("unite");
+        assert_eq!(
+            entry.dynamics.total_calls, 7,
+            "le filet doit la decouvrir en {SCAN_SPAN_TICKS} ticks au plus"
+        );
+        assert_eq!(entry.calls_this_tick, 0);
+    }
+
+    #[test]
+    fn a_new_probe_cap_reaches_settled_units() {
+        let mut profiler = started();
+        let probes = register_many(&mut profiler, 50);
+        profiler.end_tick(cheap_tick());
+        assert!(profiler.active.is_empty());
+        assert!(probes
+            .iter()
+            .all(|&p| profiler.store.get(p).expect("unite").level != ProbeLevel::Off));
+
+        profiler.stop();
+        profiler.end_tick(cheap_tick());
+
+        assert!(
+            probes
+                .iter()
+                .all(|&p| profiler.store.get(p).expect("unite").level == ProbeLevel::Off),
+            "arreter le profilage eteint toutes les sondes, y compris celles de unites muettes"
+        );
+    }
+
+    #[test]
+    fn a_warm_unit_stays_in_the_list_so_that_it_can_cool_down() {
+        let mut profiler = started();
+        let probe = register_many(&mut profiler, 1)[0];
+        make_critical(&mut profiler, probe);
+        // Seule la fenetre de classement garde l'unite chaude : toutes les moyennes
+        // mobiles sont nulles, ce qui isole la condition de chaleur.
+        profiler
+            .store_mut()
+            .get_mut(probe)
+            .expect("unite")
+            .sampled_ns_per_tick = rfx_model::Ewma::default();
+        for _ in 0..3 {
+            profiler.end_tick(cheap_tick());
+        }
+        let entry = profiler.store.get(probe).expect("unite");
+        assert_eq!(entry.dynamics.heat, Heat::Critical);
+        assert!(entry.in_active, "une unite chaude est relue a chaque tick");
+
+        // Son cout retombe : un seul tick doit suffire a la refroidir.
+        {
+            let entry = profiler.store_mut().get_mut(probe).expect("unite");
+            entry.last_window_ns_per_tick = Some(0);
+            entry.sampled_ns_per_tick = rfx_model::Ewma::default();
+        }
+        profiler.end_tick(cheap_tick());
+
+        assert_eq!(
+            profiler.store.get(probe).expect("unite").dynamics.heat,
+            Heat::Cold,
+            "la chaleur doit etre reevaluee au tick suivant, pas dans soixante-quatre"
+        );
+    }
+
+    #[test]
+    fn a_capped_probe_comes_back_when_its_cap_expires() {
+        let mut profiler = started();
+        let probe = register_many(&mut profiler, 1)[0];
+        profiler.end_tick(cheap_tick());
+        let now = profiler.tick;
+        {
+            let entry = profiler.store_mut().get_mut(probe).expect("unite");
+            entry.call_capped_until_tick = now + 5;
+            entry.level = ProbeLevel::Off;
+            entry.in_active = true;
+        }
+        profiler.active.push(probe);
+
+        for _ in 0..10 {
+            profiler.end_tick(cheap_tick());
+        }
+
+        assert_ne!(
+            profiler.store.get(probe).expect("unite").level,
+            ProbeLevel::Off,
+            "la sonde eteinte par le plafond d'appels doit se rallumer a son terme"
+        );
     }
 }
