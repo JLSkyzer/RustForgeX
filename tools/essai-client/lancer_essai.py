@@ -297,6 +297,15 @@ def preparer(sauvegarde: Sauvegarde, args) -> None:
     # options.txt : le jeu le reecrit a la fermeture ; on remet l'original ensuite.
     sauvegarde.copier_original(INSTANCE / 'options.txt')
 
+    # La base d'unites de l'utilisateur : toujours remise telle qu'avant, quel que soit l'essai.
+    # Seul `--froid` la sauvegardait, et un film ou une reprise l'ecrasait (constate le
+    # 2026-12-02). Absente au depart, elle est supprimee a la fin.
+    base_utilisateur = INSTANCE / 'rustforgex' / 'cache' / 'workload.db'
+    if base_utilisateur.exists():
+        sauvegarde.copier_original(base_utilisateur)
+    else:
+        sauvegarde.ajouter(base_utilisateur)
+
     # Le monde : toujours une copie. `reprise` reutilise celle du dernier essai.
     cible = INSTANCE / 'saves' / MONDE_ESSAI
     if args.scenario != 'reprise':
