@@ -395,6 +395,7 @@ impl Profiler {
 
     /// Integre les compteurs du tick dans les mesures glissantes.
     fn consolidate(&mut self, tick: u64) {
+        let window = self.store.window_ticks();
         // Avant la remise a zero : le releve garde le cout de ce tick-ci, et seulement
         // les ticks ou l'unite a ete chronometree. Au plus quatre lectures directes.
         for slot in 0..trace::TRACE_SLOTS {
@@ -437,7 +438,10 @@ impl Profiler {
             // que ce que le profilage lui-meme s'autorise.
             if calls > 0 || sampled > 0 || entry.dynamics.heat != Heat::Cold {
                 entry.dynamics.refresh();
-                entry.dynamics.heat = Heat::classify(entry.cost_ns_per_tick());
+                // ADR-075 : la chaleur suit le cout de la fenetre de classement, pas la
+                // moyenne mobile a cinq ticks, qui laisse `COLD` une unite prelevee de loin
+                // en loin.
+                entry.dynamics.heat = Heat::classify(entry.heat_cost_ns_per_tick(window));
             }
 
             entry.calls_this_tick = 0;
@@ -850,6 +854,9 @@ mod tests {
         let entry = profiler.store_mut().get_mut(probe).expect("entree");
         // Au-dela de HOT_MAX_NS : deux millisecondes par tick.
         entry.sampled_ns_per_tick.update(2_000_000.0);
+        // ADR-075 : la chaleur se classe sur la fenetre de classement, pas sur la moyenne
+        // mobile ; une unite sans sonde y est lue, il faut donc l'y renseigner aussi.
+        entry.last_window_ns_per_tick = Some(2_000_000);
         entry.dynamics.heat = Heat::Critical;
     }
 
@@ -1275,6 +1282,71 @@ mod tests {
             })
             .collect();
         assert_eq!(seen, vec![(WorkId(1), expected)]);
+    }
+
+    /// ADR-075 : une unite prelevee de loin en loin est classee d'apres son cout moyen, pas
+    /// d'apres la moyenne mobile a cinq ticks, qui la laissait `COLD` entre deux prelevements
+    /// (et donc non chronometree) alors qu'elle coute plusieurs centaines de microsecondes.
+    ///
+    /// Trois cadences, trois tranches : 10 ms tous les 9 ticks valent 1,1 ms par tick
+    /// (`CRITICAL`), tous les 12 ticks 833 us (`HOT`), tous les 60 ticks 167 us (`WARM`).
+    #[test]
+    fn a_sparsely_sampled_unit_is_classified_by_its_average_cost() {
+        for (periode, attendu) in [(9_u32, Heat::Critical), (12, Heat::Hot), (60, Heat::Warm)] {
+            let mut profiler = started();
+            let probe = profiler.register(WorkId(1)).expect("sonde");
+            for tick in 1..=360_u32 {
+                if tick % periode == 0 {
+                    profiler.ingest(&record(probe, RecordKind::Sample, 10_000_000));
+                }
+                profiler.end_tick(cheap_tick());
+                if tick >= 130 {
+                    let heat = profiler.store().get(probe).expect("unite").dynamics.heat;
+                    assert_eq!(
+                        heat, attendu,
+                        "un prelevement tous les {periode} ticks, tick {tick}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// ADR-075 : sur moins de `MIN_WINDOW_TICKS_FOR_HEAT` ticks, un seul prelevement ne
+    /// suffit pas a classer une unite chaude : 10 ms sur 4 ticks feraient 2,5 ms par tick.
+    #[test]
+    fn a_single_early_sample_does_not_make_a_unit_hot() {
+        let mut profiler = started();
+        let probe = profiler.register(WorkId(1)).expect("sonde");
+        for tick in 1..=10_u32 {
+            if tick == 5 {
+                profiler.ingest(&record(probe, RecordKind::Sample, 10_000_000));
+            }
+            profiler.end_tick(cheap_tick());
+        }
+        let heat = profiler.store().get(probe).expect("unite").dynamics.heat;
+        assert_eq!(heat, Heat::Cold);
+    }
+
+    /// ADR-075 : la chaleur gagnee sur une fenetre complete tient dans la fenetre suivante,
+    /// meme si l'unite n'y est pas encore prelevee.
+    #[test]
+    fn a_hot_window_keeps_its_heat_into_the_next_one() {
+        let mut profiler = started();
+        let probe = profiler.register(WorkId(1)).expect("sonde");
+        let window = crate::store::RANKING_WINDOW_TICKS;
+        for tick in 1..=window {
+            if tick % 12 == 0 {
+                profiler.ingest(&record(probe, RecordKind::Sample, 10_000_000));
+            }
+            profiler.end_tick(cheap_tick());
+        }
+        // Une unite muette redevient froide a la fin de la fenetre qu'elle a laissee vide ;
+        // la suivante commence sans prelevement : la derniere fenetre complete tient.
+        for _ in 0..40 {
+            profiler.end_tick(cheap_tick());
+        }
+        let heat = profiler.store().get(probe).expect("unite").dynamics.heat;
+        assert_eq!(heat, Heat::Hot);
     }
 
     /// T-144 : sans aucune sonde, l'echantillonnage suffit a classer une unite.

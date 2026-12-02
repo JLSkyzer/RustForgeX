@@ -1344,10 +1344,24 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
   - [ ] Applicateurs Java (R-472) et T-316 : première transformation réelle du jeu,
         **accord de Killian requis**
 - [ ] C-19 Snapshot — T-280..T-284 ; C-25 Shadow Execution — T-340..T-342
-- [ ] **Essai dans un vrai modpack par Killian** (procédure : `docs/guides/essai-modpack.md`,
-      2026-11-05) : unités chaudes pures et leur coût (choix A ou B, ADR-073),
-      étalonnage A/A, démarrage à chaud (T-384). À l'arrivée des fichiers : décoder
-      `workload.db`, lire les rapports et les journaux
+- [~] **Essai dans un vrai modpack, automatisé** (2026-12-02, Killian absent : « tu dois
+      fonctionner en autonomie »). `tools/essai-client/` : pilote Forge, lanceur, chantier,
+      film, patch de mixin. Instance « Skyzer Adventure V2 » (347 mods). Remplace la
+      procédure manuelle de `docs/guides/essai-modpack.md`.
+  - [x] Chaîne de bout en bout validée : démarrage, entrée en jeu, 14 commandes, chat lu,
+        fermeture propre (premier essai, 7 min, 3 271 ticks, 0 panique)
+  - [x] Crash de l'instance : Chloride et CustomNPCs visent JEI par des mixins que la
+        mise à jour de JEI du 30 novembre a rendus invalides ; retrait du seul mixin de
+        la configuration (`patch_mixin.py`, original sauvegardé), CustomNPCs patché
+  - [x] Chantier en altitude (343 commandes, 0 erreur) et film de 69 s envoyé à Killian
+  - [x] Défaut trouvé par l'essai : l'étiquette de chaleur lisait la moyenne mobile, pas la
+        fenêtre de classement (ADR-075), corrigé avec 4 mutants tués
+  - [ ] Essai long sur le chantier, avec le correctif (`--jar-courant`), assez long pour
+        que l'analyse des 98 304 classes se termine : unités chaudes **chronométrées**,
+        graphes, étalonnage A/A, fiches `/rfx why` avec décision
+  - [ ] Démarrage à chaud (`reprise`, T-384) puis lecture de `workload.db`
+  - [ ] Dire à Killian si les unités chaudes sont pures et ce qu'elles coûtent : le choix
+        entre noyaux natifs écrits à la main (A) et avance de l'IR (B), ADR-073
 - [ ] **Première transformation réelle du jeu** : seulement avec l'accord explicite de
       Killian, donné pour elle
 - [ ] Réserves de M3 à reprendre ici : premier gain par batching, T-205, T-222, T-223,

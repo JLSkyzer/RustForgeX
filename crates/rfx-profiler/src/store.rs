@@ -107,6 +107,34 @@ impl WorkloadEntry {
         }
     }
 
+    /// Cout par tick qui sert a **classer la chaleur** d'une unite, en nanosecondes
+    /// (ADR-075).
+    ///
+    /// La mesure par sonde prime. A defaut, c'est l'echantillonnage lu sur la fenetre de
+    /// classement, comme [`Self::ranking_cost_ns_per_tick`] : la moyenne mobile a cinq
+    /// ticks d'une unite prelevee de loin en loin vaut zero ou un pic, et classer la
+    /// chaleur dessus laisse `COLD`, donc jamais chronometree, une unite qui coute en
+    /// moyenne plusieurs centaines de microsecondes par tick.
+    ///
+    /// Le plus eleve de deux avis : la derniere fenetre complete, qui tient la chaleur
+    /// d'une unite regulierement prelevee, et la fenetre en cours, qui suit une unite
+    /// devenue chaude depuis. Celle-ci n'est lue qu'au bout de
+    /// [`MIN_WINDOW_TICKS_FOR_HEAT`] ticks : sur moins, deux prelevements suffisent a
+    /// faire croire a un cout enorme.
+    #[must_use]
+    pub fn heat_cost_ns_per_tick(&self, window_ticks: u64) -> u64 {
+        let probed = self.dynamics.ns_per_tick();
+        if probed > 0 {
+            return probed;
+        }
+        let current = if window_ticks >= MIN_WINDOW_TICKS_FOR_HEAT {
+            self.window_sampled_ns / window_ticks
+        } else {
+            0
+        };
+        current.max(self.last_window_ns_per_tick.unwrap_or(0))
+    }
+
     /// Cout estime par tick, en nanosecondes.
     ///
     /// La mesure par sonde prime quand elle existe : elle est directe. En son absence,
@@ -155,6 +183,11 @@ impl WorkloadEntry {
         self.live = false;
     }
 }
+
+/// Ticks de la fenetre en cours avant que sa moyenne serve a classer la chaleur
+/// (ADR-075) : un peu plus d'une seconde, de quoi voir plusieurs prelevements d'une unite
+/// echantillonnee a cent hertz sans prendre un pic isole pour un cout.
+pub const MIN_WINDOW_TICKS_FOR_HEAT: u64 = 20;
 
 /// Duree d'une fenetre de classement, en ticks consolides (ADR-037).
 ///
@@ -276,6 +309,12 @@ impl WorkloadStore {
         let index = *self.by_work_id.get(&work_id)?;
         self.entries.get(index).filter(|e| e.live)?;
         u32::try_from(index).ok()
+    }
+
+    /// Ticks consolides dans la fenetre de classement en cours.
+    #[must_use]
+    pub fn window_ticks(&self) -> u64 {
+        self.window_ticks
     }
 
     /// Parcourt les unites vivantes.

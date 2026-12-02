@@ -12,6 +12,9 @@ runs/
 # Journaux ecrits a la racine par un processus Java lance depuis le depot.
 logs/
 
+# --- Python (outils de tools/) ---
+__pycache__/
+
 # --- Rust / Cargo (crates/, cf. PARTIE 23) ---
 target/
 **/*.rs.bk
