@@ -1356,12 +1356,19 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
   - [x] Chantier en altitude (343 commandes, 0 erreur) et film de 69 s envoyé à Killian
   - [x] Défaut trouvé par l'essai : l'étiquette de chaleur lisait la moyenne mobile, pas la
         fenêtre de classement (ADR-075), corrigé avec 4 mutants tués
-  - [ ] Essai long sur le chantier, avec le correctif (`--jar-courant`), assez long pour
-        que l'analyse des 98 304 classes se termine : unités chaudes **chronométrées**,
-        graphes, étalonnage A/A, fiches `/rfx why` avec décision
-  - [ ] Démarrage à chaud (`reprise`, T-384) puis lecture de `workload.db`
-  - [ ] Dire à Killian si les unités chaudes sont pures et ce qu'elles coûtent : le choix
-        entre noyaux natifs écrits à la main (A) et avance de l'IR (B), ADR-073
+  - [x] Essai long (22 min) et démarrage à chaud : bilan dans
+        `docs/verifications/essai-modpack-2026-12-02.md`. **Le choix A / B est prématuré** :
+        l'analyse d'appels refuse de tourner dans ce modpack (ADR-059, 42 classes pouvant
+        définir des classes), et aucune unité de Minecraft, Forge ou Create n'est suivie
+  - [ ] **Décision de Killian** : lever le refus d'ADR-059 par une analyse en monde ouvert
+        (tout appel virtuel ou d'interface peut atteindre une cible inconnue), ADR et mesure
+  - [ ] Établir pourquoi aucune unité de `net/minecraft`, `forge` ou `create` n'est suivie
+        (classes d'avant l'armement, règle des classes à mixin, sélection des méthodes) :
+        compter par préfixe de paquet les classes vues et sondées, sur le même banc
+  - [ ] Classement et étiquette de chaleur peuvent encore diverger (191,9 µs étiquetée
+        `COLD`, constat 3 du bilan)
+  - [ ] Hook de fin de tick : 77 dépassements en 1 167 ticks pendant la génération de monde,
+        pire 9,16 ms ; cause non établie
 - [ ] **Première transformation réelle du jeu** : seulement avec l'accord explicite de
       Killian, donné pour elle
 - [ ] Réserves de M3 à reprendre ici : premier gain par batching, T-205, T-222, T-223,

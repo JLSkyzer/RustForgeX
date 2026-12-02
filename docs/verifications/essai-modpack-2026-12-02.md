@@ -1,0 +1,139 @@
+# Premier essai de RUSTFORGE-X dans un vrai modpack (2026-12-02)
+
+- **Instance** : « Skyzer Adventure V2 », Minecraft 1.20.1, Forge 47.4.20, 347 mods, **client**
+  (serveur intégré), Java 17.0.21.1, 16 cœurs logiques, 31 Gio.
+- **Version testée** : RUSTFORGE-X au commit `d453ee1` (essais 3 et 4) ; le JAR du 5 novembre
+  pour les deux premiers.
+- **Outils** : `tools/essai-client/` (README du dossier). Les essais se jouent sans
+  intervention, sur une copie du monde de test ; l'instance est restaurée à la fin.
+- **Décision à éclairer** : ADR-073, question 1 — quelles unités chaudes sont pures, ce
+  qu'elles coûtent, donc faut-il des noyaux natifs écrits à la main (A) ou avancer l'IR (B).
+
+**Réponse courte : cet essai ne permet pas de choisir entre A et B**, parce qu'il montre que
+la chaîne qui devrait fournir ces unités ne tourne pas dans ce modpack (constats 1 et 4).
+
+## Ce qui a tourné
+
+| essai | durée du jeu | ce qu'il a joué | résultat |
+|---|---|---|---|
+| 1 : court, sans chantier | 7 min | 14 commandes `/rfx`, 240 mobs dans la grotte du monde de test | code 0, 3 271 ticks, 0 panique |
+| 2 : film | 6 min | chantier de 343 commandes, film de 69 s | 0 erreur de commande, 691 images |
+| 3 : long, avec le correctif ADR-075 | 22 min | chantier, 15 min de chauffe, `/rfx profile 60`, 8 sauts de chunk | code 0, 21 848 ticks, 0 panique |
+| 4 : démarrage à chaud | 7 min | même monde, base d'unités de l'essai 3 | code 0, 3 762 ticks |
+
+Le **chantier** : une plateforme à 200 de hauteur, 10 réseaux Create (moteur créatif, 75 arbres),
+10 anneaux de 42 trémies, 74 fours, 26 paires d'observateurs, un enclos de 340 mobs. Les
+343 commandes ont toutes été acceptées. Sur l'essai 3, le dernier tick relevé par `/rfx top`
+durait 12,6 à 17,6 ms selon l'instant (un tick ne doit pas dépasser 50 ms).
+
+Un crash de l'instance a précédé : les mixins JEI de Chloride et de CustomNPCs ne
+correspondaient plus au JEI mis à jour le 30 novembre. Le retrait du seul mixin concerné
+(`tools/essai-client/patch_mixin.py`) a suffi ; le jeu démarre ensuite.
+
+## Constats, chacun avec sa preuve
+
+### 1. L'analyse d'appels refuse de tourner dans ce modpack
+
+Journal de l'essai 3, 21:54:05, soit 5 min 19 s après le début de la lecture des classes :
+
+> 42 classe(s) du jeu ou des mods peuvent définir des classes à l'exécution (dont
+> `com/llamalad7/mixinextras/utils/ClassGenUtils`, `…/LocalRefClassGenerator`,
+> `net/lenni0451/reflect/wrapper/ASMWrapper`, …) : la hiérarchie relevée ne serait pas
+> complète, aucun graphe d'appel ne sera construit (ADR-059).
+
+Conséquence mesurée : `rfx.callgraph.hierarchy_classes = 0`, `rfx.decision.evaluated = 0`,
+`rfx.experiment.traced = 0`. Toute la chaîne C-07 → C-15 (graphe, flux de données, risque,
+décision) **ne produit rien** dans ce modpack, et l'étalonnage A/A n'a aucun tick à relever.
+MixinExtras est présent dans la plupart des modpacks Forge récents : **non vérifié** sur
+d'autres packs, mais probable.
+
+### 2. Le profileur reste au niveau `LIGHT` : presque rien n'est chronométré
+
+`/rfx status` : `Profiler : LIGHT`, tout l'essai. Les unités ne sont chronométrées que pendant
+une session `/rfx profile` (60 s ici). C'est le comportement voulu (ADR-024 : une ligne de base
+de soixante-quatre minutes avant de sortir de `LIGHT`), mais il signifie que le coût réel
+des unités est connu sur une minute seulement.
+
+### 3. Le coût échantillonné surestime fortement le coût mesuré par sonde
+
+| unité | échantillonnage | sonde | rapport |
+|---|---|---|---|
+| `tacz … LocalPlayerDataHolder#tickStateLock` | 833,3 µs par tick (essai 1) | 8,0 µs (essai 3, pendant `/rfx profile`) | environ 100 |
+| `mtr … Simulator#tick` | 684,4 µs (essai 1) | 41,0 µs (essai 3, id., 20 appels par tick) | environ 17 |
+| `xaerominimap … ObjectCategoryRuleResolver#followsRules` | 523,9 µs (essai 3, à 1 106 s) | 10,5 µs (essai 3, base d'unités en fin d'essai : 8 136 durées mesurées) | environ 50 |
+
+Les deux premières lignes comparent deux essais de charge différente (sans et avec chantier) ;
+seule la troisième est dans un même essai. L'ordre de grandeur est le même partout, mais
+chaque ligne est **un** tirage. La cause n'est pas établie (l'échantillonnage lit la pile d'un fil à des instants
+discrets ; un biais de point de sûreté est une hypothèse, non testée ici). Ce qui l'est :
+**classer des unités sur le seul échantillonnage mène à de mauvaises conclusions** ; la sonde
+corrige, mais seulement quand elle tourne (constat 2). Voir la correction de l'ADR-075.
+
+Point ouvert : à 1 261 s, `followsRules` s'affiche « 191,9 µs, échantillon » avec l'étiquette
+`COLD`. Une fois la sonde retombée à zéro appel par tick, le classement relit une fenêtre
+d'échantillonnage ancienne que la sonde avait démentie, alors que l'étiquette, elle, est
+restée froide. Le classement et l'étiquette peuvent donc encore diverger ; non corrigé, non
+creusé.
+
+### 4. Aucune unité de Minecraft, de Forge ou de Create n'est suivie
+
+`workload.db` de l'essai 3, 2 259 unités : propriétaires `minecraft`, `forge`, `create`,
+`createaddition`, `botania` : **aucune unité** ; aucun nom de classe sous `net/minecraft/` ou
+`com/simibubi/create`. Aucune unité dont le nom contient `Kinetic`, `Hopper`, `Furnace`,
+`ServerLevel`, `LivingEntity`, `Villager` ou `Brain`. Les propriétaires les plus appelés sont
+des mods de **rendu et d'interface client** : Embeddium, XaeroPlus, MTR, Flerovium, Minecraft
+Transport Simulator.
+
+Le chantier fait pourtant travailler le serveur sur des centaines de blocs-entités et 340
+mobs. **Le travail serveur du chantier est donc invisible à RUSTFORGE-X.** La cause n'est pas
+établie. Pistes, à vérifier : les 11 695 classes chargées avant l'armement (dont 1 618 avant la
+construction du mod, chiffres du journal de l'essai 1) ; la règle qui écarte les classes portant un mixin (3 420 écartées) ;
+la sélection des méthodes sondées (2 427 sur 6 217 classes vues). L'ADR-026 notait déjà que
+la part du tick expliquée par le classement restait de 0,3 à 0,4 % ; cet essai montre qu'un
+banc plein de code serveur n'y change rien.
+
+### 5. Le classement mêle des fils, et dépasse 100 % du tick
+
+`brute_force_rendering_culling … asyncSearchRebuildSection` : 42 127 µs par tick, soit « 334,8 %
+du tick », 5 appels par tick. C'est une méthode de **fil auxiliaire** : les durées de plusieurs
+fils s'additionnent. Le classement ne dit pas sur quel fil le temps est passé.
+
+### 6. Le hook de fin de tick dépasse son délai par à-coups
+
+`rfx.tick.hook_budget_exceeded` : 29 sur 20 579 ticks jusqu'à la fin de la chauffe et du
+profilage (pire : 1,27 ms), puis **77 de plus en 1 167 ticks** pendant les huit sauts de
+génération de monde (pire final : 9,16 ms). Essai à chaud, sans sauts : 2 sur 3 601 ticks,
+pire 0,79 ms. La corrélation avec la génération de monde est observée ; la cause (concurrence
+avec la génération, ramasse-miettes, coût du hook lui-même) ne l'est pas.
+
+### 7. La persistance d'une partie à l'autre fonctionne sur de vraies données
+
+Essai 4 : « Base des unités de travail : 2259 unités (2259 unités relues au lancement) »,
+`rfx.db.load_rejected_entries = 0`. Le gain de **temps d'analyse** du démarrage à chaud
+(T-384) reste non mesurable : l'analyse ne tourne pas (constat 1).
+
+### 8. Coût de RUSTFORGE-X
+
+`/rfx status` : 0,02 % d'un cœur, 0,04 % du temps de tick. 0 panique, 0 enregistrement perdu
+(561 600 lus) sur l'essai 3. Mesures sur **un** modpack, un poste, sans machine au repos
+garantie : à ne pas lire comme une certification d'overhead.
+
+## Ce qui n'a pas été vérifié
+
+- Aucun autre modpack ; aucun serveur dédié (les mods clients de l'instance l'empêcheraient).
+- Pas de comparaison avec/sans RUSTFORGE-X sur le MSPT : l'essai ne mesure pas le gain.
+- JVM à 8 Go et sans préchargement du tas, contre 12 Go dans le lanceur de l'utilisateur.
+- Un seul tirage par essai : aucune variance estimée.
+
+## Conséquences pour M4 (décisions de Killian)
+
+1. **Le choix A / B est prématuré.** Il suppose des unités serveur chaudes, observables et
+   analysables ; ni l'une ni l'autre condition n'est remplie dans ce modpack.
+2. **Lever d'abord le constat 1** : l'ADR-059 refuse toute analyse dès qu'une classe peut en
+   générer d'autres. Une voie sans renoncer à UNKNOWN = CONSERVATIVE : analyser quand même, et
+   traiter tout appel virtuel ou d'interface comme pouvant atteindre une cible inconnue
+   (monde ouvert). C'est un changement de l'ADR-059, donc une décision, et il demande un
+   ADR et une mesure.
+3. **Établir ensuite la cause du constat 4** : compter, par préfixe de paquet, les classes
+   vues et sondées, sur le même banc.
+4. Garder le banc : l'essai long coûte 25 minutes de jeu et se rejoue sans intervention.

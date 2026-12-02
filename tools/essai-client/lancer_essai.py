@@ -86,7 +86,6 @@ def lire(chemin: Path) -> str:
 
 def prendre_verrou(libelle: str, attente_max_s: int) -> None:
     """Prend le verrou quand il est vide et que l'on est en tete de la file."""
-    ma_ligne = f"{PROJET} — {libelle} — {datetime.now():%H:%M}"
     debut = time.time()
     inscrit = False
     while True:
@@ -94,13 +93,18 @@ def prendre_verrou(libelle: str, attente_max_s: int) -> None:
         file = [ligne for ligne in lire(FILE).splitlines() if ligne.strip()]
         en_tete = not file or file[0].startswith(PROJET)
         if not plein and en_tete:
+            # L'heure est celle de la PRISE, pas de l'inscription : les autres sessions s'en
+            # servent pour estimer ma fin. Re-test « fichier vide » juste avant d'ecrire.
+            ma_ligne = f"{PROJET} — {libelle} — {datetime.now():%H:%M}"
+            if lire(VERROU):
+                continue
             VERROU.write_text(ma_ligne + '\n', encoding='utf-8')
             retirer_de_la_file()
             log(f"verrou pris : {ma_ligne}")
             return
         if not inscrit and not any(ligne.startswith(PROJET) for ligne in file):
             with FILE.open('a', encoding='utf-8') as f:
-                f.write(ma_ligne + '\n')
+                f.write(f"{PROJET} — {libelle} — {datetime.now():%H:%M}" + '\n')
             inscrit = True
             log(f"verrou pris par « {plein[:90]} » : inscrit dans la file")
         if time.time() - debut > attente_max_s:
@@ -317,6 +321,17 @@ def preparer(sauvegarde: Sauvegarde, args) -> None:
         sauvegarde.deplacer(base, INSTANCE / 'rfx-essai' / 'retires' / 'workload.db')
         log('base des unites mise de cote : demarrage a froid')
 
+    # Demarrage a chaud : la base d'unites d'un essai precedent, installee le temps de
+    # l'essai. Sans elle, `reprise` repartirait de la base de l'utilisateur, pas de la notre.
+    if args.scenario == 'reprise' or args.base_chaude:
+        base_chaude = Path(args.base_chaude) if args.base_chaude else derniere_base()
+        base = INSTANCE / 'rustforgex' / 'cache' / 'workload.db'
+        if base.exists():
+            sauvegarde.deplacer(base, INSTANCE / 'rfx-essai' / 'retires' / 'workload.db')
+        shutil.copy2(base_chaude, base)
+        sauvegarde.ajouter(base)
+        log(f"base d'unites installee : {base_chaude}")
+
     # Le RUSTFORGE-X courant du depot, a la place de celui de l'instance, le temps de l'essai.
     if args.jar_courant:
         for nom in JARS_RFX:
@@ -333,6 +348,14 @@ def preparer(sauvegarde: Sauvegarde, args) -> None:
     destination = INSTANCE / 'mods' / PILOTE.name
     shutil.copy2(PILOTE, destination)
     sauvegarde.ajouter(destination)
+
+
+def derniere_base() -> Path:
+    """La base d'unites du dernier essai complet : un `essai` ou un `film` collecte."""
+    bases = sorted((INSTANCE / 'rfx-essai' / 'resultats').glob('*-essai/workload.db'))
+    if not bases:
+        raise SystemExit("aucune base d'un essai precedent : lancer `essai` d'abord")
+    return bases[-1]
 
 
 def collecter(resultats: Path, avant: set, debut: float) -> dict:
@@ -402,6 +425,8 @@ def main() -> int:
                            choices=['essai', 'reprise', 'demarrage', 'film'])
     analyseur.add_argument('--sans-chantier', action='store_true',
                            help='joue dans la grotte du monde de test, sans la plateforme')
+    analyseur.add_argument('--base-chaude', metavar='FICHIER',
+                           help="workload.db a installer (par defaut, celle du dernier essai pour `reprise`)")
     analyseur.add_argument('--jar-courant', action='store_true',
                            help="installe le RUSTFORGE-X de build/libs le temps de l'essai")
     analyseur.add_argument('--sauts', type=int, default=0,
