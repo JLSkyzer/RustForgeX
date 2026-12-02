@@ -1,0 +1,343 @@
+gamemode spectator
+tp @s ~ 200 ~
+gamerule sendCommandFeedback false
+gamerule doDaylightCycle false
+gamerule doWeatherCycle false
+gamerule doMobSpawning false
+time set day
+weather clear
+fill ~-40 ~-1 ~-40 ~80 ~-1 ~40 minecraft:stone
+fill ~-37 ~ ~-36 ~37 ~ ~-36 create:shaft[axis=x]
+setblock ~-38 ~ ~-36 create:creative_motor[facing=east]
+fill ~-37 ~ ~-33 ~37 ~ ~-33 create:shaft[axis=x]
+setblock ~-38 ~ ~-33 create:creative_motor[facing=east]
+fill ~-37 ~ ~-30 ~37 ~ ~-30 create:shaft[axis=x]
+setblock ~-38 ~ ~-30 create:creative_motor[facing=east]
+fill ~-37 ~ ~-27 ~37 ~ ~-27 create:shaft[axis=x]
+setblock ~-38 ~ ~-27 create:creative_motor[facing=east]
+fill ~-37 ~ ~-24 ~37 ~ ~-24 create:shaft[axis=x]
+setblock ~-38 ~ ~-24 create:creative_motor[facing=east]
+fill ~-37 ~ ~-21 ~37 ~ ~-21 create:shaft[axis=x]
+setblock ~-38 ~ ~-21 create:creative_motor[facing=east]
+fill ~-37 ~ ~-18 ~37 ~ ~-18 create:shaft[axis=x]
+setblock ~-38 ~ ~-18 create:creative_motor[facing=east]
+fill ~-37 ~ ~-15 ~37 ~ ~-15 create:shaft[axis=x]
+setblock ~-38 ~ ~-15 create:creative_motor[facing=east]
+fill ~-37 ~ ~-12 ~37 ~ ~-12 create:shaft[axis=x]
+setblock ~-38 ~ ~-12 create:creative_motor[facing=east]
+fill ~-37 ~ ~-9 ~37 ~ ~-9 create:shaft[axis=x]
+setblock ~-38 ~ ~-9 create:creative_motor[facing=east]
+fill ~-38 ~ ~-4 ~-26 ~ ~-4 minecraft:hopper[facing=east]
+fill ~-25 ~ ~-4 ~-25 ~ ~3 minecraft:hopper[facing=south]
+fill ~-25 ~ ~4 ~-37 ~ ~4 minecraft:hopper[facing=west]
+fill ~-38 ~ ~4 ~-38 ~ ~-3 minecraft:hopper[facing=north]
+item replace block ~-38 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~-34 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~-30 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~-26 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~-27 ~ ~4 container.0 with minecraft:cobblestone 1
+item replace block ~-31 ~ ~4 container.0 with minecraft:cobblestone 1
+item replace block ~-35 ~ ~4 container.0 with minecraft:cobblestone 1
+fill ~-22 ~ ~-4 ~-10 ~ ~-4 minecraft:hopper[facing=east]
+fill ~-9 ~ ~-4 ~-9 ~ ~3 minecraft:hopper[facing=south]
+fill ~-9 ~ ~4 ~-21 ~ ~4 minecraft:hopper[facing=west]
+fill ~-22 ~ ~4 ~-22 ~ ~-3 minecraft:hopper[facing=north]
+item replace block ~-22 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~-18 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~-14 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~-10 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~-11 ~ ~4 container.0 with minecraft:cobblestone 1
+item replace block ~-15 ~ ~4 container.0 with minecraft:cobblestone 1
+item replace block ~-19 ~ ~4 container.0 with minecraft:cobblestone 1
+fill ~-6 ~ ~-4 ~6 ~ ~-4 minecraft:hopper[facing=east]
+fill ~7 ~ ~-4 ~7 ~ ~3 minecraft:hopper[facing=south]
+fill ~7 ~ ~4 ~-5 ~ ~4 minecraft:hopper[facing=west]
+fill ~-6 ~ ~4 ~-6 ~ ~-3 minecraft:hopper[facing=north]
+item replace block ~-6 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~-2 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~2 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~6 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~5 ~ ~4 container.0 with minecraft:cobblestone 1
+item replace block ~1 ~ ~4 container.0 with minecraft:cobblestone 1
+item replace block ~-3 ~ ~4 container.0 with minecraft:cobblestone 1
+fill ~10 ~ ~-4 ~22 ~ ~-4 minecraft:hopper[facing=east]
+fill ~23 ~ ~-4 ~23 ~ ~3 minecraft:hopper[facing=south]
+fill ~23 ~ ~4 ~11 ~ ~4 minecraft:hopper[facing=west]
+fill ~10 ~ ~4 ~10 ~ ~-3 minecraft:hopper[facing=north]
+item replace block ~10 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~14 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~18 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~22 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~21 ~ ~4 container.0 with minecraft:cobblestone 1
+item replace block ~17 ~ ~4 container.0 with minecraft:cobblestone 1
+item replace block ~13 ~ ~4 container.0 with minecraft:cobblestone 1
+fill ~26 ~ ~-4 ~38 ~ ~-4 minecraft:hopper[facing=east]
+fill ~39 ~ ~-4 ~39 ~ ~3 minecraft:hopper[facing=south]
+fill ~39 ~ ~4 ~27 ~ ~4 minecraft:hopper[facing=west]
+fill ~26 ~ ~4 ~26 ~ ~-3 minecraft:hopper[facing=north]
+item replace block ~26 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~30 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~34 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~38 ~ ~-4 container.0 with minecraft:cobblestone 1
+item replace block ~37 ~ ~4 container.0 with minecraft:cobblestone 1
+item replace block ~33 ~ ~4 container.0 with minecraft:cobblestone 1
+item replace block ~29 ~ ~4 container.0 with minecraft:cobblestone 1
+fill ~-38 ~ ~6 ~-26 ~ ~6 minecraft:hopper[facing=east]
+fill ~-25 ~ ~6 ~-25 ~ ~13 minecraft:hopper[facing=south]
+fill ~-25 ~ ~14 ~-37 ~ ~14 minecraft:hopper[facing=west]
+fill ~-38 ~ ~14 ~-38 ~ ~7 minecraft:hopper[facing=north]
+item replace block ~-38 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~-34 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~-30 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~-26 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~-27 ~ ~14 container.0 with minecraft:cobblestone 1
+item replace block ~-31 ~ ~14 container.0 with minecraft:cobblestone 1
+item replace block ~-35 ~ ~14 container.0 with minecraft:cobblestone 1
+fill ~-22 ~ ~6 ~-10 ~ ~6 minecraft:hopper[facing=east]
+fill ~-9 ~ ~6 ~-9 ~ ~13 minecraft:hopper[facing=south]
+fill ~-9 ~ ~14 ~-21 ~ ~14 minecraft:hopper[facing=west]
+fill ~-22 ~ ~14 ~-22 ~ ~7 minecraft:hopper[facing=north]
+item replace block ~-22 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~-18 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~-14 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~-10 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~-11 ~ ~14 container.0 with minecraft:cobblestone 1
+item replace block ~-15 ~ ~14 container.0 with minecraft:cobblestone 1
+item replace block ~-19 ~ ~14 container.0 with minecraft:cobblestone 1
+fill ~-6 ~ ~6 ~6 ~ ~6 minecraft:hopper[facing=east]
+fill ~7 ~ ~6 ~7 ~ ~13 minecraft:hopper[facing=south]
+fill ~7 ~ ~14 ~-5 ~ ~14 minecraft:hopper[facing=west]
+fill ~-6 ~ ~14 ~-6 ~ ~7 minecraft:hopper[facing=north]
+item replace block ~-6 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~-2 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~2 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~6 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~5 ~ ~14 container.0 with minecraft:cobblestone 1
+item replace block ~1 ~ ~14 container.0 with minecraft:cobblestone 1
+item replace block ~-3 ~ ~14 container.0 with minecraft:cobblestone 1
+fill ~10 ~ ~6 ~22 ~ ~6 minecraft:hopper[facing=east]
+fill ~23 ~ ~6 ~23 ~ ~13 minecraft:hopper[facing=south]
+fill ~23 ~ ~14 ~11 ~ ~14 minecraft:hopper[facing=west]
+fill ~10 ~ ~14 ~10 ~ ~7 minecraft:hopper[facing=north]
+item replace block ~10 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~14 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~18 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~22 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~21 ~ ~14 container.0 with minecraft:cobblestone 1
+item replace block ~17 ~ ~14 container.0 with minecraft:cobblestone 1
+item replace block ~13 ~ ~14 container.0 with minecraft:cobblestone 1
+fill ~26 ~ ~6 ~38 ~ ~6 minecraft:hopper[facing=east]
+fill ~39 ~ ~6 ~39 ~ ~13 minecraft:hopper[facing=south]
+fill ~39 ~ ~14 ~27 ~ ~14 minecraft:hopper[facing=west]
+fill ~26 ~ ~14 ~26 ~ ~7 minecraft:hopper[facing=north]
+item replace block ~26 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~30 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~34 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~38 ~ ~6 container.0 with minecraft:cobblestone 1
+item replace block ~37 ~ ~14 container.0 with minecraft:cobblestone 1
+item replace block ~33 ~ ~14 container.0 with minecraft:cobblestone 1
+item replace block ~29 ~ ~14 container.0 with minecraft:cobblestone 1
+fill ~-38 ~ ~20 ~-2 ~ ~20 minecraft:furnace[facing=south]
+fill ~2 ~ ~20 ~38 ~ ~20 minecraft:blast_furnace[facing=south]
+item replace block ~-38 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-38 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-37 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-37 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-36 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-36 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-35 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-35 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-34 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-34 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-33 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-33 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-32 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-32 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-31 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-31 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-30 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-30 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-29 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-29 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-28 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-28 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-27 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-27 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-26 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-26 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-25 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-25 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-24 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-24 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-23 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-23 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-22 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-22 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-21 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-21 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-20 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-20 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-19 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-19 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-18 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-18 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-17 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-17 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-16 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-16 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-15 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-15 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-14 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-14 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-13 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-13 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-12 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-12 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-11 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-11 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-10 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-10 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-9 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-9 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-8 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-8 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-7 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-7 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-6 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-6 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-5 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-5 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-4 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-4 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-3 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-3 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~-2 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~-2 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~2 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~2 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~3 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~3 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~4 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~4 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~5 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~5 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~6 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~6 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~7 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~7 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~8 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~8 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~9 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~9 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~10 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~10 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~11 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~11 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~12 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~12 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~13 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~13 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~14 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~14 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~15 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~15 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~16 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~16 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~17 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~17 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~18 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~18 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~19 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~19 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~20 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~20 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~21 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~21 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~22 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~22 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~23 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~23 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~24 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~24 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~25 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~25 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~26 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~26 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~27 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~27 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~28 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~28 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~29 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~29 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~30 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~30 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~31 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~31 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~32 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~32 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~33 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~33 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~34 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~34 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~35 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~35 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~36 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~36 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~37 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~37 ~ ~20 container.1 with minecraft:coal 64
+item replace block ~38 ~ ~20 container.0 with minecraft:raw_iron 64
+item replace block ~38 ~ ~20 container.1 with minecraft:coal 64
+setblock ~-38 ~ ~28 minecraft:observer[facing=east]
+setblock ~-37 ~ ~28 minecraft:observer[facing=west]
+setblock ~-35 ~ ~28 minecraft:observer[facing=east]
+setblock ~-34 ~ ~28 minecraft:observer[facing=west]
+setblock ~-32 ~ ~28 minecraft:observer[facing=east]
+setblock ~-31 ~ ~28 minecraft:observer[facing=west]
+setblock ~-29 ~ ~28 minecraft:observer[facing=east]
+setblock ~-28 ~ ~28 minecraft:observer[facing=west]
+setblock ~-26 ~ ~28 minecraft:observer[facing=east]
+setblock ~-25 ~ ~28 minecraft:observer[facing=west]
+setblock ~-23 ~ ~28 minecraft:observer[facing=east]
+setblock ~-22 ~ ~28 minecraft:observer[facing=west]
+setblock ~-20 ~ ~28 minecraft:observer[facing=east]
+setblock ~-19 ~ ~28 minecraft:observer[facing=west]
+setblock ~-17 ~ ~28 minecraft:observer[facing=east]
+setblock ~-16 ~ ~28 minecraft:observer[facing=west]
+setblock ~-14 ~ ~28 minecraft:observer[facing=east]
+setblock ~-13 ~ ~28 minecraft:observer[facing=west]
+setblock ~-11 ~ ~28 minecraft:observer[facing=east]
+setblock ~-10 ~ ~28 minecraft:observer[facing=west]
+setblock ~-8 ~ ~28 minecraft:observer[facing=east]
+setblock ~-7 ~ ~28 minecraft:observer[facing=west]
+setblock ~-5 ~ ~28 minecraft:observer[facing=east]
+setblock ~-4 ~ ~28 minecraft:observer[facing=west]
+setblock ~-2 ~ ~28 minecraft:observer[facing=east]
+setblock ~-1 ~ ~28 minecraft:observer[facing=west]
+setblock ~1 ~ ~28 minecraft:observer[facing=east]
+setblock ~2 ~ ~28 minecraft:observer[facing=west]
+setblock ~4 ~ ~28 minecraft:observer[facing=east]
+setblock ~5 ~ ~28 minecraft:observer[facing=west]
+setblock ~7 ~ ~28 minecraft:observer[facing=east]
+setblock ~8 ~ ~28 minecraft:observer[facing=west]
+setblock ~10 ~ ~28 minecraft:observer[facing=east]
+setblock ~11 ~ ~28 minecraft:observer[facing=west]
+setblock ~13 ~ ~28 minecraft:observer[facing=east]
+setblock ~14 ~ ~28 minecraft:observer[facing=west]
+setblock ~16 ~ ~28 minecraft:observer[facing=east]
+setblock ~17 ~ ~28 minecraft:observer[facing=west]
+setblock ~19 ~ ~28 minecraft:observer[facing=east]
+setblock ~20 ~ ~28 minecraft:observer[facing=west]
+setblock ~22 ~ ~28 minecraft:observer[facing=east]
+setblock ~23 ~ ~28 minecraft:observer[facing=west]
+setblock ~25 ~ ~28 minecraft:observer[facing=east]
+setblock ~26 ~ ~28 minecraft:observer[facing=west]
+setblock ~28 ~ ~28 minecraft:observer[facing=east]
+setblock ~29 ~ ~28 minecraft:observer[facing=west]
+setblock ~31 ~ ~28 minecraft:observer[facing=east]
+setblock ~32 ~ ~28 minecraft:observer[facing=west]
+setblock ~34 ~ ~28 minecraft:observer[facing=east]
+setblock ~35 ~ ~28 minecraft:observer[facing=west]
+setblock ~37 ~ ~28 minecraft:observer[facing=east]
+setblock ~38 ~ ~28 minecraft:observer[facing=west]
+fill ~40 ~ ~-39 ~79 ~1 ~39 minecraft:oak_fence hollow
+gamerule sendCommandFeedback true
