@@ -137,3 +137,48 @@ garantie : à ne pas lire comme une certification d'overhead.
 3. **Établir ensuite la cause du constat 4** : compter, par préfixe de paquet, les classes
    vues et sondées, sur le même banc.
 4. Garder le banc : l'essai long coûte 25 minutes de jeu et se rejoue sans intervention.
+
+## Mise à jour du 2026-12-03 : la cause du constat 4 est établie
+
+Deux essais de 8 minutes, démarrage à froid, même monde et même chantier.
+
+| essai | classes suivies | dont `net/minecraft` | dont Create | méthodes sondées |
+|---|---|---|---|---|
+| `early_arm=true` (armement anticipé) | 1 618 | **0** | 7 | 4 719 |
+| après correctif, armement par défaut | 3 593 | **205** | 230 | 7 889 |
+
+Le chargement avant l'armement n'est donc **pas** la cause : même armé à la construction du
+mod, aucune classe de Minecraft n'était suivie. La règle des mixins non plus (76 classes
+écartées sur 47 015). La cause : `TargetScanner` ne lisait les bibliothèques du jeu que sous
+`<gameDir>/libraries`, qui n'existe pas dans une instance CurseForge ; le jeu et ses
+bibliothèques vivent dans un répertoire partagé que la JVM reçoit par `-DlibraryDirectory`.
+Corrigé par `ac8efd6` (`TargetScanner.librariesRoots`, test `SharedLibrariesTest`, un mutant
+tué). Un serveur installé par Forge, où `libraries` est sous le répertoire de jeu, n'était
+pas touché.
+
+Conséquence sur le constat 4 : les unités de Minecraft (`BlockCollisions#computeNext`,
+`ServerConnectionListener`, `CubicSampler`, `ServerFunctionManager$ExecutionContext`) et de
+Create (`RaycastHelper#rayTraceUntil`) apparaissent au classement. Le banc ne fait toujours
+pas ressortir de code serveur chaud : les premières places restent à des mods de rendu et
+d'interface client, ce qui reste à expliquer (le chantier est à l'arrêt côté Create : ses
+moteurs créatifs ne tournent peut-être pas, non vérifié).
+
+### Nouveau constat : le hook de fin de tick dépasse son délai bien plus souvent
+
+| essai | ticks | dépassements du hook de fin | pire hook | méthodes sondées |
+|---|---|---|---|---|
+| essai long du 2 décembre | 20 579 | 29 | 1,27 ms | 2 429 |
+| `early_arm=true` | 5 020 | 271 | 1,68 ms | 4 719 |
+| après correctif | 5 208 | 942 (18 %) | 7,77 ms | 7 889 |
+
+Les durées de jeu diffèrent (7 à 22 minutes, avec des phases de chargement de monde
+différentes) : la comparaison est indicative. Les dépassements croissent avec le nombre de
+méthodes sondées. Le budget est de 500 µs (`tick.max_hook_ns`).
+
+Établi par lecture et par une mesure ponctuelle en banc chaud : la mesure du hook
+commence **avant** l'acquisition du verrou du runtime (`timed_tick_op`, `rfx-ffi`), donc elle
+compte l'attente d'un autre fil ; et `Profiler::end_tick` parcourt toutes les unités à
+chaque tick (environ 10 ns par unité muette, 120 µs pour 8 000 unités actives pour moitié).
+Non établi : ce qui domine en jeu, entre l'attente du verrou et le parcours à cache froid.
+`rfx.profiler.overhead_pct` reste à 0,06 %, ce qui montre que cette mesure ne voit pas le
+coût en cause.

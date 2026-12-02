@@ -1362,9 +1362,18 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         définir des classes), et aucune unité de Minecraft, Forge ou Create n'est suivie
   - [ ] **Décision de Killian** : lever le refus d'ADR-059 par une analyse en monde ouvert
         (tout appel virtuel ou d'interface peut atteindre une cible inconnue), ADR et mesure
-  - [ ] Établir pourquoi aucune unité de `net/minecraft`, `forge` ou `create` n'est suivie
-        (classes d'avant l'armement, règle des classes à mixin, sélection des méthodes) :
-        compter par préfixe de paquet les classes vues et sondées, sur le même banc
+  - [x] Pourquoi aucune unité de `net/minecraft` ou de Create n'était suivie : le scanner
+        cherchait les bibliothèques du jeu sous `<gameDir>/libraries`, absent d'une instance
+        CurseForge (répertoire partagé, `-DlibraryDirectory`). Écartées par la mesure : le
+        chargement avant l'armement (0 classe `net/minecraft` même avec `early_arm`) et la
+        règle des mixins (76 classes). Corrigé (`ac8efd6`, T-136), vérifié en jeu : de 0 à
+        205 classes `net/minecraft` et de 7 à 230 classes Create dans la base
+  - [ ] **Hook de fin de tick : 942 dépassements sur 5 208 ticks (18 %), pire 7,77 ms**, après
+        le correctif ci-dessus (7 889 méthodes sondées contre 2 429). Établi : la mesure
+        d'`rfx_tick_end` démarre **avant** la prise du verrou du runtime (`timed_tick_op`),
+        donc elle inclut l'attente d'un autre fil ; `end_tick` seul coûte ~120 µs pour 8 000
+        unités en banc chaud (parcours de toutes les entrées à chaque tick). Non établi :
+        la part d'attente de verrou et la part de cache froid. À séparer avant de corriger
   - [ ] Classement et étiquette de chaleur peuvent encore diverger (191,9 µs étiquetée
         `COLD`, constat 3 du bilan)
   - [ ] Hook de fin de tick : 77 dépassements en 1 167 ticks pendant la génération de monde,
