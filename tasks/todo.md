@@ -1368,12 +1368,14 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         chargement avant l'armement (0 classe `net/minecraft` même avec `early_arm`) et la
         règle des mixins (76 classes). Corrigé (`ac8efd6`, T-136), vérifié en jeu : de 0 à
         205 classes `net/minecraft` et de 7 à 230 classes Create dans la base
-  - [ ] **Hook de fin de tick : 942 dépassements sur 5 208 ticks (18 %), pire 7,77 ms**, après
-        le correctif ci-dessus (7 889 méthodes sondées contre 2 429). Établi : la mesure
-        d'`rfx_tick_end` démarre **avant** la prise du verrou du runtime (`timed_tick_op`),
-        donc elle inclut l'attente d'un autre fil ; `end_tick` seul coûte ~120 µs pour 8 000
-        unités en banc chaud (parcours de toutes les entrées à chaque tick). Non établi :
-        la part d'attente de verrou et la part de cache froid. À séparer avant de corriger
+  - [x] Hook de fin de tick : 942 dépassements sur 5 208 ticks (18 %), pire 7,77 ms, après
+        le correctif du scanner (7 889 méthodes sondées). Cause établie par expérience :
+        `end_tick` parcourait toutes les unités, deux fois par tick (l'attente du verrou ne
+        faisait que la queue). Corrigé par l'ADR-076 (`222b257`, 6 mutants tués) : 1
+        dépassement sur 5 196 ticks, pire 0,60 ms, couverture inchangée
+  - [ ] `timed_tick_op` (`rfx-ffi`) démarre son chronomètre avant la prise du verrou du
+        runtime : un hook qui attend un autre fil est compté comme lent. Voulu ou non
+        (le budget est celui du fil de jeu) : à trancher, ADR si l'on change
   - [ ] Classement et étiquette de chaleur peuvent encore diverger (191,9 µs étiquetée
         `COLD`, constat 3 du bilan)
   - [ ] Hook de fin de tick : 77 dépassements en 1 167 ticks pendant la génération de monde,

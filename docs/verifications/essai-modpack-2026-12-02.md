@@ -182,3 +182,10 @@ chaque tick (environ 10 ns par unité muette, 120 µs pour 8 000 unités actives
 Non établi : ce qui domine en jeu, entre l'attente du verrou et le parcours à cache froid.
 `rfx.profiler.overhead_pct` reste à 0,06 %, ce qui montre que cette mesure ne voit pas le
 coût en cause.
+
+**Cause établie par une expérience** (2026-12-03) : en ne comptant que le travail du hook,
+sans l'attente du verrou, 882 dépassements sur 5 152 ticks et un pire cas de 1,77 ms. Le
+travail de `Profiler::end_tick` dépassait donc 500 µs dans 17 % des ticks ; l'attente du
+verrou ne faisait que la queue extrême. `end_tick` parcourait toutes les unités suivies,
+deux fois par tick. **Corrigé par l'ADR-076** (`222b257`) : 1 dépassement sur 5 196 ticks,
+pire cas 0,60 ms, même couverture (7 892 méthodes sondées).
