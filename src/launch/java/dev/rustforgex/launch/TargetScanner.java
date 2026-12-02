@@ -17,9 +17,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.zip.ZipEntry;
@@ -215,9 +217,8 @@ public final class TargetScanner {
         // En production, le JAR du jeu ne figure pas sur le classpath : FML le localise
         // par son propre mécanisme. Sans cette seconde source, l'énumération ne trouve
         // que les utilitaires de Forge, et rien de ce où passe le temps de tick.
-        if (gameDirectory != null) {
-            scanGameLibraries(gameDirectory.resolve("libraries").resolve("net")
-                    .resolve("minecraft"), targets);
+        for (Path libraries : librariesRoots(gameDirectory)) {
+            scanGameLibraries(libraries.resolve("net").resolve("minecraft"), targets);
         }
 
         // Une classe qu'un mixin patche ne peut pas être sondée : nos instructions
@@ -242,6 +243,36 @@ public final class TargetScanner {
     }
 
     /**
+     * Répertoires où vivent les bibliothèques du jeu.
+     *
+     * <p>Un serveur installé par Forge les range sous {@code <gameDir>/libraries}. Un
+     * client lancé par CurseForge ou par le lanceur officiel les range ailleurs, dans
+     * un répertoire partagé par toutes les instances que la JVM reçoit par
+     * {@code -DlibraryDirectory}. Ne lire que le premier faisait ignorer le jeu lui-même
+     * et ses bibliothèques sur un client : aucune classe de Minecraft n'était ciblée, et
+     * tout ce qui référençait une bibliothèque du jeu passait pour référencer un type
+     * absent.
+     */
+    static List<Path> librariesRoots(Path gameDirectory) {
+        List<Path> roots = new ArrayList<>(2);
+        if (gameDirectory != null) {
+            roots.add(gameDirectory.resolve("libraries"));
+        }
+        String shared = System.getProperty("libraryDirectory");
+        if (shared != null && !shared.isBlank()) {
+            try {
+                Path path = Path.of(shared);
+                if (!roots.contains(path)) {
+                    roots.add(path);
+                }
+            } catch (RuntimeException e) {
+                LOGGER.warn("Répertoire de bibliothèques '{}' illisible : ignoré.", shared);
+            }
+        }
+        return roots;
+    }
+
+    /**
      * Énumère tout ce que cette installation est capable de charger.
      *
      * <p>Sert à répondre à une seule question : ce type existe-t-il ici ? Une classe qui
@@ -258,7 +289,9 @@ public final class TargetScanner {
 
         if (gameDirectory != null) {
             listArchives(gameDirectory.resolve("mods"), universe, true);
-            listArchives(gameDirectory.resolve("libraries"), universe, false);
+        }
+        for (Path libraries : librariesRoots(gameDirectory)) {
+            listArchives(libraries, universe, false);
         }
         for (String entry : System.getProperty("legacyClassPath", "")
                 .split(File.pathSeparator)) {

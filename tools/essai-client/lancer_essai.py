@@ -445,6 +445,8 @@ def main() -> int:
     analyseur.add_argument('--profil', type=int, default=60, help='secondes de `/rfx profile`')
     analyseur.add_argument('--max-min', type=int, default=45, help='duree maximale du jeu')
     analyseur.add_argument('--attente-verrou-min', type=int, default=180)
+    analyseur.add_argument('--prop', action='append', default=[], metavar='CLE=VALEUR',
+                           help='propriete systeme de la JVM (repetable), ex. rustforgex.instrumentation.early_arm=true')
     analyseur.add_argument('--dry-run', action='store_true')
     analyseur.add_argument('--restaurer', action='store_true')
     args = analyseur.parse_args()
@@ -471,6 +473,9 @@ def main() -> int:
         if not CHANTIER.exists():
             raise SystemExit(f"chantier absent : {CHANTIER} (python generer_chantier.py)")
         proprietes['rfxessai.chantier'] = str(CHANTIER)
+    for prop in args.prop:
+        cle, _, valeur = prop.partition('=')
+        proprietes[cle] = valeur
     commande = construire_commande(args.scenario, proprietes)
     if args.dry_run:
         print(' \\\n  '.join(commande))
