@@ -343,10 +343,13 @@ Observation locale, scénario `essai`, 7 749 ticks, sortie normale du jeu.
 `zfastnoise`, profileur resté à `LIGHT`), la génération de monde réapparaît dans `/rfx top 20` :
 `NoiseBasedAquifer`, `FastBiomeGen#populateBiomes` et `FastWorldgen#populateNoise`
 (`zfastnoise`), `PerlinNoise`, `DensityFunctions$Ap2`, `NoiseChunk$NoiseInterpolator`. Aux deux
-essais de nuit, le compteur de sondes s'était figé : le profileur était descendu à `OFF`
-(ADR-083), qui coupe aussi l'échantillonnage. **L'hypothèse « `zfastnoise` explique les écarts »
-n'a plus de support** ; le tableau « avec / sans » compare un profileur actif à un profileur
-éteint.
+essais de nuit, le compteur de sondes s'était figé, pour deux raisons distinctes d'après leurs
+rapports et leur `chat.log` : à 03:27 la session de profilage coupée avait fait descendre le
+profileur à `OFF` (ADR-083) ; à 04:35 il était à `THROTTLED`, niveau qui n'échantillonnait pas
+alors (ADR-084). Dans les deux cas l'échantillonnage s'est arrêté (`rfx.sampling.samples_taken`
+identique aux deux rapports de chaque essai : 2 522 puis 1 341). **L'hypothèse « `zfastnoise`
+explique les écarts » n'a plus de support** ; le tableau « avec / sans » compare des profileurs
+qui n'observaient pas la même chose.
 
 ### Essai de 18:48 : la rafale est datée, et l'ADR-084 observé
 
