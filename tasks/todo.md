@@ -1411,6 +1411,11 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         Depuis l'ADR-085 (sondes toujours armées) : 29 puis 5 dépassements sur deux essais
         identiques, 0 dû à la seule attente du verrou sur le second
         (`rfx.tick.hook_budget_exceeded_by_wait`) ; à reprendre sur plusieurs essais
+        2026-12-03, essai de 19:40 : 75 (70 sur la fin, 3 par l'attente), machine plus
+        chargée. Relevé ajouté : `rfx.tick.end_units` et `end_overrun_units`, pour savoir
+        si les dépassements de fin suivent le nombre d'unités relues
+  - [ ] Lecture de la hiérarchie du graphe d'appel : 248 à 482 s, parfois non finie dans un
+        essai ; temps de travail et temps processeur désormais journalisés, à lire en jeu
   - [x] Gouverneur du profileur (essais du 2026-12-03) : session coupée sans extinction
         (ADR-083), `THROTTLED` échantillonne (ADR-084, vu en jeu), dépassement soutenu
         (ADR-085, décision de Killian, vu en jeu), `rfx.profiler.level` publié
