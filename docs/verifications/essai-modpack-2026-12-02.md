@@ -257,6 +257,10 @@ Observation locale (essais de 01:56 et 02:13, relevés `/rfx status` avant et ap
 |---|---|---|---|---|
 | 01:56 (8 670 ticks) | 2 (pire 2,19 ms, accroche `end`) | 16 (pire 5,02 ms) | 120 s | 92 903 sur 3,6 M lues |
 | 02:13 (3 355 ticks) | 3 | 7 (pire 2,14 ms, tous `end`) | 30 s | 3 703 sur 1,04 M lues (0,36 %) |
+| 02:41 (7 306 ticks, essai « essai » avec génération de monde) | 2 | 26 (begin 4, end 22, pire 18,8 ms, accroche `end`) | 60 s + sauts | 12 216 sur ~1,6 M lues (~0,8 %) |
+
+Le pire cas de l'essai de 02:41 (18,8 ms) est neuf fois celui de 01:56 : il a eu lieu avec
+la génération de monde (sauts) en plus du profilage ; la cause n'est pas établie.
 
 Les dépassements doublent ou plus **après** la fenêtre `/rfx profile`, et les pertes de sondes
 y sont proportionnelles à sa durée. **Hypothèse, non prouvée** : les sondes chronométrées
