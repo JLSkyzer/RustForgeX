@@ -1203,9 +1203,9 @@ T-390..T-392, T-460..T-461.
 
 **Sortie** : premiers gains réels par batching, `/rfx why` complet.
 
-- [ ] Lire les fiches de C-14, C-15, C-32, C-33, C-43 (PARTIE 5) et leurs IF/DM/INV,
+- [x] Lire les fiches de C-14, C-15, C-32, C-33, C-43 (PARTIE 5) et leurs IF/DM/INV,
       puis ce qui reste de C-11 (T-200..T-205) et de C-13 (T-220..T-223), avant tout code
-- [ ] Plan de M3 : ordre des composants, ADR d'entrée, ce qui demande Killian.
+- [x] Plan de M3 : ordre des composants, ADR d'entrée, ce qui demande Killian.
       Ordre retenu : C-14 (pur, sans dépendance), puis C-33 (règles de compatibilité,
       que le filtre de C-15 lit), C-15 limité à TL0..TL2, C-43 (`/rfx why` complet),
       C-32, et ce qui reste de C-11 et C-13
@@ -1215,8 +1215,8 @@ T-390..T-392, T-460..T-461.
       `rfx-model`. Table de vérité et monotonie sur les 2 048 combinaisons de onze faits.
       4 mutants sur 4 tués, dont la lecture « R10 seulement sinon », qui survivait
       d'abord : la confiance basse du test ne dépassait aucun plancher
-  - [ ] Brancher : risque de chaque descripteur, `rfx.risk.*`, bloc `DECISION` de
-        `/rfx why` (avec C-15)
+  - [x] Brancher : risque de chaque descripteur, `rfx.risk.*`, bloc `DECISION` de
+        `/rfx why` (avec C-15) — fait avec C-15 ci-dessous
 - [~] C-33 Compatibility Engine — T-390..T-392 (ADR-067)
   - [x] Moteur pur dans `rfx-decision` : six verdicts ordonnés par le niveau qu'ils
         autorisent, la source la plus prioritaire qui s'exprime décide, le plus
