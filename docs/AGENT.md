@@ -30,6 +30,12 @@ ne l'éteint plus (ADR-083), `THROTTLED` échantillonne vraiment (ADR-084), et s
 dépassement soutenu réduit la profondeur (ADR-085, décision de Killian). Les pertes de sondes
 reproduites sont une rafale unique au montage du chantier d'essai.
 
+Soirée du 2026-12-03 : `rfx.compat.conflicting_transformers` publié et vu en jeu ; étalonnage
+A/A lu en jeu sur deux essais automatisés (60 comparaisons, 2 faux gains) ; relevé tick par tick
+agrandi après des pertes vues en jeu ; travail de la clôture de tick relevé
+(`rfx.tick.end_units`) ; lecture de la hiérarchie du graphe d'appel : 226 à 482 s observées, durée
+imposée par son budget de 5 % d'un cœur sur les lectures où le temps processeur a été relevé.
+
 L'état détaillé, composant par composant, avec ses réserves et ses mesures, est tenu
 dans [`tasks/todo.md`](../tasks/todo.md) ; les décisions, dans
 [`docs/decisions/`](decisions/). Cette section n'en garde que le résumé : un tableau
