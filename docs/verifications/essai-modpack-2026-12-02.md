@@ -265,3 +265,13 @@ dépassement reste rare (de 0,05 % à 0,2 % des ticks) et le profilage « s'arr�
 son coût dépasse le budget » (message de `/rfx profile`). Les pertes sont comptées, jamais
 cachées (R-709). Pour trancher : relever les compteurs avant et après une même fenêtre de
 profilage, avec et sans, et mesurer le temps de `consolidate` par tick pendant la fenêtre.
+
+### Décisions de Killian du 2026-12-03 (ADR-081)
+
+- `instrumentation.early_arm` **reste désactivé**.
+- Voie **A** (noyaux écrits à la main) pour la suite de M4.
+- Hypothèse sur l'écart « 205 classes `net/minecraft` par défaut contre 73 en armement
+  anticipé » (non vérifiée) : le plafond de 20 000 unités, atteint en armement anticipé
+  (5 601 évictions), évince les unités les plus froides, dont une part des classes du jeu ;
+  la moindre couverture vanilla serait donc un effet de l'éviction et non du moment de
+  l'armement. À vérifier en relevant, par préfixe, les unités évincées.
