@@ -324,6 +324,15 @@ def preparer(sauvegarde: Sauvegarde, args) -> None:
         sauvegarde.deplacer(jar, retires / jar.name)
         log(f"mis de cote le temps de l'essai : {jar.name}")
 
+    # Mods mis de cote a la demande (`--retirer`), remis a la fin comme Crash Assistant.
+    for motif in args.retirer:
+        trouves = sorted((INSTANCE / 'mods').glob(motif))
+        if not trouves:
+            raise SystemExit(f"--retirer {motif} : aucun jar de mods/ ne correspond")
+        for jar in trouves:
+            sauvegarde.deplacer(jar, retires / jar.name)
+            log(f"mis de cote a la demande le temps de l'essai : {jar.name}")
+
     # Premier essai : demarrage a froid, sans base d'unites.
     base = INSTANCE / 'rustforgex' / 'cache' / 'workload.db'
     if args.froid and base.exists():
@@ -447,6 +456,8 @@ def main() -> int:
     analyseur.add_argument('--attente-verrou-min', type=int, default=180)
     analyseur.add_argument('--prop', action='append', default=[], metavar='CLE=VALEUR',
                            help='propriete systeme de la JVM (repetable), ex. rustforgex.instrumentation.early_arm=true')
+    analyseur.add_argument('--retirer', action='append', default=[], metavar='MOTIF',
+                           help="jar de mods/ mis de cote le temps de l'essai (motif glob, repetable), ex. zfastnoise*.jar")
     analyseur.add_argument('--dry-run', action='store_true')
     analyseur.add_argument('--restaurer', action='store_true')
     args = analyseur.parse_args()
