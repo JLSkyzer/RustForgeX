@@ -304,3 +304,22 @@ demandés, deux fois), alors qu'il ne l'a pas été avec : les classements ne so
 comparables un à un. Ce qui est constaté : l'absence de méthodes de génération dans les
 classements sans le mod, et un pire cas d'accroche divisé par six. Ce qui ne l'est pas : que
 `zfastnoise` soit la cause de ces écarts (hypothèse). À répéter avant d'en tirer une règle.
+
+### Essai après l'ADR-083 (2026-12-03 18:05)
+
+Observation locale, scénario `essai`, mêmes paramètres, 7 227 ticks :
+
+- `/rfx profile 60` a duré ses soixante secondes **sans être coupé** ; `/rfx status` donne
+  ensuite `Profiler : LIGHT`, 2 081 657 enregistrements lus, 3 703 perdus. Le cas corrigé par
+  l'ADR-083 (session coupée) **n'a donc pas été exercé en jeu**.
+- Après les sauts, le compteur n'a plus que 94 000 enregistrements de plus et
+  `rfx.profiler.level_changes` passe de 1 à 2 : un second changement de niveau a eu lieu,
+  pendant la génération de monde (pire accroche 33,3 ms). Le niveau d'arrivée n'était publié
+  nulle part dans le rapport : `rfx.profiler.level` ajouté, et un `/rfx status` final au
+  scénario.
+- Le client s'est **bloqué à la fermeture** et a été tué par le lanceur (dix essais
+  précédents : sortie normale). Notre arrêt s'était terminé seize secondes avant la dernière
+  ligne du fil de rendu (`ChunkBuilder: Stopping worker threads`). Cause inconnue, aucune pile
+  relevée ; le lanceur relève désormais les piles (`jstack`) avant de tuer.
+- Les 3 703 enregistrements perdus reviennent à l'identique dans quatre essais : le journal
+  dira désormais quel fil les écarte.

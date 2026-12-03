@@ -416,6 +416,21 @@ def encoder_film(resultats: Path) -> str | None:
     return None
 
 
+def vider_les_piles(pid: int, resultats: Path) -> None:
+    """Avant de tuer un jeu bloque : les piles de ses fils disent ou il attend."""
+    jstack = shutil.which('jstack')
+    if jstack is None:
+        log("jstack introuvable : piles non relevees")
+        return
+    try:
+        sortie = subprocess.run([jstack, '-l', str(pid)], capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        log("jstack sans reponse : piles non relevees")
+        return
+    (resultats / 'piles-blocage.txt').write_bytes(sortie.stdout + sortie.stderr)
+    log(f"piles relevees avant l'arret force (code {sortie.returncode})")
+
+
 def surveiller(processus, resultats: Path, max_s: int) -> str:
     debut = time.time()
     termine = resultats / 'termine.json'
@@ -429,9 +444,11 @@ def surveiller(processus, resultats: Path, max_s: int) -> str:
             vu_termine = maintenant
         # Le jeu doit se fermer seul peu apres son bilan ; sinon il est bloque.
         if vu_termine and maintenant - vu_termine > 180:
+            vider_les_piles(processus.pid, resultats)
             processus.kill()
             return 'jeu bloque a la fermeture, tue'
         if maintenant - debut > max_s:
+            vider_les_piles(processus.pid, resultats)
             processus.kill()
             return f"limite de {max_s // 60} min depassee, jeu tue"
         time.sleep(5)

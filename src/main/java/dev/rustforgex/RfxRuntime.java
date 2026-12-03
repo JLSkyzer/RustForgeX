@@ -677,6 +677,7 @@ public final class RfxRuntime {
      */
     public CompletableFuture<Path> writeReportAsync() {
         MetricSet snapshot = metrics();
+        logDroppedRecordsByThread();
         Anonymizer anonymizer = Anonymizer.ofSystem(root);
         Path file = root.resolve("reports")
                 // À la milliseconde : à la seconde, deux rapports demandés dans la même
@@ -694,6 +695,24 @@ public final class RfxRuntime {
                 throw new UncheckedIOException(e);
             }
         }, REPORT_WRITER);
+    }
+
+    /**
+     * Dit au journal quels fils ont écarté des enregistrements de sonde : le compteur
+     * du natif donne le total sans dire où ils se perdent (R-709).
+     */
+    private void logDroppedRecordsByThread() {
+        if (probeSink == null) {
+            return;
+        }
+        String detail = probeSink.threads().stream()
+                .filter(thread -> thread.dropped() > 0)
+                .map(thread -> thread.name() + " : " + thread.dropped())
+                .collect(java.util.stream.Collectors.joining(", "));
+        if (!detail.isEmpty()) {
+            LOGGER.info("Enregistrements de sonde écartés par fil depuis son attachement : {}"
+                    + " (mesure partielle, le jeu n'est pas affecté).", detail);
+        }
     }
 
     /**

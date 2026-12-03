@@ -554,6 +554,7 @@ final class Pilote {
                     }
                     etapes.add(taper("rfx top 20", 4_000));
                     etapes.add(taper("rfx report", 5_000));
+                    etapes.add(taper("rfx status", 3_000));
                 }
             }
             case "film" -> {

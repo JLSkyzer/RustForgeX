@@ -78,6 +78,9 @@ public final class ProbeSink {
         int position;
         long dropped;
 
+        /** Écartés depuis l'attachement : {@link #dropped} repart de zéro à chaque vidage. */
+        long droppedTotal;
+
         /**
          * Nom du thread à son attachement.
          *
@@ -406,6 +409,7 @@ public final class ProbeSink {
                 // statistique, la contrainte de frontière ne l'est pas.
                 flushBudgetExceeded.incrementAndGet();
                 current.dropped++;
+                current.droppedTotal++;
                 recordsDropped.incrementAndGet();
                 return false;
             }
@@ -415,6 +419,7 @@ public final class ProbeSink {
             if (at + RECORD_SIZE > buffer.capacity()) {
                 // Tampon plus petit qu'un enregistrement : rien à tenter de plus.
                 current.dropped++;
+                current.droppedTotal++;
                 recordsDropped.incrementAndGet();
                 return false;
             }
@@ -541,7 +546,7 @@ public final class ProbeSink {
      * @param name nom du thread à son attachement
      * @param flushes vidages effectués ; zéro signale un tampon que personne ne vide
      * @param pendingPasses passages comptés et jamais reversés
-     * @param dropped enregistrements perdus, tampon plein faute de vidage
+     * @param dropped enregistrements écartés depuis l'attachement, tampon plein
      */
     public record ThreadUsage(String name, long flushes, long pendingPasses, long dropped) {
     }
@@ -568,7 +573,7 @@ public final class ProbeSink {
         java.util.List<ThreadUsage> usage = new java.util.ArrayList<>(attached.size());
         for (ThreadState current : attached) {
             usage.add(new ThreadUsage(current.threadName, current.flushCount,
-                    current.pendingPasses(), current.dropped));
+                    current.pendingPasses(), current.droppedTotal));
         }
         return java.util.List.copyOf(usage);
     }

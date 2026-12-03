@@ -558,6 +558,10 @@ public final class Telemetry {
                 "Durée de la dernière écriture, encodage compris, hors du fil du jeu."));
     }
 
+    /** Libellés du natif, dans l'ordre de leur code (PARTIE 5.5). */
+    private static final java.util.List<String> PROFILER_LEVELS =
+            java.util.List.of("OFF", "LIGHT", "NORMAL", "DEEP", "THROTTLED");
+
     private static void appendProfiler(MetricSet set, Map<String, Object> profiler) {
         if (profiler == null) {
             return;
@@ -576,6 +580,10 @@ public final class Telemetry {
         set.add(Metric.counter("rfx.profiler.level_changes",
                 longOf(profiler, "level_changes"),
                 "Changements d'état du profiler (SM-02)."));
+        // Un libellé inconnu ne devient pas un code : zéro voudrait dire OFF (R-660).
+        int level = PROFILER_LEVELS.indexOf(profiler.get("level"));
+        set.addIfMeasured(level >= 0, () -> Metric.gauge("rfx.profiler.level", level, "",
+                "État du profiler : 0 OFF, 1 LIGHT, 2 NORMAL, 3 DEEP, 4 THROTTLED (SM-02)."));
         set.add(Metric.counter("rfx.profiler.call_capped", longOf(profiler, "call_capped"),
                 "Sondes éteintes en ce moment pour trop d'appels par tick (ADR-038)."));
         set.add(Metric.ratio("rfx.profiler.overhead_pct",

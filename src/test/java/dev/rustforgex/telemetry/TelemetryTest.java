@@ -39,6 +39,7 @@ class TelemetryTest {
         tick.put("worst_hook", "end");
 
         Map<String, Object> profiler = new LinkedHashMap<>();
+        profiler.put("level", "THROTTLED");
         profiler.put("workloads_tracked", 2_600L);
         profiler.put("records_ingested", 900_000L);
         profiler.put("overhead_pct_x100", 32L);
@@ -67,6 +68,7 @@ class TelemetryTest {
         assertEquals("ns", set.get("rfx.tick.worst_hook_ns").unit());
         assertEquals(6.5, set.get("rfx.profiler.mspt_pct").value(), 1e-9);
         assertEquals("%", set.get("rfx.profiler.mspt_pct").unit());
+        assertEquals(4.0, set.get("rfx.profiler.level").value(), 1e-9);
     }
 
     /**

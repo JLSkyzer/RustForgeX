@@ -247,6 +247,9 @@ class ProbeSinkTest {
         // La clôture annonce les deux écrits qui restent plus les deux écartés, pour
         // que le natif les compte perdus.
         sink.flush();
+        // Le recensement par fil garde le total après la clôture : sans lui, on sait
+        // combien se perdent mais jamais où.
+        assertEquals(2, usageOf(sink, Thread.currentThread().getName()).dropped());
         int[] last = bridge.flushes.get(bridge.flushes.size() - 1);
         assertEquals(4 * ProbeSink.RECORD_SIZE, last[1]);
     }
