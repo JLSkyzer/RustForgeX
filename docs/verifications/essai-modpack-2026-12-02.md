@@ -548,3 +548,25 @@ Le relais avec l'analyse reste le détenteur le plus fréquent. Le fil d'analyse
 priorité minimale (`Thread.MIN_PRIORITY`) : préempté pendant qu'il tient le verrou, il
 ferait attendre le tick. **Hypothèse non établie** ; relevé ajouté pour la juger,
 `rfx.lock.long_holds{holder=…}` et `rfx.lock.worst_hold_ns{holder=…}`.
+
+### Essai de 23:45 : durées de prise du verrou
+
+Observation locale, mêmes paramètres, base rejetée (à froid), 17 167 ticks, sortie normale,
+aucune erreur RUSTFORGE-X au journal.
+
+- Dépassements d'accroche : 6 (5 en fin de tick), dont 1 par l'attente (détenteur :
+  analyse). Pire accroche : 1,28 ms. A/A : 31 comparaisons, 0 faux gain.
+
+| famille | prises > 500 µs | pire prise |
+|---|---|---|
+| analyse (relais et choix des racines) | 42 | 2,92 ms |
+| publication | 12 | 1,19 ms |
+| statut, `/rfx` | 8 | 6,80 ms |
+| tick | 5 | 1,28 ms |
+| base | 4 | 5,99 ms |
+| enregistrement | 3 | 1,97 ms |
+| sondes | 0 | 0,35 ms |
+
+Une durée de prise ne dit pas si le détenteur calculait ou était préempté. Le choix des
+racines est désormais compté à part (`holder=roots`) : les autres appels du relais sont
+courts par construction, une prise longue chez eux désignerait la préemption.

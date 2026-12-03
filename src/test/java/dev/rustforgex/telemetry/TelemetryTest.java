@@ -38,7 +38,7 @@ class TelemetryTest {
         tick.put("hook_exceeded_by_wait", 1L);
         Map<String, Object> holders = new LinkedHashMap<>();
         for (String holder : new String[] {"free", "tick", "probes", "registration",
-                "analysis", "publication", "database", "report", "other"}) {
+                "analysis", "roots", "publication", "database", "report", "other"}) {
             holders.put(holder, holder.equals("analysis") ? 1L : 0L);
         }
         tick.put("wait_exceeded_holders", holders);

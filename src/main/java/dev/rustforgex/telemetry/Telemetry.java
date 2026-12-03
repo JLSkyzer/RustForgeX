@@ -175,7 +175,7 @@ public final class Telemetry {
 
     /** Détenteurs du verrou publiés par le natif ({@code LockUse::name}). */
     private static final String[] LOCK_HOLDERS = {"free", "tick", "probes", "registration",
-            "analysis", "publication", "database", "report", "other"};
+            "analysis", "roots", "publication", "database", "report", "other"};
 
     private static void appendTick(MetricSet set, Map<String, Object> tick) {
         if (tick == null) {

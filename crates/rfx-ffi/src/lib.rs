@@ -357,7 +357,7 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
             Err(e) => return e.ffi_code(),
         };
         let hot = if needs_roots {
-            match runtime::with_as(handle, LockUse::Analysis, |rt| rt.hot_workloads()) {
+            match runtime::with_as(handle, LockUse::Roots, |rt| rt.hot_workloads()) {
                 Ok(hot) => hot,
                 Err(e) => return e.ffi_code(),
             }
