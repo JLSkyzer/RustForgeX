@@ -163,6 +163,30 @@ pas ressortir de code serveur chaud : les premières places restent à des mods 
 d'interface client, ce qui reste à expliquer (le chantier est à l'arrêt côté Create : ses
 moteurs créatifs ne tournent peut-être pas, non vérifié).
 
+### Mise à jour du 2026-12-03 (suite) : analyse en monde ouvert et armement anticipé
+
+Un essai de 8 minutes, démarrage à froid, `early_arm=true`, avec l'analyse en monde ouvert
+(ADR-077) : voir l'ADR-077 pour l'analyse (15 graphes, 15 descripteurs tous UNKNOWN, 46 % des
+appels non résolus).
+
+Armement anticipé, même banc, avec le correctif du scanner :
+
+| | armement par défaut | armement anticipé |
+|---|---|---|
+| classes vues / méthodes sondées | 14 642 / 7 892 | 56 455 / 27 031 |
+| classes avec une unité suivie | 3 593 | 10 258 |
+| dont Create | 230 | 484 |
+| classes `net/minecraft` avec une unité | 205 | 73 |
+| profileur | LIGHT, 0,07 % d'un cœur | THROTTLED, 20 105 unités suivies (plafond 20 000), 5 601 évictions |
+| dépassements du hook de fin / pire hook | 1 sur 5 196 ticks / 0,60 ms | 10 sur 4 949 ticks / 6,39 ms (hook `begin`) |
+
+Des classes serveur de Create apparaissent avec l'armement anticipé
+(`GeneratingKineticBlockEntity`, `BlockBreakingKineticBlockEntity`) : une partie de ce qui
+manquait se chargeait donc bien avant l'armement par défaut. Le profileur sature en revanche
+son plafond d'unités et passe à `THROTTLED`. Le nombre de classes `net/minecraft` avec une
+unité baisse (205 à 73) sans que je sache l'expliquer : un tirage par colonne, charge de jeu
+et saturation du plafond différentes.
+
 ### Nouveau constat : le hook de fin de tick dépasse son délai bien plus souvent
 
 | essai | ticks | dépassements du hook de fin | pire hook | méthodes sondées |

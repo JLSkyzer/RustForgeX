@@ -1360,8 +1360,13 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         `docs/verifications/essai-modpack-2026-12-02.md`. **Le choix A / B est prématuré** :
         l'analyse d'appels refuse de tourner dans ce modpack (ADR-059, 42 classes pouvant
         définir des classes), et aucune unité de Minecraft, Forge ou Create n'est suivie
-  - [ ] **Décision de Killian** : lever le refus d'ADR-059 par une analyse en monde ouvert
-        (tout appel virtuel ou d'interface peut atteindre une cible inconnue), ADR et mesure
+  - [x] **Décision de Killian (2026-12-03)** : monde ouvert, ADR-077 (`3c64968`). Vérifié en
+        jeu : 15 graphes, 15 descripteurs, tous UNKNOWN, 46 % d'appels non résolus
+  - [ ] Répéter la mesure du monde ouvert sur des **unités serveur chaudes** (l'échantillon de
+        15 était en partie côté client) avant de conclure sur A / B
+  - [ ] Armement anticipé : 27 031 méthodes sondées et des classes serveur de Create, mais
+        profileur `THROTTLED` et plafond de 20 000 unités atteint (5 601 évictions). Décision
+        à prendre : défaut, plafond, ou statu quo (ADR-022, ADR-026)
   - [x] Pourquoi aucune unité de `net/minecraft` ou de Create n'était suivie : le scanner
         cherchait les bibliothèques du jeu sous `<gameDir>/libraries`, absent d'une instance
         CurseForge (répertoire partagé, `-DlibraryDirectory`). Écartées par la mesure : le
