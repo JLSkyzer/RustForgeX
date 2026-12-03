@@ -507,5 +507,8 @@ Observation locale, mêmes paramètres et **même JAR** qu'à 21:51, base produi
 - La hiérarchie n'est pas en cache : elle est relue à chaque lancement. L'écart de 226 à 183 s
   suit son travail (11 341 puis 9 176 ms), non expliqué.
 - Dépassements d'accroche : 7, dont 6 par la seule attente. `rfx.experiment.trace_dropped` = 0.
-- Pertes de sondes : 203 348, dont 157 696 sur un fil `Thread-46`, absent des essais
-  précédents (fil d'un composant du modpack, non identifié) ; `Render thread` 41 950.
+- Étalonnage A/A : 32 comparaisons, 1 faux gain, comme à 21:51.
+- Pertes de sondes : 203 348, dont `Render thread` 41 950 et 157 696 sur `Thread-46`. Ce fil
+  porte aussi, au journal, les messages d'entrée et de sortie de monde de la carte Xaero ; il
+  existe dans les essais précédents du soir, mais n'y figurait pas parmi les pertes. La cause
+  de l'écart n'est pas établie.

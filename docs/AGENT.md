@@ -31,7 +31,8 @@ dépassement soutenu réduit la profondeur (ADR-085, décision de Killian). Les 
 reproduites sont une rafale unique au montage du chantier d'essai.
 
 Soirée du 2026-12-03 : `rfx.compat.conflicting_transformers` publié et vu en jeu ; étalonnage
-A/A lu en jeu sur deux essais automatisés (60 comparaisons, 2 faux gains) ; relevé tick par tick
+A/A lu en jeu sur trois essais automatisés (92 comparaisons, 3 faux gains) ; démarrage à chaud
+vu en jeu (T-384 : 69 descripteurs repris, une seule paire d'essais) ; relevé tick par tick
 agrandi après des pertes vues en jeu ; travail de la clôture de tick relevé
 (`rfx.tick.end_units`) ; lecture de la hiérarchie du graphe d'appel : 226 à 482 s observées, durée
 imposée par son budget de 5 % d'un cœur sur les lectures où le temps processeur a été relevé.
