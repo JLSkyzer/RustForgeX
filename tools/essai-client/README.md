@@ -115,6 +115,11 @@ pas au premier plan de l'agent, et le vide à la fin, réussite ou échec.
 - Fenêtre de 1280 x 720.
 - Le joueur est en spectateur pendant les sauts.
 - Crash Assistant est retiré pendant l'essai.
+- La souris n'est jamais capturée : le pilote met le jeu en état « inactif » à chaque image,
+  chaque tick et chaque fermeture d'écran, et annule les clics dans le monde (BDC : « Sur
+  Minecraft 1.20.1 un client qui se croit inactif ne capture jamais la souris »). Le poste
+  reste utilisable pendant l'essai. Vrai à partir du pilote du 2026-12-03 ; les essais
+  antérieurs capturaient la souris.
 - Un monde de test de 26 Mo, pas la base d'un joueur : les unités chaudes sont celles du
   jeu de base et des mods qui tournent partout, pas celles d'une usine Create.
 

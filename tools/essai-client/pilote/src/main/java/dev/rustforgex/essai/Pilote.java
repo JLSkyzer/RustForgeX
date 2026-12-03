@@ -16,8 +16,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraftforge.client.event.ClientChatReceivedEvent;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import org.slf4j.Logger;
 
@@ -584,6 +587,46 @@ final class Pilote {
                 etapes.add(new Etape("attente " + chauffeS + " s", chauffeS * 1_000, () -> { }));
             }
             default -> echec = "scénario inconnu : " + scenario;
+        }
+    }
+
+    // ------------------------------------------------------------------ souris
+
+    /**
+     * Le jeu se croit inactif : `MouseHandler.grabMouse()` ne capture alors jamais la souris
+     * (BDC : « Sur Minecraft 1.20.1 un client qui se croit inactif ne capture jamais la
+     * souris »). Le poste reste utilisable pendant l'essai, y compris en bureau à distance
+     * plein écran. Le pilote joue ses scénarios par code, jamais par la souris.
+     */
+    private static void libererSouris() {
+        Minecraft mc = Minecraft.getInstance();
+        mc.setWindowActive(false);
+        if (mc.mouseHandler.isMouseGrabbed()) {
+            mc.mouseHandler.releaseMouse();
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void sourisLibreImage(TickEvent.RenderTickEvent evenement) {
+        libererSouris();
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void sourisLibreTick(TickEvent.ClientTickEvent evenement) {
+        libererSouris();
+    }
+
+    /** Posté par `setScreen` avant la capture qui suit la fermeture d'un écran. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void sourisLibreFermeture(ScreenEvent.Closing evenement) {
+        libererSouris();
+    }
+
+    /** Un clic dans le monde capturerait la souris : il est annulé, le pilote n'en fait pas. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void sourisLibreClic(InputEvent.MouseButton.Pre evenement) {
+        if (Minecraft.getInstance().screen == null) {
+            evenement.setCanceled(true);
         }
     }
 
