@@ -1385,7 +1385,14 @@ mod tests {
         assert!(rt.close_db(Duration::from_secs(30)), "ecrite a temps");
         // ADR-061 : la relecture et l'ecriture ont tourne sur le pool de l'ordonnanceur
         // (une seule tache de vidage peut servir les deux).
-        let scheduler = rt.status().scheduler;
+        // Le compteur `executed` monte apres la fin du corps de la tache, que `close_db` a
+        // deja vue : on lui laisse un instant plutot que de lire un etat a mi-course.
+        let started = Instant::now();
+        let mut scheduler = rt.status().scheduler;
+        while scheduler.executed == 0 && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+            scheduler = rt.status().scheduler;
+        }
         assert!(scheduler.running);
         assert!(scheduler.workers >= 1);
         assert!(scheduler.executed >= 1, "{scheduler:?}");
