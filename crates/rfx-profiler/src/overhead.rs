@@ -95,6 +95,8 @@ pub struct OverheadMeter {
     /// l'autre.
     tick_ns: Ewma,
     ticks: u64,
+    /// Ticks integres depuis la derniere remise a zero de la fenetre (ADR-083).
+    window_ticks: u64,
     over_budget_ticks: u64,
     total_profiling_ns: u64,
     last_baseline: Option<BaselineMeasurement>,
@@ -124,6 +126,7 @@ impl OverheadMeter {
             mspt_pct: Ewma::default(),
             tick_ns: Ewma::default(),
             ticks: 0,
+            window_ticks: 0,
             over_budget_ticks: 0,
             total_profiling_ns: 0,
             last_baseline: None,
@@ -205,6 +208,17 @@ impl OverheadMeter {
         self.mspt_budget_pct.max(floor_pct)
     }
 
+    /// Oublie le cout lisse apres une reduction de profondeur (ADR-083).
+    ///
+    /// La moyenne porte encore le cout d'avant la reduction : le juger de nouveau
+    /// compterait deux fois la meme depense. La PARTIE 5.5 demande de descendre encore
+    /// « si toujours au-dessus », ce qui ne se sait que sur des ticks posterieurs.
+    pub fn restart_window(&mut self) {
+        self.core_pct = Ewma::default();
+        self.mspt_pct = Ewma::default();
+        self.window_ticks = 0;
+    }
+
     /// Integre le cout d'un tick et rend le verdict.
     pub fn record_tick(&mut self, cost: TickCost) -> OverheadVerdict {
         self.ticks = self.ticks.saturating_add(1);
@@ -220,7 +234,8 @@ impl OverheadMeter {
             self.tick_ns.update(cost.tick_ns as f64);
         }
 
-        if self.ticks < MIN_TICKS_BEFORE_VERDICT {
+        self.window_ticks = self.window_ticks.saturating_add(1);
+        if self.window_ticks < MIN_TICKS_BEFORE_VERDICT {
             return OverheadVerdict::WithinBudget;
         }
 

@@ -576,10 +576,14 @@ impl Profiler {
                 self.comfortable_streak = 0;
                 // Une session de diagnostic ne survit pas a un depassement de budget :
                 // l'operateur a demande de la profondeur, pas de degrader le jeu.
-                self.clear_requested_depth();
-                if self.level != ProfilerLevel::Off {
+                // L'annuler est alors LA reduction (ADR-083) : le niveau de base
+                // n'est juge que sur des ticks ou la session ne coute plus rien.
+                if self.requested_until_tick != 0 {
+                    self.clear_requested_depth();
+                } else if self.level != ProfilerLevel::Off {
                     self.set_level(self.level.reduce());
                 }
+                self.overhead.restart_window();
             }
             OverheadVerdict::Comfortable => {
                 self.comfortable_streak = self.comfortable_streak.saturating_add(1);
@@ -1194,6 +1198,58 @@ mod tests {
         assert!(status.profile_cancelled);
         assert_eq!(status.profile_requested_ticks, 10_000);
         assert_eq!(status.profile_granted_ticks, granted);
+    }
+
+    /// Reproduction de l'essai du 2026-12-03 : une session coupee ne doit pas eteindre
+    /// le profileur pour toute la partie. Le cout qui l'a coupee est celui de la
+    /// session ; une fois elle annulee, le niveau de base coute de nouveau peu.
+    #[test]
+    fn a_cut_session_does_not_switch_the_profiler_off_for_good() {
+        let mut profiler = started();
+        let probe = profiler.register(WorkId(1)).expect("sonde");
+        make_critical(&mut profiler, probe);
+        for _ in 0..40 {
+            profiler.end_tick(cheap_tick());
+        }
+        profiler.request_depth(ProbeLevel::Deep, 10_000);
+        let mut guard = 0;
+        while !profiler.last_session_cancelled() {
+            profiler.end_tick(TickCost {
+                profiling_ns: 5_000_000,
+                tick_ns: 10_000_000,
+                period_ns: 50_000_000,
+            });
+            guard += 1;
+            assert!(guard < 1_000, "la session doit etre coupee");
+        }
+        for _ in 0..200 {
+            profiler.end_tick(cheap_tick());
+        }
+        assert_eq!(profiler.level(), ProfilerLevel::Light);
+    }
+
+    /// Le contre-test : un niveau de base durablement trop cher descend toujours
+    /// jusqu'a `OFF` (PARTIE 5.5), mais un cran par fenetre de mesure (ADR-083).
+    #[test]
+    fn a_lasting_overrun_still_reaches_off_one_step_per_window() {
+        let mut profiler = started();
+        profiler.request_depth(ProbeLevel::Deep, 10_000);
+        let dear = TickCost {
+            profiling_ns: 5_000_000,
+            tick_ns: 10_000_000,
+            period_ns: 50_000_000,
+        };
+        let mut changes = Vec::new();
+        for tick in 1..=200u64 {
+            if profiler.end_tick(dear).level_changed {
+                changes.push((tick, profiler.level()));
+            }
+        }
+        assert_eq!(
+            changes,
+            vec![(40, ProfilerLevel::Throttled), (60, ProfilerLevel::Off)]
+        );
+        assert_eq!(profiler.sessions_cancelled(), 1, "coupee au tick 20");
     }
 
     /// Expiree n'est pas annulee : confondre les deux ferait crier au garde-fou alors
