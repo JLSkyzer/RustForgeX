@@ -347,3 +347,24 @@ essais de nuit, le compteur de sondes s'était figé : le profileur était desce
 (ADR-083), qui coupe aussi l'échantillonnage. **L'hypothèse « `zfastnoise` explique les écarts »
 n'a plus de support** ; le tableau « avec / sans » compare un profileur actif à un profileur
 éteint.
+
+### Essai de 18:48 : la rafale est datée, et l'ADR-084 observé
+
+Observation locale, scénario `essai` avec relevés intermédiaires, 7 712 ticks, sortie normale.
+
+| Relevé | Instant | Profileur | Enregistrements lus / perdus |
+|---|---|---|---|
+| en jeu | 210 s | `LIGHT` | 129 125 / 0 |
+| après montage du chantier et peuplement de l'enclos (340 animaux et villageois) | 228 s | `THROTTLED` | 168 805 / 3 704 |
+| après la chauffe | 323 s | `THROTTLED` | 168 850 / 3 704 |
+| après `/rfx profile 60` (non coupé) | 436 s | `THROTTLED` | 1 008 427 / 3 704 |
+| après les 24 sauts | 592 s | `THROTTLED` | 1 008 436 / 3 704 |
+
+- **Les 3 704 pertes sont une rafale unique** du fil serveur pendant le montage ; l'hypothèse
+  d'une cause liée au profilage est écartée.
+- La même rafale fait passer le profileur de `LIGHT` à `THROTTLED`, **sans retour** de toute la
+  partie : la remontée attend une ligne de base (ADR-020, ADR-024), que cet essai de dix minutes
+  n'atteint pas. Hors fenêtre `/rfx profile`, les sondes restent éteintes.
+- ADR-084 : à `THROTTLED`, `rfx.sampling.samples_taken` passe de 2 488 à 2 566 entre les deux
+  rapports et 9 piles sont attribuées (les 9 enregistrements de plus). La cadence est basse
+  (réglée sur son coût, ADR-037) : environ une pile toutes les deux secondes sur cette période.
