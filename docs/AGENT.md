@@ -24,6 +24,11 @@ contient deux noyaux de bruit prouvés bit à bit contre le jeu, jamais appelés
 mesure dit qu'une octave seule ne rapporte rien net. `instrumentation.early_arm` reste
 désactivé. Le banc d'essai dans un vrai modpack est `tools/essai-client/`.
 
+Le gouverneur du profileur a été corrigé sur trois défauts trouvés en jeu : une session coupée
+ne l'éteint plus (ADR-083), `THROTTLED` échantillonne vraiment (ADR-084), et seul un
+dépassement soutenu réduit la profondeur (ADR-085, décision de Killian). Les pertes de sondes
+reproduites sont une rafale unique au montage du chantier d'essai.
+
 L'état détaillé, composant par composant, avec ses réserves et ses mesures, est tenu
 dans [`tasks/todo.md`](../tasks/todo.md) ; les décisions, dans
 [`docs/decisions/`](decisions/). Cette section n'en garde que le résumé : un tableau

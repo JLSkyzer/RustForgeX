@@ -1400,7 +1400,17 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
   - [ ] Hook de fin de tick : 77 dépassements en 1 167 ticks pendant la génération de monde
         (pire 9,16 ms) ; ramené à 1 par l'ADR-076 hors profilage. Reste : de 7 à 16
         dépassements après une fenêtre `/rfx profile` (hypothèse : consolidation des sondes
-        chronométrées, non prouvée ; mesure proposée dans `docs/verifications/essai-modpack-2026-12-02.md`)
+        chronométrées, non prouvée ; mesure proposée dans `docs/verifications/essai-modpack-2026-12-02.md`).
+        Depuis l'ADR-085 (sondes toujours armées) : 29 puis 5 dépassements sur deux essais
+        identiques, 0 dû à la seule attente du verrou sur le second
+        (`rfx.tick.hook_budget_exceeded_by_wait`) ; à reprendre sur plusieurs essais
+  - [x] Gouverneur du profileur (essais du 2026-12-03) : session coupée sans extinction
+        (ADR-083), `THROTTLED` échantillonne (ADR-084, vu en jeu), dépassement soutenu
+        (ADR-085, décision de Killian, vu en jeu), `rfx.profiler.level` publié
+  - [x] Sondes perdues : rafale unique du fil serveur au montage du chantier (3 703/3 704),
+        datée par des relevés intermédiaires ; aucune perte côté natif
+  - [ ] Blocage à la fermeture du client vu une fois sur une quinzaine d'essais, cause
+        inconnue ; le lanceur relève désormais les piles avant de tuer
 - [ ] **Première transformation réelle du jeu** : seulement avec l'accord explicite de
       Killian, donné pour elle
 - [ ] Réserves de M3 à reprendre ici : premier gain par batching, T-205, T-222, T-223,
