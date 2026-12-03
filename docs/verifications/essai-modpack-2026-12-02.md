@@ -248,3 +248,20 @@ rotation sur 6 lus. Les autres points relus (z -6, 21, 24) étaient de l'air : c
 décalages mal choisis du pilote, pas des rangées absentes (les rangées Create vont de -36 à
 -9 par pas de 3) ; seules les rangées z -36 et z -33 sont donc vérifiées. L'état
 « non prouvé » de la section précédente est levé pour ces deux rangées.
+
+### Dépassements d'accroche et sondes perdues : ce que les deux essais permettent de dire
+
+Observation locale (essais de 01:56 et 02:13, relevés `/rfx status` avant et après `/rfx profile`) :
+
+| Essai | Dépassements avant le profilage | À la fin | Profilage | Sondes perdues (compteur Rust) |
+|---|---|---|---|---|
+| 01:56 (8 670 ticks) | 2 (pire 2,19 ms, accroche `end`) | 16 (pire 5,02 ms) | 120 s | 92 903 sur 3,6 M lues |
+| 02:13 (3 355 ticks) | 3 | 7 (pire 2,14 ms, tous `end`) | 30 s | 3 703 sur 1,04 M lues (0,36 %) |
+
+Les dépassements doublent ou plus **après** la fenêtre `/rfx profile`, et les pertes de sondes
+y sont proportionnelles à sa durée. **Hypothèse, non prouvée** : les sondes chronométrées
+produisent beaucoup plus d'enregistrements par tick, que l'accroche de fin consolide. Un
+dépassement reste rare (de 0,05 % à 0,2 % des ticks) et le profilage « s'arrête de lui-même si
+son coût dépasse le budget » (message de `/rfx profile`). Les pertes sont comptées, jamais
+cachées (R-709). Pour trancher : relever les compteurs avant et après une même fenêtre de
+profilage, avec et sans, et mesurer le temps de `consolidate` par tick pendant la fenêtre.
