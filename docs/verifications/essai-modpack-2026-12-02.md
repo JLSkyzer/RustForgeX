@@ -403,3 +403,27 @@ Observation locale, même scénario, 7 617 ticks, sortie normale, profileur à `
   qu'**un essai ne suffit pas** à comparer deux versions sur les accroches (machine partagée
   avec les lancements d'autres sessions). Les pires cas en `begin` de 19:05 restent
   inexpliqués : à reprendre sur plusieurs essais avec le compteur.
+
+### Essai de 19:40 : machine plus chargée, hiérarchie jamais finie
+
+Observation locale, scénario `essai`, mêmes paramètres, JAR portant
+`rfx.compat.conflicting_transformers`, 6 983 ticks, sortie normale, aucune panique.
+
+| | 18:23 | 19:04 | 19:20 | 19:40 |
+|---|---|---|---|---|
+| entrée en jeu | 158 s | 169 s | 166 s | 247 s |
+| lecture de la hiérarchie (168 190 classes) | 248 s | 482 s | 396 s | non finie (81 920 classes quand le jeu s'arrête) |
+| dépassements d'accroche (total) | 10 | 29 | 5 | 75 (4 / 1 / 70 ; 3 par la seule attente) |
+| pire accroche | | | | 18,9 ms |
+
+- L'entrée en jeu plus lente de moitié indique une machine plus chargée à ce lancement ; la
+  charge extérieure n'a pas été relevée (**hypothèse**). Les dépassements d'accroche ne se
+  comparent donc pas d'un essai à l'autre, et 72 des 75 ne s'expliquent pas par l'attente du
+  verrou.
+- `rfx.compat.conflicting_transformers` = 0 avec `rfx.decision.evaluated` = 0 : aucune unité
+  décrite faute de hiérarchie, **la métrique n'est pas vérifiée en jeu**.
+- La lecture de la hiérarchie dépend fortement de la machine : 248 à 482 s sur les essais
+  précédents. Un essai court peut finir sans aucun graphe (19:04 : premier graphe après le
+  dernier rapport).
+- Pertes de sondes : `Server thread` 3 705, `dimthread_server_overworld` 2 502.
+
