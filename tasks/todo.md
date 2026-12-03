@@ -1413,9 +1413,11 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         (`rfx.tick.hook_budget_exceeded_by_wait`) ; à reprendre sur plusieurs essais
         2026-12-03, essai de 19:40 : 75 (70 sur la fin, 3 par l'attente), machine plus
         chargée. Relevé ajouté : `rfx.tick.end_units` et `end_overrun_units`, pour savoir
-        si les dépassements de fin suivent le nombre d'unités relues
+        si les dépassements de fin suivent le nombre d'unités relues. Essai de 20:59 : 10
+        dépassements sur 15 655 ticks, dont 8 dus à la seule attente du verrou
   - [ ] Lecture de la hiérarchie du graphe d'appel : 248 à 482 s, parfois non finie dans un
-        essai ; temps de travail et temps processeur désormais journalisés, à lire en jeu
+        essai ; essai de 20:59 : 256 s pour 12,8 s de travail (10,9 s de processeur), soit
+        le budget de 5 % ; reste à lire sur une machine chargée
   - [x] Gouverneur du profileur (essais du 2026-12-03) : session coupée sans extinction
         (ADR-083), `THROTTLED` échantillonne (ADR-084, vu en jeu), dépassement soutenu
         (ADR-085, décision de Killian, vu en jeu), `rfx.profiler.level` publié
