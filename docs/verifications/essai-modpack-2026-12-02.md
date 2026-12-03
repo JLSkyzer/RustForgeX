@@ -213,3 +213,28 @@ travail de `Profiler::end_tick` dépassait donc 500 µs dans 17 % des ticks ; l'
 verrou ne faisait que la queue extrême. `end_tick` parcourait toutes les unités suivies,
 deux fois par tick. **Corrigé par l'ADR-076** (`222b257`) : 1 dépassement sur 5 196 ticks,
 pire cas 0,60 ms, même couverture (7 892 méthodes sondées).
+
+## Essai du 2026-12-03 02:00 : jar courant (ADR-076, ADR-078), chantier Create
+
+Observation locale : `lancer_essai.py essai --jar-courant --chauffe 240 --profil 120`, jeu
+fermé avec le code 0, 8 670 ticks, 0 panique, aucun crash, 343 commandes de chantier
+envoyées et aucune refusée (`termine.json`, `journal.log`).
+
+- **ADR-078 vérifié en jeu** : dans `/rfx top 20` (458 s), les étiquettes suivent le
+  classement sans inversion : CRITICAL du rang 1 à 5 (31,9 % à 9,9 %), HOT de 6 à 14, WARM
+  à partir de 1,5 %. Avant ADR-078, une unité refroidie gardait son étiquette.
+- **Accroches** : 16 dépassements du budget (begin 1, phase 3, end 12) sur 8 670 ticks, pire
+  accroche 5,02 ms. Contre 1 dépassement relevé à l'ADR-076 : la fréquence n'est plus celle
+  de l'ADR-076, la cause n'est pas encore établie (la mesure chronométrée de 120 s et un
+  monde chargé par le chantier sont deux différences avec l'essai précédent).
+- **Sondes perdues** : 92 903 enregistrements perdus sur 3 608 255 lus (2,6 %), contre 0 sur
+  110 662 au premier relevé (201 s). Les pertes apparaissent avec `/rfx profile` (sondes
+  chronométrées) ; à comparer avec la capacité du tampon de sondes avant d'en tirer une règle.
+- **Le chantier Create n'est pas vérifié** : aucune unité serveur de Create n'apparaît dans les
+  deux `/rfx top 20` (458 s, 604 s) ; la seule unité Create est `TrainRelocator#clientTick`
+  (rang 16). Le haut du classement est du rendu et de l'interface (Xaero, Jade, Sodium). Rien
+  ne prouve que les moteurs tournent : le pilote a terminé l'envoi des commandes en moins de
+  deux secondes après la téléportation, sans relire un seul bloc. Pour conclure il faut une
+  preuve en jeu (relire un bloc cinétique, ou compter les ticks de classes Create serveur),
+  pas l'absence d'erreur de commande.
+- Conséquence : cet essai n'apporte rien de nouveau au choix A / B.
