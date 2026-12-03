@@ -469,3 +469,18 @@ Observation locale, scénario `essai --chauffe 120 --profil 600 --sauts 6`, lanc
   `dimthread_server_anu_lair` 4 923, `Server thread` 3 704.
 - Hiérarchie : 237 s, 11 834 ms de travail à l'horloge, 9 968 ms de processeur.
 - `rfx.decision.changes` = 0, `rfx.compat.conflicting_transformers` = 2, 69 unités décrites.
+
+### Essai de 21:51 : correctif du relevé vu en jeu, premier essai à chaud rejeté
+
+Observation locale, mêmes paramètres qu'à 21:26, JAR corrigé, base de l'essai de 21:26 installée
+(`--base-chaude`), 17 204 ticks, sortie normale, aucune erreur RUSTFORGE-X au journal.
+
+- **`rfx.experiment.trace_dropped` = 0** (3 561 à 21:26) pour 34 694 ticks relevés : le correctif
+  tient en jeu.
+- **A/A : 32 comparaisons, 1 faux gain** (3,1 %). Avec l'essai de 21:26 : 2 sur 60.
+- Dépassements d'accroche : 6, dont 4 par la seule attente.
+- Pertes de sondes : 57 203 sur 15,4 millions (`Render thread` 53 501, `Server thread` 3 702).
+- **Démarrage à chaud : base rejetée** (« fichier d'un autre environnement, ignoré »),
+  `rfx.analysis.restored` = 0. L'empreinte d'environnement porte le hachage de chaque jar de mod,
+  celui de RUSTFORGE-X compris, reconstruit entre les deux essais : rejet attendu (R-360). Ne dit
+  rien de T-384, à refaire avec un JAR identique.
