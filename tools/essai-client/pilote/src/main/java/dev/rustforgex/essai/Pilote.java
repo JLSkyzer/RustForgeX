@@ -280,6 +280,52 @@ final class Pilote {
         });
     }
 
+    /**
+     * Relit le chantier Create dans le monde : un bloc posé par une commande refusée en silence
+     * ou jamais tické ne se verrait pas autrement. Journalise, pour le moteur de chaque rangée
+     * et pour le premier et le dernier arbre de transmission, l'identifiant du bloc, la classe
+     * de son bloc-entité et sa vitesse de rotation (`getSpeed`, par réflexion : le pilote ne
+     * dépend pas de Create).
+     */
+    private void relireChantier() {
+        double[] a = ancre;
+        if (a == null) {
+            throw new IllegalStateException("chantier non ancré");
+        }
+        MinecraftServer serveur = serveur();
+        serveur.execute(() -> {
+            ServerLevel niveau = serveur.getPlayerList().getPlayers().get(0).serverLevel();
+            int[] rangees = {-36, -33, -6, 21, 24};
+            int tournent = 0;
+            int lus = 0;
+            for (int z : rangees) {
+                int[] xs = {-38, 0, 37};
+                for (int x : xs) {
+                    BlockPos pos = BlockPos.containing(a[0] + x, a[1], a[2] + z);
+                    var etat = niveau.getBlockState(pos);
+                    var entite = niveau.getBlockEntity(pos);
+                    String vitesse = "sans bloc-entité";
+                    if (entite != null) {
+                        try {
+                            vitesse = String.valueOf(entite.getClass().getMethod("getSpeed").invoke(entite));
+                            lus++;
+                            if (!vitesse.equals("0.0")) {
+                                tournent++;
+                            }
+                        } catch (ReflectiveOperationException e) {
+                            vitesse = "pas de getSpeed sur " + entite.getClass().getName();
+                        }
+                    }
+                    journal("chantier relu : " + pos.toShortString() + " " + etat.getBlock().builtInRegistryHolder().key().location()
+                            + " vitesse " + vitesse);
+                }
+            }
+            String bilan = "chantier relu : " + tournent + " bloc(s) cinétique(s) en rotation sur " + lus + " lus";
+            journal(bilan);
+            faits.add(bilan);
+        });
+    }
+
     /** Les mobs vont dans l'enclos du chantier : x 42..78, z -38..38 autour de l'ancre. */
     private void peuplerEnclos(int villageois, int vaches, int moutons, int poules) {
         double[] a = ancre;
@@ -477,6 +523,9 @@ final class Pilote {
                     etapes.add(new Etape("peupler le monde", 5_000, () -> peupler(120, 120)));
                 }
                 etapes.add(new Etape("chauffe " + chauffeS + " s", chauffeS * 1_000, () -> { }));
+                if (chantier != null) {
+                    etapes.add(new Etape("relire le chantier", 2_000, this::relireChantier));
+                }
                 etapes.add(taper("rfx top 20", 4_000));
                 etapes.add(new Etape("interroger 3 unités", 0, () -> interroger(3)));
                 etapes.add(taper("rfx profile " + profilS, 2_000));
