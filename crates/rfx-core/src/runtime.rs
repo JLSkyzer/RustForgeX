@@ -613,8 +613,13 @@ impl Runtime {
     ///
     /// Renvoie `false` si la deadline est depassee. Le depassement est compte, jamais
     /// transforme en erreur : c'est le signal qui fera reduire l'activite du runtime.
-    pub fn record_hook(&mut self, kind: crate::HookKind, duration: std::time::Duration) -> bool {
-        self.tick_window.record_hook(kind, duration)
+    pub fn record_hook(
+        &mut self,
+        kind: crate::HookKind,
+        duration: std::time::Duration,
+        wait: std::time::Duration,
+    ) -> bool {
+        self.tick_window.record_waited_hook(kind, duration, wait)
     }
 
     /// Fenetre de tick courante, pour inspection.
@@ -856,6 +861,7 @@ impl Runtime {
                     hook_exceeded_begin: m.hook_exceeded_begin,
                     hook_exceeded_phase: m.hook_exceeded_phase,
                     hook_exceeded_end: m.hook_exceeded_end,
+                    hook_exceeded_by_wait: m.hook_exceeded_by_wait,
                     worst_hook_ns: m.worst_hook_ns,
                     worst_hook: m
                         .worst_hook

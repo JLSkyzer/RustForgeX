@@ -194,6 +194,9 @@ public final class Telemetry {
                     longOf(tick, "hook_exceeded_" + hook),
                     "Dépassements du budget de temps par cette accroche du cycle de tick."));
         }
+        set.add(Metric.counter("rfx.tick.hook_budget_exceeded_by_wait",
+                longOf(tick, "hook_exceeded_by_wait"),
+                "Dépassements dus à la seule attente du verrou avant le travail."));
         // Avant la première accroche mesurée, il n'y a pas de pire durée : rien n'est
         // publié plutôt qu'un zéro qui aurait l'air mesuré.
         boolean measured = tick.get("worst_hook") instanceof String hook && !hook.isEmpty();

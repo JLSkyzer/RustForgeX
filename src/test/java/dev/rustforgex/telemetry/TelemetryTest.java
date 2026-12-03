@@ -35,6 +35,7 @@ class TelemetryTest {
         tick.put("hook_exceeded_begin", 0L);
         tick.put("hook_exceeded_phase", 1L);
         tick.put("hook_exceeded_end", 2L);
+        tick.put("hook_exceeded_by_wait", 1L);
         tick.put("worst_hook_ns", 812_000L);
         tick.put("worst_hook", "end");
 

@@ -658,8 +658,10 @@ fn timed_tick_op(
 ) -> i32 {
     let started = Instant::now();
     let outcome = runtime::with(handle, |rt| {
+        // Le verrou vient d'etre pris : ce qui s'est ecoule est son attente.
+        let wait = started.elapsed();
         let code = op(rt);
-        rt.record_hook(kind, started.elapsed());
+        rt.record_hook(kind, started.elapsed(), wait);
         code
     });
     match outcome {

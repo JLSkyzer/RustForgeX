@@ -54,6 +54,9 @@ pub struct TickStatus {
     /// Depassements de `rfx_tick_end`. Absent d'un blob ancien : zero.
     #[serde(default)]
     pub hook_exceeded_end: u64,
+    /// Depassements dus a la seule attente du verrou. Absent d'un blob ancien : zero.
+    #[serde(default)]
+    pub hook_exceeded_by_wait: u64,
     /// Pire duree d'accroche observee, en nanosecondes. Absent d'un blob ancien : zero.
     #[serde(default)]
     pub worst_hook_ns: u64,

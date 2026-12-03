@@ -149,6 +149,8 @@ pub struct TickMetrics {
     pub hook_exceeded_phase: u64,
     /// Depassements de `rfx_tick_end`.
     pub hook_exceeded_end: u64,
+    /// Depassements qui n'auraient pas eu lieu sans l'attente precedant le travail.
+    pub hook_exceeded_by_wait: u64,
     /// Pire duree d'accroche observee depuis le demarrage, en nanosecondes.
     pub worst_hook_ns: u64,
     /// Accroche qui a produit la pire duree ; `None` avant la premiere mesure.
@@ -281,6 +283,23 @@ impl TickWindow {
         };
         *by_kind = by_kind.saturating_add(1);
         false
+    }
+
+    /// [`Self::record_hook`] pour une accroche qui a d'abord attendu `wait` (le verrou
+    /// du runtime). La duree jugee reste la duree entiere : c'est ce que paie le fil de
+    /// jeu. Un depassement que le travail seul n'aurait pas produit est compte a part.
+    pub fn record_waited_hook(
+        &mut self,
+        kind: HookKind,
+        duration: Duration,
+        wait: Duration,
+    ) -> bool {
+        let held = self.record_hook(kind, duration);
+        if !held && duration.saturating_sub(wait) <= self.max_hook {
+            self.metrics.hook_exceeded_by_wait =
+                self.metrics.hook_exceeded_by_wait.saturating_add(1);
+        }
+        held
     }
 
     /// Etat courant de la fenetre.
@@ -438,6 +457,23 @@ mod tests {
             Duration::from_nanos(DEFAULT_MAX_HOOK_NS + 1)
         ));
         assert_eq!(w.metrics().hook_budget_exceeded, 1);
+    }
+
+    /// Un depassement que seule l'attente avant le travail explique est compte a part ;
+    /// celui que le travail seul depassait ne l'est pas.
+    #[test]
+    fn an_overrun_explained_by_waiting_alone_is_told_apart() {
+        let mut w = TickWindow::new(DEFAULT_MAX_HOOK_NS);
+        let over = Duration::from_nanos(DEFAULT_MAX_HOOK_NS + 100);
+        assert!(!w.record_waited_hook(HookKind::End, over, Duration::from_nanos(200)));
+        assert!(!w.record_waited_hook(HookKind::End, over, Duration::from_nanos(50)));
+        assert!(w.record_waited_hook(
+            HookKind::End,
+            Duration::from_nanos(100),
+            Duration::from_nanos(90)
+        ));
+        assert_eq!(w.metrics().hook_budget_exceeded, 2);
+        assert_eq!(w.metrics().hook_exceeded_by_wait, 1);
     }
 
     /// Un depassement est attribue a son accroche, et la pire duree a la sienne :
