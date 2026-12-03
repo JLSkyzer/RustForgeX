@@ -427,3 +427,22 @@ Observation locale, scénario `essai`, mêmes paramètres, JAR portant
   dernier rapport).
 - Pertes de sondes : `Server thread` 3 705, `dimthread_server_overworld` 2 502.
 
+### Essai de 20:59 : chauffe de 8 minutes, hiérarchie finie
+
+Observation locale, scénario `essai --chauffe 480 --profil 60 --sauts 24`, lancé à 21:07,
+15 655 ticks, sortie normale, aucune erreur RUSTFORGE-X au journal.
+
+- **Dépassements d'accroche : 10** (begin 6, phase 2, end 2), dont **8 dus à la seule attente
+  du verrou** ; pire accroche 6,4 ms. À 19:40, machine plus chargée : 75.
+- **Travail de la clôture** : 289 unités relues par tick en moyenne (4 524 846 / 15 655) ; 383
+  en moyenne sur les deux clôtures en dépassement (766 / 2), aucune revue complète. Deux cas
+  ne disent rien d'une corrélation.
+- **Hiérarchie** : 168 190 classes en 256 s, dont 12 818 ms de travail à l'horloge et
+  10 906 ms de processeur sur le fil. La durée totale est celle que donne le budget de 5 %
+  (vingt fois le travail) ; à ce lancement l'horloge ne s'écartait du processeur que de 18 %.
+  Ce que vaut cet écart sur une machine chargée reste à voir.
+- **C-33 vu en jeu** : `rfx.compat.conflicting_transformers` = 3, pour 52 unités décrites
+  (`ALLOW` 46, `FORCE_SERIAL` 6).
+- **Étalonnage A/A** : 437 ticks relevés seulement, aucune comparaison conclue
+  (`rfx.experiment.aa_runs` = 0) ; une fenêtre de profilage de 60 s ne suffit pas.
+- Pertes de sondes : 3 704, `Server thread` seul.
