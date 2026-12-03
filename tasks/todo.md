@@ -1312,7 +1312,10 @@ T-390..T-392, T-460..T-461.
         plus large que demandé) — T-382 à refaire par entrée
   - [ ] `optimization_cache`, `benchmark_cache` : sans producteur tant qu'aucun gain
         n'est mesuré (exploration, application des décisions)
-  - [ ] `compiled_cache` (IR, M5), `result_cache` (mémoïsation, code déporté, M4)
+  - [ ] `compiled_cache` (IR, M5)
+  - [x] `result_cache` côté Rust (2026-12-03, ADR-087) : R-540 à R-544, T-380 à T-383 ;
+        `EXPERIMENTAL`, appelé par personne ; à brancher avec le code déporté (budget C-31,
+        `rfx.cache.*`)
   - [ ] `compatibility_cache` : non construit — le verdict se recalcule en quelques
         microsecondes ; R-544 désactiverait un cache qui ne rapporte rien
   - [x] T-384 et l'acceptance (démarrage à chaud), vus en jeu le 2026-12-03 (essai
@@ -1443,7 +1446,7 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
 - [ ] **Première transformation réelle du jeu** : seulement avec l'accord explicite de
       Killian, donné pour elle
 - [ ] Réserves de M3 à reprendre ici : premier gain par batching, T-205, T-222,
-      T-381, quarantaines (ADR-072) ; T-223 : logique faite (ADR-086), pas d'exécution réelle
+      quarantaines (ADR-072) ; T-381 tenu côté Rust (ADR-087) ; T-223 : logique faite (ADR-086), pas d'exécution réelle
 
 ---
 

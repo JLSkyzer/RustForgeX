@@ -12,6 +12,8 @@
 //! - [`service::DbService`] : le fil `RFX-IO`, qui detient la base, la relit au
 //!   demarrage et l'ecrit ; seul a toucher au disque.
 //! - [`rotation`] : la conservation des fichiers par age et par taille.
+//! - [`result`] : le cache de resultats de C-32 (R-540 a R-544, ADR-087),
+//!   `EXPERIMENTAL` et appele par personne.
 //!
 //! # Sens des dependances
 //!
@@ -21,11 +23,13 @@
 
 #![doc(html_root_url = "https://example.invalid/rustforgex")]
 
+pub mod crc32c;
 pub mod db;
 pub mod exec;
 pub mod file;
 pub mod fs;
 pub mod record;
+pub mod result;
 pub mod rotation;
 pub mod service;
 pub mod store;
