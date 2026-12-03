@@ -1386,13 +1386,14 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         `end_tick` parcourait toutes les unités, deux fois par tick (l'attente du verrou ne
         faisait que la queue). Corrigé par l'ADR-076 (`222b257`, 6 mutants tués) : 1
         dépassement sur 5 196 ticks, pire 0,60 ms, couverture inchangée
-  - [ ] `timed_tick_op` (`rfx-ffi`) démarre son chronomètre avant la prise du verrou du
-        runtime : un hook qui attend un autre fil est compté comme lent. Voulu ou non
-        (le budget est celui du fil de jeu) : à trancher, ADR si l'on change
-  - [ ] Classement et étiquette de chaleur peuvent encore diverger (191,9 µs étiquetée
-        `COLD`, constat 3 du bilan)
-  - [ ] Hook de fin de tick : 77 dépassements en 1 167 ticks pendant la génération de monde,
-        pire 9,16 ms ; cause non établie
+  - [x] `timed_tick_op` (`rfx-ffi`) démarre son chronomètre avant la prise du verrou : **gardé
+        tel quel** (décision de Killian, 2026-12-03 : le budget est celui du fil de jeu)
+  - [x] Classement et étiquette de chaleur : réunis par l'ADR-078, vérifiés en jeu
+        (2026-12-03, étiquettes sans inversion dans `/rfx top 20`)
+  - [ ] Hook de fin de tick : 77 dépassements en 1 167 ticks pendant la génération de monde
+        (pire 9,16 ms) ; ramené à 1 par l'ADR-076 hors profilage. Reste : de 7 à 16
+        dépassements après une fenêtre `/rfx profile` (hypothèse : consolidation des sondes
+        chronométrées, non prouvée ; mesure proposée dans `docs/verifications/essai-modpack-2026-12-02.md`)
 - [ ] **Première transformation réelle du jeu** : seulement avec l'accord explicite de
       Killian, donné pour elle
 - [ ] Réserves de M3 à reprendre ici : premier gain par batching, T-205, T-222, T-223,
