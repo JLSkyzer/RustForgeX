@@ -1365,6 +1365,8 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
   - [x] Mesure du monde ouvert sur des racines de tick serveur de Minecraft (`rfx-bench
         openworld`, hors jeu) : 48 % d'appels non résolus, 3 % du graphe conservé (ADR-077). Reste
         à mesurer sur des unités chaudes du modpack, et une fermeture partielle
+  - [x] Chantier Create vérifié en jeu (2026-12-03) : moteurs et arbres des rangées z -36 et
+        -33 à la vitesse 16,0 (relecture du pilote). Rangées -27 à -9 à relire au prochain essai
   - [ ] Armement anticipé : 27 031 méthodes sondées et des classes serveur de Create, mais
         profileur `THROTTLED` et plafond de 20 000 unités atteint (5 601 évictions). Décision
         à prendre : défaut, plafond, ou statu quo (ADR-022, ADR-026)

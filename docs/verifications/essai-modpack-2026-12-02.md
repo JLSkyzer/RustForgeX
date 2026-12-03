@@ -238,3 +238,13 @@ envoyées et aucune refusée (`termine.json`, `journal.log`).
   preuve en jeu (relire un bloc cinétique, ou compter les ticks de classes Create serveur),
   pas l'absence d'erreur de commande.
 - Conséquence : cet essai n'apporte rien de nouveau au choix A / B.
+
+### Le chantier Create tourne (essai de 02:13, relecture du pilote `13dba68`)
+
+Observation locale : le pilote relit le monde 68 s après l'ancre (`journal.log`). Les moteurs
+créatifs et les arbres de transmission des rangées z -36 et z -33 tournent à la vitesse 16,0
+aux trois points relus (moteur, milieu, bout de l'arbre à 37 blocs) : 6 blocs cinétiques en
+rotation sur 6 lus. Les autres points relus (z -6, 21, 24) étaient de l'air : ce sont des
+décalages mal choisis du pilote, pas des rangées absentes (les rangées Create vont de -36 à
+-9 par pas de 3) ; seules les rangées z -36 et z -33 sont donc vérifiées. L'état
+« non prouvé » de la section précédente est levé pour ces deux rangées.

@@ -295,7 +295,7 @@ final class Pilote {
         MinecraftServer serveur = serveur();
         serveur.execute(() -> {
             ServerLevel niveau = serveur.getPlayerList().getPlayers().get(0).serverLevel();
-            int[] rangees = {-36, -33, -6, 21, 24};
+            int[] rangees = {-36, -27, -18, -9};
             int tournent = 0;
             int lus = 0;
             for (int z : rangees) {
