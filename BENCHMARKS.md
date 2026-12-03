@@ -57,6 +57,22 @@ marquées « conditionnelle ».
 | `rfx.tick.wait_overrun{holder=database}` | counter | — | Idem, verrou tenu par la base persistante |
 | `rfx.tick.wait_overrun{holder=report}` | counter | — | Idem, verrou tenu par le statut, le classement ou une explication |
 | `rfx.tick.wait_overrun{holder=other}` | counter | — | Idem, verrou tenu par un autre appel |
+| `rfx.lock.long_holds{holder=tick}` | counter | — | Prises du verrou du runtime par cette famille plus longues que 500 µs, préemption du détenteur comprise |
+| `rfx.lock.worst_hold_ns{holder=tick}` | gauge | ns | Plus longue prise du verrou par cette famille ; absente tant qu'elle n'est pas passée |
+| `rfx.lock.long_holds{holder=probes}` | counter | — | Prises du verrou du runtime par cette famille plus longues que 500 µs, préemption du détenteur comprise |
+| `rfx.lock.worst_hold_ns{holder=probes}` | gauge | ns | Plus longue prise du verrou par cette famille ; absente tant qu'elle n'est pas passée |
+| `rfx.lock.long_holds{holder=registration}` | counter | — | Prises du verrou du runtime par cette famille plus longues que 500 µs, préemption du détenteur comprise |
+| `rfx.lock.worst_hold_ns{holder=registration}` | gauge | ns | Plus longue prise du verrou par cette famille ; absente tant qu'elle n'est pas passée |
+| `rfx.lock.long_holds{holder=analysis}` | counter | — | Prises du verrou du runtime par cette famille plus longues que 500 µs, préemption du détenteur comprise |
+| `rfx.lock.worst_hold_ns{holder=analysis}` | gauge | ns | Plus longue prise du verrou par cette famille ; absente tant qu'elle n'est pas passée |
+| `rfx.lock.long_holds{holder=publication}` | counter | — | Prises du verrou du runtime par cette famille plus longues que 500 µs, préemption du détenteur comprise |
+| `rfx.lock.worst_hold_ns{holder=publication}` | gauge | ns | Plus longue prise du verrou par cette famille ; absente tant qu'elle n'est pas passée |
+| `rfx.lock.long_holds{holder=database}` | counter | — | Prises du verrou du runtime par cette famille plus longues que 500 µs, préemption du détenteur comprise |
+| `rfx.lock.worst_hold_ns{holder=database}` | gauge | ns | Plus longue prise du verrou par cette famille ; absente tant qu'elle n'est pas passée |
+| `rfx.lock.long_holds{holder=report}` | counter | — | Prises du verrou du runtime par cette famille plus longues que 500 µs, préemption du détenteur comprise |
+| `rfx.lock.worst_hold_ns{holder=report}` | gauge | ns | Plus longue prise du verrou par cette famille ; absente tant qu'elle n'est pas passée |
+| `rfx.lock.long_holds{holder=other}` | counter | — | Prises du verrou du runtime par cette famille plus longues que 500 µs, préemption du détenteur comprise |
+| `rfx.lock.worst_hold_ns{holder=other}` | gauge | ns | Plus longue prise du verrou par cette famille ; absente tant qu'elle n'est pas passée |
 | `rfx.tick.end_units` | counter | unités | Unités relues par la consolidation à la clôture, cumulées sur tous les ticks ; à rapporter à `rfx.tick.count` |
 | `rfx.tick.end_overrun_units` | counter | unités | Même cumul sur les seules clôtures en dépassement ; à rapporter à `hook_budget_exceeded{hook=end}` : une moyenne proche de la moyenne générale désigne une cause étrangère à ce volume (préemption, ramasse-miettes) |
 | `rfx.tick.end_overrun_full_reviews` | counter | — | Clôtures en dépassement pendant lesquelles un nouveau plafond a fait revoir le niveau de toutes les unités |

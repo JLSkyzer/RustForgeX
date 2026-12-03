@@ -211,6 +211,26 @@ public final class Telemetry {
                         "Dépassements dus à l'attente, selon le détenteur du verrou à l'arrivée."));
             }
         }
+        // Une prise longue comprend la préemption du fil qui tient le verrou : c'est ce
+        // qu'attend le fil de jeu quand il arrive pendant elle.
+        if (tick.get("long_lock_holds") instanceof Map<?, ?> longHolds
+                && tick.get("worst_lock_hold_ns") instanceof Map<?, ?> worstHolds) {
+            for (String holder : LOCK_HOLDERS) {
+                if (holder.equals("free")) {
+                    continue;
+                }
+                set.addIfMeasured(longHolds.get(holder) instanceof Number, () -> Metric.counter(
+                        "rfx.lock.long_holds{holder=" + holder + "}",
+                        ((Number) longHolds.get(holder)).longValue(),
+                        "Prises du verrou du runtime plus longues que le budget d'une accroche."));
+                // Une famille jamais passée n'a pas de pire durée.
+                boolean held = worstHolds.get(holder) instanceof Number worst && worst.longValue() > 0;
+                set.addIfMeasured(held, () -> Metric.gauge(
+                        "rfx.lock.worst_hold_ns{holder=" + holder + "}",
+                        ((Number) worstHolds.get(holder)).longValue(), "ns",
+                        "Plus longue prise du verrou du runtime par cette famille d'appels."));
+            }
+        }
         // Rapportés au nombre de ticks et de dépassements de fin, ces deux cumuls disent
         // si les dépassements suivent la charge de la clôture.
         set.add(Metric.counter("rfx.tick.end_units", longOf(tick, "end_units_total"),

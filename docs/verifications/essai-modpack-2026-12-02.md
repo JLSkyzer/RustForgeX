@@ -532,3 +532,19 @@ autre projet, test temporaire non conservé) : p50 775 µs et p99 1 768 µs, au-
 d'accroche de 500 µs. Avec une sélection partielle : p50 114 µs, p99 213 µs. L'effet en jeu
 reste à observer ; le relais avec l'analyse tient aussi le verrou pour publier les décisions
 et l'étalonnage, non mesurés.
+
+### Essai de 23:19 : après la sélection partielle
+
+Observation locale, mêmes paramètres, base rejetée (à froid), 17 133 ticks, sortie normale,
+aucune erreur RUSTFORGE-X au journal.
+
+- Dépassements d'accroche : 7, dont 6 par l'attente. Détenteur à l'arrivée : analyse 3,
+  sondes 1, base 1, **libre 1**, publication 0.
+- Pire accroche : 1,95 ms (3,7 à 9,1 ms aux quatre essais précédents du soir qui la
+  relevaient ; un seul essai, rien à en conclure).
+- A/A : 35 comparaisons, 1 faux gain. Pertes de sondes : 59 337.
+
+Le relais avec l'analyse reste le détenteur le plus fréquent. Le fil d'analyse tourne en
+priorité minimale (`Thread.MIN_PRIORITY`) : préempté pendant qu'il tient le verrou, il
+ferait attendre le tick. **Hypothèse non établie** ; relevé ajouté pour la juger,
+`rfx.lock.long_holds{holder=…}` et `rfx.lock.worst_hold_ns{holder=…}`.

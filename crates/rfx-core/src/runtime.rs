@@ -868,10 +868,7 @@ impl Runtime {
                     hook_exceeded_phase: m.hook_exceeded_phase,
                     hook_exceeded_end: m.hook_exceeded_end,
                     hook_exceeded_by_wait: m.hook_exceeded_by_wait,
-                    wait_exceeded_holders: crate::LockUse::ALL
-                        .iter()
-                        .map(|u| (u.name().to_owned(), m.wait_exceeded_holders[*u as usize]))
-                        .collect(),
+                    wait_exceeded_holders: by_use(|u| m.wait_exceeded_holders[u as usize]),
                     end_units_total: m.end_units_total,
                     end_overrun_units: m.end_overrun_units,
                     end_overrun_full_reviews: m.end_overrun_full_reviews,
@@ -880,10 +877,20 @@ impl Runtime {
                         .worst_hook
                         .map_or_else(String::new, |k| k.name().to_owned()),
                     last_window_ns: m.last_window_ns,
+                    long_lock_holds: by_use(|u| hold_stats(u).long),
+                    worst_lock_hold_ns: by_use(|u| hold_stats(u).worst_ns),
                 }
             },
         }
     }
+}
+
+/// Une valeur par famille d'appels au verrou, sous son nom publie.
+fn by_use(value: impl Fn(LockUse) -> u64) -> std::collections::BTreeMap<String, u64> {
+    LockUse::ALL
+        .iter()
+        .map(|u| (u.name().to_owned(), value(*u)))
+        .collect()
 }
 
 /// Duree en nanosecondes, saturee a `u64::MAX`.
@@ -939,6 +946,9 @@ pub fn initialize(config: RuntimeConfig) -> Result<u64, ErrorCode> {
         return Err(ErrorCode::DoubleInit);
     }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    for slot in LONG_HOLDS.iter().chain(&WORST_HOLD_NS) {
+        slot.store(0, Ordering::Relaxed);
+    }
     reg.runtime = Some(Runtime::new(config));
     reg.generation = generation;
     Ok(HANDLE_PATTERN | generation)
@@ -981,11 +991,45 @@ pub fn with<R>(handle: u64, f: impl FnOnce(&mut Runtime) -> R) -> Result<R, Erro
 /// Ce qui tient le verrou en ce moment, tel que declare a [`with_as`].
 static HOLDER: AtomicU8 = AtomicU8::new(LockUse::Free as u8);
 
-/// Rend le verrou « libre » a la sortie, panic comprise.
-struct HolderGuard;
+/// Prises du verrou plus longues que le budget d'une accroche, par famille d'appels.
+static LONG_HOLDS: [AtomicU64; LockUse::ALL.len()] =
+    [const { AtomicU64::new(0) }; LockUse::ALL.len()];
+/// Plus longue prise du verrou, en nanosecondes, par famille d'appels.
+static WORST_HOLD_NS: [AtomicU64; LockUse::ALL.len()] =
+    [const { AtomicU64::new(0) }; LockUse::ALL.len()];
+
+/// Durees de prise d'une famille d'appels depuis l'initialisation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HoldStats {
+    /// Prises plus longues que le budget d'une accroche (R-707).
+    pub long: u64,
+    /// Plus longue prise, en nanosecondes.
+    pub worst_ns: u64,
+}
+
+/// Durees de prise du verrou par `use_`. Une prise comprend le temps ou le fil qui la
+/// tient a ete preempte : c'est ce qu'attend le fil de jeu.
+#[must_use]
+pub fn hold_stats(use_: LockUse) -> HoldStats {
+    HoldStats {
+        long: LONG_HOLDS[use_ as usize].load(Ordering::Relaxed),
+        worst_ns: WORST_HOLD_NS[use_ as usize].load(Ordering::Relaxed),
+    }
+}
+
+/// Rend le verrou « libre » a la sortie, panic comprise, et releve la duree de la prise.
+struct HolderGuard {
+    use_: LockUse,
+    since: Instant,
+}
 
 impl Drop for HolderGuard {
     fn drop(&mut self) {
+        let held = duration_ns(self.since.elapsed());
+        if held > crate::tick::DEFAULT_MAX_HOOK_NS {
+            LONG_HOLDS[self.use_ as usize].fetch_add(1, Ordering::Relaxed);
+        }
+        WORST_HOLD_NS[self.use_ as usize].fetch_max(held, Ordering::Relaxed);
         HOLDER.store(LockUse::Free as u8, Ordering::Relaxed);
     }
 }
@@ -1014,7 +1058,10 @@ pub fn with_as<R>(
     let rt = reg.runtime.as_mut().ok_or(ErrorCode::InvalidArgument)?;
     HOLDER.store(use_ as u8, Ordering::Relaxed);
     // Declare apres `reg`, donc detruit avant lui : le verrou est encore tenu.
-    let _holding = HolderGuard;
+    let _holding = HolderGuard {
+        use_,
+        since: Instant::now(),
+    };
     Ok(f(rt))
 }
 
@@ -1069,6 +1116,25 @@ mod tests {
         });
         assert!(panicked.is_err());
         assert_eq!(lock_holder(), LockUse::Free, "rendu libre malgre la panic");
+        shutdown(handle).expect("arret");
+    }
+
+    #[test]
+    fn a_hold_longer_than_the_hook_budget_is_counted_for_its_use() {
+        let _serial = test_lock();
+        let handle = initialize(RuntimeConfig::default()).expect("initialisation");
+        assert_eq!(hold_stats(LockUse::Database), HoldStats::default());
+        with_as(handle, LockUse::Database, |_| {
+            std::thread::sleep(Duration::from_millis(2));
+        })
+        .expect("handle valide");
+        let stats = hold_stats(LockUse::Database);
+        assert_eq!(stats.long, 1);
+        assert!(stats.worst_ns >= 2_000_000, "{} ns", stats.worst_ns);
+        assert_eq!(hold_stats(LockUse::Registration), HoldStats::default());
+        let status = with(handle, |rt| rt.status()).expect("handle valide");
+        assert_eq!(status.tick.long_lock_holds["database"], 1);
+        assert_eq!(status.tick.worst_lock_hold_ns["database"], stats.worst_ns);
         shutdown(handle).expect("arret");
     }
 

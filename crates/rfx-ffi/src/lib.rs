@@ -1697,7 +1697,12 @@ mod tests {
             },
             ErrorCode::InvalidArgument.ffi_code()
         );
-        assert_eq!(announced, required, "la taille requise doit etre publiee");
+        // Le statut est vivant : il porte la duree des prises du verrou, celle de la
+        // demande de taille comprise. La taille annoncee est celle du moment du refus.
+        assert!(
+            announced >= required,
+            "la taille requise doit etre publiee : {announced} < {required}"
+        );
         assert_eq!(rfx_shutdown(handle), OK);
     }
 

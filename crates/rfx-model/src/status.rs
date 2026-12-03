@@ -60,6 +60,12 @@ pub struct TickStatus {
     /// Les memes, selon ce qui tenait le verrou a l'arrivee du fil de jeu (`free` : rien).
     #[serde(default)]
     pub wait_exceeded_holders: std::collections::BTreeMap<String, u64>,
+    /// Prises du verrou plus longues que le budget d'une accroche, par famille d'appels.
+    #[serde(default)]
+    pub long_lock_holds: std::collections::BTreeMap<String, u64>,
+    /// Plus longue prise du verrou par famille d'appels, en nanosecondes.
+    #[serde(default)]
+    pub worst_lock_hold_ns: std::collections::BTreeMap<String, u64>,
     /// Unites relues par la cloture de tick, sur tous les ticks.
     #[serde(default)]
     pub end_units_total: u64,
