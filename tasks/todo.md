@@ -1372,9 +1372,10 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         à mesurer sur des unités chaudes du modpack, et une fermeture partielle
   - [x] Chantier Create vérifié en jeu (2026-12-03) : moteurs et arbres des rangées z -36 et
         -33 à la vitesse 16,0 (relecture du pilote). Rangées -27 à -9 à relire au prochain essai
-  - [ ] Armement anticipé : 27 031 méthodes sondées et des classes serveur de Create, mais
-        profileur `THROTTLED` et plafond de 20 000 unités atteint (5 601 évictions). Décision
-        à prendre : défaut, plafond, ou statu quo (ADR-022, ADR-026)
+  - [x] Armement anticipé : **reste désactivé** (décision de Killian, 2026-12-03, ADR-081)
+        et choix **A** (noyaux écrits à la main) pris sur la mesure du monde ouvert
+  - [ ] Choisir la première fonction candidate de la voie A : chaude côté serveur, pure, lot
+        possible à son site d'appel ; ADR avec sa mesure (suite d'ADR-081)
   - [x] Pourquoi aucune unité de `net/minecraft` ou de Create n'était suivie : le scanner
         cherchait les bibliothèques du jeu sous `<gameDir>/libraries`, absent d'une instance
         CurseForge (répertoire partagé, `-DlibraryDirectory`). Écartées par la mesure : le
