@@ -54,6 +54,10 @@ pub const MSPT_BUDGET_FLOOR_NS: u64 = 300_000;
 /// precis ou il commence.
 const MIN_TICKS_BEFORE_VERDICT: u64 = 20;
 
+/// Ticks consecutifs de cout lisse hors budget avant un verdict de depassement
+/// (ADR-085) : une seconde de jeu.
+const SUSTAINED_TICKS: u64 = 20;
+
 /// Marge sous le budget en deca de laquelle la profondeur peut remonter.
 ///
 /// Remonter des qu'on repasse sous le budget ferait osciller le niveau d'un tick a
@@ -97,6 +101,8 @@ pub struct OverheadMeter {
     ticks: u64,
     /// Ticks integres depuis la derniere remise a zero de la fenetre (ADR-083).
     window_ticks: u64,
+    /// Ticks consecutifs, jusqu'au dernier, ou le cout lisse depassait le budget.
+    over_streak: u64,
     over_budget_ticks: u64,
     total_profiling_ns: u64,
     last_baseline: Option<BaselineMeasurement>,
@@ -127,6 +133,7 @@ impl OverheadMeter {
             tick_ns: Ewma::default(),
             ticks: 0,
             window_ticks: 0,
+            over_streak: 0,
             over_budget_ticks: 0,
             total_profiling_ns: 0,
             last_baseline: None,
@@ -217,6 +224,7 @@ impl OverheadMeter {
         self.core_pct = Ewma::default();
         self.mspt_pct = Ewma::default();
         self.window_ticks = 0;
+        self.over_streak = 0;
     }
 
     /// Integre le cout d'un tick et rend le verdict.
@@ -235,9 +243,6 @@ impl OverheadMeter {
         }
 
         self.window_ticks = self.window_ticks.saturating_add(1);
-        if self.window_ticks < MIN_TICKS_BEFORE_VERDICT {
-            return OverheadVerdict::WithinBudget;
-        }
 
         let core = self.core_pct.value() as f32;
         let mspt = self.mspt_pct.value() as f32;
@@ -245,8 +250,22 @@ impl OverheadMeter {
         // court (ADR-039).
         let mspt_budget = self.effective_mspt_budget_pct();
 
-        if core > self.cpu_budget_pct || mspt > mspt_budget {
+        let over = core > self.cpu_budget_pct || mspt > mspt_budget;
+        self.over_streak = if over {
+            self.over_streak.saturating_add(1)
+        } else {
+            0
+        };
+        if self.window_ticks < MIN_TICKS_BEFORE_VERDICT {
+            return OverheadVerdict::WithinBudget;
+        }
+        if over {
             self.over_budget_ticks = self.over_budget_ticks.saturating_add(1);
+            // Une rafale isolee decroit dans la moyenne avant d'avoir tenu une seconde ;
+            // seul un depassement soutenu reduit la profondeur (ADR-085).
+            if self.over_streak < SUSTAINED_TICKS {
+                return OverheadVerdict::WithinBudget;
+            }
             return OverheadVerdict::OverBudget;
         }
         if core < self.cpu_budget_pct * RAISE_RATIO && mspt < mspt_budget * RAISE_RATIO {

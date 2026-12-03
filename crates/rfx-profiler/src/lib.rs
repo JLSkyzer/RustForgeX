@@ -1556,6 +1556,25 @@ mod tests {
         assert_eq!(heat, Heat::Hot);
     }
 
+    /// ADR-085 : une rafale d'un tick (montage d'un chantier, essai du 2026-12-03) ne
+    /// suffit pas a reduire la profondeur.
+    #[test]
+    fn a_single_costly_tick_does_not_lower_the_level() {
+        let mut profiler = started();
+        for _ in 0..60 {
+            profiler.end_tick(cheap_tick());
+        }
+        profiler.end_tick(TickCost {
+            profiling_ns: 5_000_000,
+            tick_ns: 10_000_000,
+            period_ns: 50_000_000,
+        });
+        for _ in 0..100 {
+            profiler.end_tick(cheap_tick());
+        }
+        assert_eq!(profiler.level(), ProfilerLevel::Light);
+    }
+
     /// ADR-084 : la table dit a Java si les sondes eteintes laissent echantillonner.
     #[test]
     fn a_throttled_profiler_tells_java_to_keep_sampling() {
