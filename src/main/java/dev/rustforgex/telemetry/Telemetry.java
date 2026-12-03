@@ -431,6 +431,9 @@ public final class Telemetry {
                 "Unités par tranche de risque de correction (borne haute incluse).");
         appendLabelled(set, decision.get("verdicts"), VERDICTS, "rfx.compat.verdicts",
                 "verdict", "unités", "Unités par verdict de compatibilité.");
+        set.add(Metric.gauge("rfx.compat.conflicting_transformers",
+                longOf(decision, "conflicting_classes"), "classes",
+                "Classes d'unités décrites dont le bytecode final est inconnu (R-552)."));
     }
 
     private static void appendLabelled(MetricSet set, Object values, String[] labels,

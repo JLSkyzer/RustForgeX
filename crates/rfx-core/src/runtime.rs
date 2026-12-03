@@ -332,6 +332,7 @@ impl Runtime {
                 (id, evaluation)
             })
             .collect();
+        let conflicting_classes = analysis.conflicting_classes();
         drop(analysis);
         // R-412, FM-21 : chaque unite tient sa strategie d'une evaluation a l'autre.
         let now = self.profiler.ticks();
@@ -351,6 +352,7 @@ impl Runtime {
         let mut status = crate::explain::summarize(evaluations.into_iter().map(|(_, e)| e));
         status.changes = self.decision_changes;
         status.locked = locked;
+        status.conflicting_classes = conflicting_classes;
         self.decision_status = status;
     }
 

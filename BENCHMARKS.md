@@ -236,6 +236,7 @@ séries à libellé ne sont publiées que non nulles ; leurs libellés sont born
 | `rfx.risk.blocked_by_rule{rule=…}` | gauge | unités | Unités où cette règle de risque (`R1`..`R10`) pose un plancher |
 | `rfx.risk.distribution{le=…}` | gauge | unités | Unités par tranche de risque de correction, borne haute incluse (`0.05`, `0.15`, `0.30`, `0.70`, `1.00`) |
 | `rfx.compat.verdicts{verdict=…}` | gauge | unités | Unités par verdict de compatibilité (`ALLOW`… `DISABLE`) |
+| `rfx.compat.conflicting_transformers` | gauge | classes | Classes portant la racine d'une unité décrite et dont le bytecode final est inconnu : cible de mixin, d'access transformer ou de coremod, classe réécrite par Forge, ou illisible (R-552, lecture prudente : un « illisible » y est compté) |
 
 ### `rfx.experiment` — étalonnage A/A de la chaîne de mesure (C-15, ADR-069)
 

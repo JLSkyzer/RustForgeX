@@ -283,6 +283,10 @@ pub struct DecisionStatus {
     pub risk_rules: [u64; 10],
     /// Unites par verdict de compatibilite.
     pub verdicts: [u64; 6],
+    /// Classes de racine dont le bytecode final est inconnu, parmi celles des unites
+    /// decrites (R-552).
+    #[serde(default)]
+    pub conflicting_classes: u64,
     /// Unites par blast radius.
     pub blasts: [u64; 4],
     /// Unites par tranche de risque de correction.

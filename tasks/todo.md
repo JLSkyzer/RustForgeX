@@ -1236,7 +1236,7 @@ T-390..T-392, T-460..T-461.
         d'access transformer, de coremod, classe réécrite par Forge ou illisible : le
         bytecode final est inconnu, `FORCE_SERIAL` au sens prudent. Version de classe
         non supportée : pas encore détectée
-  - [ ] `rfx.compat.*`
+  - [~] `rfx.compat.*` : `verdicts` et `conflicting_transformers` ; `quarantines` attend C-29
 - [~] C-15 Decision Engine — T-240..T-245 (ADR-068)
   - [x] Moteur pur dans `rfx-decision` : filtre dur avec motifs DM-15 (huit genres),
         gain = temps économisé `coût × (1 − 1/speedup)` (seule lecture compatible avec
@@ -1260,7 +1260,10 @@ T-390..T-392, T-460..T-461.
         décrite. `rfx.decision.changes`, `rfx.decision.oscillations`. `E-2201` n'est pas
         journalisé côté Java depuis le 2026-11-05 (`OscillationWatch`, fil d'analyse,
         relevé toutes les 30 s, un message par nouveau verrouillage)
-  - [ ] `rfx.compat.quarantines`, `rfx.compat.conflicting_transformers`
+  - [x] `rfx.compat.conflicting_transformers` (2026-12-03) : classes de racine au bytecode
+        final inconnu parmi les unités décrites (R-552)
+  - [ ] `rfx.compat.quarantines` : sans producteur avant C-29 ; non publiée tant qu'elle
+        ne pourrait valoir que zéro (R-660)
   - [ ] Mesure du speedup de `JAVA_BATCH` : étude du 2026-11-05 (ADR-069, **proposée,
         à valider par Killian**) — non faisable sûrement en M3 : aucun gain sans quitter le
         fil Java ou réécrire l'appelant (I-07 l'interdit à chaud), `BATCHABLE` jamais

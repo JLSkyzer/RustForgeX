@@ -873,6 +873,20 @@ impl Analysis {
             .is_some_and(|root| self.index.is_absent(&root.method.owner))
     }
 
+    /// Classes portant la racine d'au moins une unite decrite et dont le bytecode final
+    /// est inconnu (`rfx.compat.conflicting_transformers`, R-552). Des classes, pas des
+    /// unites ; meme lecture prudente que [`Self::root_bytecode_unknown`].
+    #[must_use]
+    pub fn conflicting_classes(&self) -> u64 {
+        self.descriptors
+            .keys()
+            .filter_map(|id| self.methods.get(id))
+            .map(|root| root.method.owner.as_str())
+            .filter(|owner| self.index.is_absent(owner))
+            .collect::<std::collections::HashSet<_>>()
+            .len() as u64
+    }
+
     /// Etat publie (`rfx.callgraph.*`, `rfx.analysis.*`).
     #[must_use]
     pub fn status(&self) -> AnalysisStatus {
@@ -1193,6 +1207,34 @@ pub(crate) mod tests {
             }
         }
         panic!("l'analyse ne converge pas");
+    }
+
+    /// R-552, `rfx.compat.conflicting_transformers` : on compte des classes, pas des
+    /// unites, et seulement celles dont le bytecode final de la racine est inconnu.
+    #[test]
+    fn conflicting_transformers_counts_root_classes_once() {
+        let classes = fixtures();
+        let mut analysis = Analysis::new(&RuntimeConfig::default());
+        let units = [
+            (WorkId(15), "fixtures/Chance", "pure", "(II)I"),
+            (WorkId(16), "fixtures/Chance", "pure", "(II)I"),
+        ];
+        for (id, owner, name, descriptor) in units {
+            analysis.note(id, MethodRef::new(owner, name, descriptor), Side::Server);
+        }
+        let (other, method) = vehicle();
+        analysis.note(other, method, Side::Server);
+        analysis.declare(hierarchy(&classes));
+        let hot = [hot(WorkId(15)), hot(WorkId(16)), hot(other)];
+        // Un graphe par suite de pas : une par unite.
+        for _ in 0..hot.len() {
+            drive(&mut analysis, &hot, &classes);
+        }
+        assert_eq!(analysis.described().count(), 3);
+        assert_eq!(analysis.conflicting_classes(), 0, "tout est fourni");
+
+        analysis.provide("fixtures/Chance", None);
+        assert_eq!(analysis.conflicting_classes(), 1, "deux unites, une classe");
     }
 
     fn vehicle() -> (WorkId, MethodRef) {

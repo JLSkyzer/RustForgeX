@@ -572,6 +572,7 @@ class TelemetryTest {
         decision.put("correctness", counts(5, 4, 4L));
         decision.put("changes", 7L);
         decision.put("locked", 1L);
+        decision.put("conflicting_classes", 3L);
         decision.put("aa_runs", 12L);
         decision.put("aa_false_gains", 1L);
         decision.put("aa_ticks", 9000L);
@@ -585,6 +586,7 @@ class TelemetryTest {
         assertEquals(4, set.get("rfx.decision.evaluated").value());
         assertEquals(7, set.get("rfx.decision.changes").value());
         assertEquals(1, set.get("rfx.decision.oscillations").value());
+        assertEquals(3, set.get("rfx.compat.conflicting_transformers").value());
         assertEquals(12, set.get("rfx.experiment.aa_runs").value());
         assertEquals(1, set.get("rfx.experiment.aa_false_gains").value());
         assertEquals(9000, set.get("rfx.experiment.ticks").value());
