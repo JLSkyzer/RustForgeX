@@ -446,3 +446,25 @@ Observation locale, scénario `essai --chauffe 480 --profil 60 --sauts 24`, lanc
 - **Étalonnage A/A** : 437 ticks relevés seulement, aucune comparaison conclue
   (`rfx.experiment.aa_runs` = 0) ; une fenêtre de profilage de 60 s ne suffit pas.
 - Pertes de sondes : 3 704, `Server thread` seul.
+
+### Essai de 21:26 : fenêtre de profilage de 10 minutes, premier étalonnage A/A en jeu
+
+Observation locale, scénario `essai --chauffe 120 --profil 600 --sauts 6`, lancé à 21:29,
+17 102 ticks, sortie normale, aucune erreur RUSTFORGE-X au journal.
+
+- `/rfx profile 600` **a duré ses dix minutes sans être coupé** ; profileur à `LIGHT` à la fin.
+- **Étalonnage A/A : 28 comparaisons conclues, 1 faux gain** (3,6 %), pour un seuil attendu de
+  l'ordre de 5 %. 28 comparaisons sur 4 unités, un seul essai, pilote automatique : c'est
+  compatible avec le seuil, sans le démontrer.
+- Relevés : 30 818 ticks intégrés, **3 561 perdus** (`rfx.experiment.trace_dropped`, environ
+  10 %) parce qu'un relevé de 512 ticks était plein avant d'être vidé. Le vidage suit le pas
+  d'analyse ; **hypothèse** : des pas espacés de plus de 25 s par le budget du fil. Une perte
+  retire des paires, elle n'en fabrique pas.
+- Dépassements d'accroche : 16 (begin 5, phase 5, end 6), dont 10 par la seule attente ; pire
+  6,4 ms. Clôtures en dépassement : 298 unités relues en moyenne (1 786 / 6) contre 287 en
+  général (4 909 955 / 17 102) : **les dépassements de fin n'arrivent pas sur des ticks plus
+  chargés en unités** ; 2 des 6 coïncident avec une revue de toutes les unités.
+- Pertes de sondes : 71 576 sur 11,9 millions (0,6 %) : `Render thread` 62 949,
+  `dimthread_server_anu_lair` 4 923, `Server thread` 3 704.
+- Hiérarchie : 237 s, 11 834 ms de travail à l'horloge, 9 968 ms de processeur.
+- `rfx.decision.changes` = 0, `rfx.compat.conflicting_transformers` = 2, 69 unités décrites.

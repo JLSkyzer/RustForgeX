@@ -1285,6 +1285,9 @@ T-390..T-392, T-460..T-461.
         sortie n'est chronométrée, donc rien n'est relevé (deux essais de 10 min,
         2026-11-05). Attendu : `rfx.experiment.aa_false_gains` de l'ordre de 5 % de
         `aa_runs` ou moins
+        2026-12-03, essai automatisé dans le modpack (profilage de 10 min) : 28
+        comparaisons, 1 faux gain (3,6 %), 3 561 ticks relevés perdus sur 34 379. La
+        lecture sur une partie jouée reste à faire
         Ancienne note : l'exploration des modes (2 à 5 %), avec
         l'application des décisions
 - [ ] Précision de C-11 sur les appels par interface (reportée de M2, ADR-055) : cibles
