@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -101,6 +103,8 @@ public final class CallGraphLink {
     private volatile long hidden;
     private volatile long provided;
     private volatile long absent;
+    /** Temps passé en pauses de budget ; lu et écrit par le seul fil d'analyse. */
+    private long pausedNanos;
     private volatile long graphs;
     private volatile long rejected;
     private int failures;
@@ -165,6 +169,7 @@ public final class CallGraphLink {
         try (ClassLibrary library = libraries.get()) {
             Set<String> excluded = new HashSet<>(library.transformedClasses());
             long started = System.nanoTime();
+            long cpuStarted = threadCpuNanos();
             if (!declareHierarchy(library, excluded)) {
                 running = false;
                 return;
@@ -174,6 +179,12 @@ public final class CallGraphLink {
                     + "coremod tenues pour inconnues). Analyse des unités chaudes en "
                     + "arrière-plan.", declared, (System.nanoTime() - started) / 1_000_000_000L,
                     unreadable, hidden);
+            // Les deux durées de travail départagent une machine chargée (horloge loin
+            // au-dessus du processeur) d'une lecture réellement coûteuse.
+            LOGGER.info("Graphe d'appel : lecture de la hiérarchie, {} ms de travail à "
+                    + "l'horloge, dont {} ms de processeur sur ce fil (-1 : non mesuré).",
+                    (System.nanoTime() - started - pausedNanos) / 1_000_000L,
+                    cpuStarted < 0 ? -1 : (threadCpuNanos() - cpuStarted) / 1_000_000L);
             long loggedGraphs = 0;
             long loggedAt = 0;
             while (running) {
@@ -482,7 +493,15 @@ public final class CallGraphLink {
 
     private void pace(long workNanos) throws InterruptedException {
         long pause = pauseMillis(workNanos, budgetPct);
+        long begin = System.nanoTime();
         Thread.sleep(Math.max(1L, pause));
+        pausedNanos += System.nanoTime() - begin;
+    }
+
+    /** @return le temps processeur du fil courant, ou -1 si la JVM ne le mesure pas */
+    private static long threadCpuNanos() {
+        ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+        return threads.isCurrentThreadCpuTimeSupported() ? threads.getCurrentThreadCpuTime() : -1L;
     }
 
     private void reject(int code) {
