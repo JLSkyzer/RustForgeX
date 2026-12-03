@@ -53,6 +53,13 @@ public final class RfxProbes {
     private static final java.util.concurrent.atomic.AtomicLong UNKNOWN_PROBES =
             new java.util.concurrent.atomic.AtomicLong();
 
+    /**
+     * Niveau de la table (ADR-084) : la sonde ne mesure rien, mais l'échantillonnage de
+     * piles continue. C'est l'état {@code THROTTLED} du profiler (R-322). Aligné sur
+     * {@code SAMPLE_ONLY_CODE} côté natif.
+     */
+    public static final byte SAMPLE_ONLY = 4;
+
     private RfxProbes() {
         throw new AssertionError("classe utilitaire, non instanciable");
     }
@@ -74,7 +81,7 @@ public final class RfxProbes {
     }
 
     /**
-     * Indique si au moins une sonde est armée.
+     * Indique si au moins une sonde est armée, ou si l'échantillonnage seul est demandé.
      *
      * <p>Une table entièrement éteinte signifie soit un profiler à l'arrêt, soit une
      * pause de mesure de la PARTIE 12.4. Dans les deux cas, l'échantillonnage doit
@@ -93,13 +100,13 @@ public final class RfxProbes {
      * annoncer « 2 649 méthodes sondées » alors que la table est pleine de zéros
      * décrit un système qui n'observe rien. C'est arrivé.
      *
-     * @return le nombre de niveaux non nuls
+     * @return le nombre de sondes qui mesurent
      */
     public static int armedCount() {
         byte[] table = levels;
         int armed = 0;
         for (byte level : table) {
-            if (level != 0) {
+            if (level != 0 && level != SAMPLE_ONLY) {
                 armed++;
             }
         }
@@ -157,7 +164,7 @@ public final class RfxProbes {
             return 0L;
         }
         byte level = table[probeId];
-        if (level == 0) {
+        if (level == 0 || level == SAMPLE_ONLY) {
             // OFF : la méthode est transformée mais la sonde est éteinte.
             return 0L;
         }

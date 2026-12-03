@@ -247,6 +247,24 @@ class StackSamplerTest {
     }
 
     /**
+     * ADR-084 : à {@code THROTTLED}, les sondes sont éteintes mais l'échantillonnage
+     * continue (R-322). La table le dit par un code qui n'arme aucune sonde.
+     */
+    @Test
+    @DisplayName("R-322 : sondes éteintes pour cause de budget, les piles restent prélevées")
+    void sampleOnlyLevelsKeepSamplingAndArmNoProbe() {
+        StackSampler sampler = new StackSampler(new StackFrameIndex(), Thread.currentThread());
+        RfxProbes.setLevels(new byte[] {RfxProbes.SAMPLE_ONLY});
+        try {
+            sampler.sampleOnce();
+            assertEquals(1, sampler.samplesTaken());
+            assertEquals(0, RfxProbes.armedCount());
+        } finally {
+            RfxProbes.uninstall();
+        }
+    }
+
+    /**
      * ADR-040 : entre deux ticks, le fil autoritatif attend. Une pile prise là ne dit
      * rien du tick et coûte autant qu'une autre.
      */

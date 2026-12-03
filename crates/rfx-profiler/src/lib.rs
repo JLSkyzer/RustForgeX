@@ -136,6 +136,10 @@ pub struct TickReport {
     pub baseline: Option<BaselineMeasurement>,
 }
 
+/// Code de la table des niveaux (ADR-016, ADR-084) : aucune sonde ne mesure, mais
+/// l'echantillonnage de piles continue. Doit rester aligne sur `RfxProbes.SAMPLE_ONLY`.
+pub const SAMPLE_ONLY_CODE: u8 = 4;
+
 /// C-05 : agregation des mesures et adaptation de la profondeur.
 #[derive(Debug)]
 pub struct Profiler {
@@ -404,9 +408,12 @@ impl Profiler {
         let mut measurement = None;
         match event {
             BaselineEvent::PauseBegan => {
-                // Rien a faire ici : `adapt_probe_levels` lira le nouveau plafond.
+                // `adapt_probe_levels` lira le nouveau plafond ; a `THROTTLED` aucun
+                // niveau ne change, mais l'echantillonnage doit cesser (ADR-084).
+                self.levels_dirty = true;
             }
             BaselineEvent::PauseEnded(result) => {
+                self.levels_dirty = true;
                 measurement = result;
                 if let Some(measured) = result {
                     // Une mesure prime sur une estimation (R-770) : elle voit le cout
@@ -796,7 +803,17 @@ impl Profiler {
             return None;
         }
         self.levels_dirty = false;
-        Some(self.store.levels())
+        let mut table = self.store.levels();
+        // `THROTTLED` eteint les sondes mais echantillonne encore (R-322, ADR-084) ; une
+        // pause de mesure et `OFF` eteignent tout, echantillonnage compris.
+        if self.level == ProfilerLevel::Throttled && !self.baseline.is_paused() {
+            for code in &mut table {
+                if *code == ProbeLevel::Off.code() {
+                    *code = SAMPLE_ONLY_CODE;
+                }
+            }
+        }
+        Some(table)
     }
 
     /// Etat courant du profiler.
@@ -1537,6 +1554,27 @@ mod tests {
         }
         let heat = profiler.store().get(probe).expect("unite").dynamics.heat;
         assert_eq!(heat, Heat::Hot);
+    }
+
+    /// ADR-084 : la table dit a Java si les sondes eteintes laissent echantillonner.
+    #[test]
+    fn a_throttled_profiler_tells_java_to_keep_sampling() {
+        let mut profiler = started();
+        let probe = profiler.register(WorkId(1)).expect("sonde");
+        make_critical(&mut profiler, probe);
+        let dear = TickCost {
+            profiling_ns: 5_000_000,
+            tick_ns: 10_000_000,
+            period_ns: 50_000_000,
+        };
+        while profiler.level() != ProfilerLevel::Throttled {
+            profiler.end_tick(dear);
+        }
+        assert_eq!(profiler.take_levels(), Some(vec![SAMPLE_ONLY_CODE]));
+        while profiler.level() != ProfilerLevel::Off {
+            profiler.end_tick(dear);
+        }
+        assert_eq!(profiler.take_levels(), Some(vec![ProbeLevel::Off.code()]));
     }
 
     /// T-144 : sans aucune sonde, l'echantillonnage suffit a classer une unite.
