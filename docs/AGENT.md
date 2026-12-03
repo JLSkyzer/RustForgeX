@@ -15,6 +15,15 @@ réserves (ADR-042, ADR-065, ADR-072). Le jeu n'est toujours transformé en rien
 observe, mesure, analyse, ordonnance ses propres tâches internes, et calcule et explique
 ses décisions sans les appliquer.
 
+**Où en est M4 (2026-12-03)** : le socle d'exécution sûre est écrit côté Rust, sans rien
+activer (ADR-073, option D) : C-21 buffers, C-23 conflits, C-24 validation, C-26 retour
+arrière, C-22 commit, C-19 snapshots (ADR-079), C-25 exécution fantôme (ADR-080). Restent
+hors de portée sans Killian : les applicateurs Java et la première transformation réelle
+(T-316). Killian a choisi la **voie A** (noyaux écrits à la main, ADR-081) ; `crates/rfx-kernels`
+contient deux noyaux de bruit prouvés bit à bit contre le jeu, jamais appelés (ADR-082), et la
+mesure dit qu'une octave seule ne rapporte rien net. `instrumentation.early_arm` reste
+désactivé. Le banc d'essai dans un vrai modpack est `tools/essai-client/`.
+
 L'état détaillé, composant par composant, avec ses réserves et ses mesures, est tenu
 dans [`tasks/todo.md`](../tasks/todo.md) ; les décisions, dans
 [`docs/decisions/`](decisions/). Cette section n'en garde que le résumé : un tableau
@@ -47,7 +56,7 @@ RustForgeX/
 └── crates/                       workspace Rust : rfx-model, rfx-memory, rfx-profiler,
                                   rfx-taskgraph, rfx-scheduler, rfx-cache, rfx-bytecode,
                                   rfx-analyzer, rfx-decision, rfx-exec, rfx-validate,
-                                  rfx-core, rfx-ffi,
+                                  rfx-kernels, rfx-core, rfx-ffi,
                                   rfx-bench
 ```
 
