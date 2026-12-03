@@ -383,3 +383,20 @@ Observation locale, même scénario, 7 784 ticks, sortie normale.
   `/rfx status` 13,95 ms (`begin`). C'est l'ordre des essais où le profileur restait à `LIGHT`
   (02:41 : 26, pire 18,8 ms), contre 12 ou moins quand les sondes s'étaient éteintes. Le
   dépassement d'accroche pendant la génération de monde reste ouvert.
+
+### Essai de 19:21 : l'attente du verrou comptée à part
+
+Observation locale, même scénario, 7 617 ticks, sortie normale, profileur à `LIGHT` jusqu'au bout.
+
+| | 19:05 | 19:21 |
+|---|---|---|
+| dépassements d'accroche (begin / phase / end) | 29 (4 / 2 / 23) | 5 (0 / 0 / 5) |
+| dont dus à la seule attente du verrou | (non compté) | **0** |
+| pire accroche | 13,95 ms (`begin`) | 1,05 ms (`end`) |
+
+- Dans cet essai, les cinq dépassements viennent du **travail** de l'accroche de fin, pas de
+  l'attente du verrou.
+- L'écart d'un facteur six entre deux essais identiques à vingt minutes d'intervalle montre
+  qu'**un essai ne suffit pas** à comparer deux versions sur les accroches (machine partagée
+  avec les lancements d'autres sessions). Les pires cas en `begin` de 19:05 restent
+  inexpliqués : à reprendre sur plusieurs essais avec le compteur.
