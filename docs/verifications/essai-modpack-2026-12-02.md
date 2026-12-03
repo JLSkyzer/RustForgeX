@@ -368,3 +368,18 @@ Observation locale, scénario `essai` avec relevés intermédiaires, 7 712 ticks
 - ADR-084 : à `THROTTLED`, `rfx.sampling.samples_taken` passe de 2 488 à 2 566 entre les deux
   rapports et 9 piles sont attribuées (les 9 enregistrements de plus). La cadence est basse
   (réglée sur son coût, ADR-037) : environ une pile toutes les deux secondes sur cette période.
+
+### Essai de 19:05 : le gouverneur à dépassement soutenu (ADR-085)
+
+Observation locale, même scénario, 7 784 ticks, sortie normale.
+
+- La rafale du montage a toujours lieu (3 704 enregistrements écartés entre 192 s et 209 s),
+  et le profileur **reste à `LIGHT`** jusqu'à la fin : `rfx.profiler.level` = 1 aux deux
+  rapports, un seul changement de niveau (le démarrage). `/rfx profile 60` a duré en entier.
+- Enregistrements de sonde lus : 2 487 875 au dernier rapport (1 008 436 à l'essai de 18:48) ;
+  échantillons : 5 387 (2 566).
+- **Contrepartie observée** : les sondes restant armées, les dépassements d'accroche montent à
+  29 sur 7 784 ticks (dont 23 `end`, surtout pendant les sauts), pire cas relevé par
+  `/rfx status` 13,95 ms (`begin`). C'est l'ordre des essais où le profileur restait à `LIGHT`
+  (02:41 : 26, pire 18,8 ms), contre 12 ou moins quand les sondes s'étaient éteintes. Le
+  dépassement d'accroche pendant la génération de monde reste ouvert.
