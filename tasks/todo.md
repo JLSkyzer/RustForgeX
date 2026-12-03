@@ -1374,8 +1374,9 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         -33 à la vitesse 16,0 (relecture du pilote). Rangées -27 à -9 à relire au prochain essai
   - [x] Armement anticipé : **reste désactivé** (décision de Killian, 2026-12-03, ADR-081)
         et choix **A** (noyaux écrits à la main) pris sur la mesure du monde ouvert
-  - [ ] Choisir la première fonction candidate de la voie A : chaude côté serveur, pure, lot
-        possible à son site d'appel ; ADR avec sa mesure (suite d'ADR-081)
+  - [~] Choisir la première fonction candidate de la voie A : **remplissage de bruit de la
+        génération** vu chaud côté serveur (ADR-082, proposé). Reste : mesurer sans `zfastnoise`,
+        lister les nœuds de densité des packs, prouver un noyau `PerlinNoise` bit à bit hors jeu
   - [x] Pourquoi aucune unité de `net/minecraft` ou de Create n'était suivie : le scanner
         cherchait les bibliothèques du jeu sous `<gameDir>/libraries`, absent d'une instance
         CurseForge (répertoire partagé, `-DlibraryDirectory`). Écartées par la mesure : le
