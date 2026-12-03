@@ -1343,7 +1343,10 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
       trait `Applicator`. 9 mutants sur 9 tués
   - [ ] Applicateurs Java (R-472) et T-316 : première transformation réelle du jeu,
         **accord de Killian requis**
-- [ ] C-19 Snapshot — T-280..T-284 ; C-25 Shadow Execution — T-340..T-342
+- [x] C-19 Snapshot, côté Rust — T-280..T-284 (ADR-079) : budget par tick, refus sans attente,
+      aucun chunk forcé, péremption par `EpochTable`. 10 mutants sur 10 tués. Capture Java à faire
+      avec le premier applicateur
+- [ ] C-25 Shadow Execution — T-340..T-342
 - [~] **Essai dans un vrai modpack, automatisé** (2026-12-02, Killian absent : « tu dois
       fonctionner en autonomie »). `tools/essai-client/` : pilote Forge, lanceur, chantier,
       film, patch de mixin. Instance « Skyzer Adventure V2 » (347 mods). Remplace la

@@ -1,6 +1,6 @@
 //! Execution sure : effets differes et detection de conflits.
 //!
-//! Cahier des charges : PARTIE 5.21 (C-21), PARTIE 5.22 (C-22, cote Rust), PARTIE 5.23
+//! Cahier des charges : PARTIE 5.19 (C-19), PARTIE 5.21 (C-21), PARTIE 5.22 (C-22, cote Rust), PARTIE 5.23
 //! (C-23). Decision : ADR-073.
 //! Maturite : `STABLE` pour ces composants ; rien ne les applique encore au jeu
 //! (C-22, accord de Killian requis pour la premiere transformation reelle).
@@ -13,6 +13,7 @@
 pub mod buffer;
 pub mod commit;
 pub mod conflict;
+pub mod snapshot;
 
 /// Version de l'etat autoritatif : le numero du tick au moment d'une capture ou d'une
 /// ecriture (PARTIE 5.23).
@@ -30,6 +31,7 @@ mod tests {
             ("buffer.rs", include_str!("buffer.rs")),
             ("commit.rs", include_str!("commit.rs")),
             ("conflict.rs", include_str!("conflict.rs")),
+            ("snapshot.rs", include_str!("snapshot.rs")),
         ] {
             let code = source.split("#[cfg(test)]").next().unwrap_or("");
             for line in code.lines() {
