@@ -520,7 +520,7 @@ impl Profiler {
         self.processed = processed;
         pending.clear();
         self.scratch = pending;
-        self.store.close_ranking_tick();
+        self.store.close_ranking_tick(&mut self.active);
     }
 
     /// `true` si la cloture du tick n'a plus rien a faire de cette unite (ADR-076).
@@ -2069,6 +2069,43 @@ mod tests {
             profiler.store.get(probe).expect("unite").level,
             ProbeLevel::Off,
             "la sonde eteinte par le plafond d'appels doit se rallumer a son terme"
+        );
+    }
+
+    // ---- ADR-078 : la chaleur suit la fenetre de classement qui vient de se clore ----
+
+    #[test]
+    fn a_unit_sampled_early_in_a_window_is_reclassified_when_the_window_closes() {
+        let mut profiler = started();
+        let probe = register_many(&mut profiler, 1)[0];
+        // Cinq prelevements de 100 ms au debut de la premiere fenetre : cout moyen de la
+        // fenetre 500 ms / 1 200 ticks, soit environ 417 us par tick, donc `HOT`. Pendant
+        // ces cinq ticks, la fenetre en cours est trop courte pour que son cout compte.
+        for _ in 0..5 {
+            profiler.ingest(&record(probe, RecordKind::Sample, 100_000_000));
+            profiler.end_tick(cheap_tick());
+        }
+        assert_eq!(
+            profiler.store.get(probe).expect("unite").dynamics.heat,
+            Heat::Cold,
+            "au cinquieme tick, la fenetre est trop courte pour juger"
+        );
+
+        for _ in 5..store::RANKING_WINDOW_TICKS {
+            profiler.end_tick(cheap_tick());
+        }
+
+        let entry = profiler.store.get(probe).expect("unite");
+        assert_eq!(entry.last_window_ns_per_tick, Some(416_666));
+        assert_eq!(
+            entry.dynamics.heat,
+            Heat::Hot,
+            "le classement dit 417 us par tick : l'etiquette ne peut pas rester COLD"
+        );
+        assert!(entry.in_active, "une unite chaude est relue a chaque tick");
+        assert!(
+            profiler.active.contains(&probe),
+            "elle doit figurer dans la liste, pas seulement porter le drapeau"
         );
     }
 }

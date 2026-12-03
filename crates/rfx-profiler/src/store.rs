@@ -242,14 +242,32 @@ impl WorkloadStore {
     ///
     /// A appeler apres que chaque unite a ajoute son temps echantillonne du tick a
     /// `window_sampled_ns`.
-    pub fn close_ranking_tick(&mut self) {
+    ///
+    /// A la cloture d'une fenetre, la chaleur de chaque unite est reclassee sur la fenetre
+    /// qui vient de se clore : une unite qui n'est plus echantillonnee n'est pas relue par
+    /// la cloture du tick, et son etiquette resterait celle d'une fenetre partielle, que le
+    /// classement contredit (ADR-078). Une unite devenue non froide est inscrite dans
+    /// `activate`, que le profiler relit a chaque tick.
+    pub fn close_ranking_tick(&mut self, activate: &mut Vec<u32>) {
         self.window_ticks += 1;
         if self.window_ticks < RANKING_WINDOW_TICKS {
             return;
         }
-        for entry in &mut self.entries {
+        for (index, entry) in self.entries.iter_mut().enumerate() {
             entry.last_window_ns_per_tick = Some(entry.window_sampled_ns / RANKING_WINDOW_TICKS);
             entry.window_sampled_ns = 0;
+            if !entry.live {
+                continue;
+            }
+            // La fenetre vient de se terminer : `window_ticks` vaut zero pour la suivante,
+            // seule la fenetre complete compte.
+            entry.dynamics.heat = Heat::classify(entry.heat_cost_ns_per_tick(0));
+            if entry.dynamics.heat != Heat::Cold && !entry.in_active {
+                if let Ok(probe_id) = u32::try_from(index) {
+                    entry.in_active = true;
+                    activate.push(probe_id);
+                }
+            }
         }
         self.window_ticks = 0;
     }
@@ -501,7 +519,7 @@ mod tests {
                 entry.sampled_ns_per_tick.update(0.0);
             }
         }
-        store.close_ranking_tick();
+        store.close_ranking_tick(&mut Vec::new());
     }
 
     /// Les tests ne connaissent l'unite que par son `WorkId` : 1 -> sonde 0, 2 -> 1.
