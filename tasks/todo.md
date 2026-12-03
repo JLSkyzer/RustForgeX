@@ -1235,7 +1235,10 @@ T-390..T-392, T-460..T-461.
         concurrent (R-552) lu comme « classe racine déclarée absente » — cible de mixin,
         d'access transformer, de coremod, classe réécrite par Forge ou illisible : le
         bytecode final est inconnu, `FORCE_SERIAL` au sens prudent. Version de classe
-        non supportée : pas encore détectée
+        non supportée : pas encore détectée. Constat du 2026-12-03 : le lecteur de classes
+        accepte toute version, et la JVM du jeu (Java 17) ne charge pas une classe plus
+        récente, donc aucune unité mesurée ne peut en venir ; à faire si le support d'un
+        autre runtime arrive
   - [~] `rfx.compat.*` : `verdicts` et `conflicting_transformers` ; `quarantines` attend C-29
 - [~] C-15 Decision Engine — T-240..T-245 (ADR-068)
   - [x] Moteur pur dans `rfx-decision` : filtre dur avec motifs DM-15 (huit genres),
