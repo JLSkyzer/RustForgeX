@@ -12,6 +12,7 @@ members = [
     "crates/rfx-decision",
     "crates/rfx-exec",
     "crates/rfx-validate",
+    "crates/rfx-kernels",
     "crates/rfx-core",
     "crates/rfx-ffi",
     "crates/rfx-bench",
@@ -34,6 +35,7 @@ rfx-taskgraph = { path = "crates/rfx-taskgraph" }
 rfx-decision = { path = "crates/rfx-decision" }
 rfx-exec = { path = "crates/rfx-exec" }
 rfx-validate = { path = "crates/rfx-validate" }
+rfx-kernels = { path = "crates/rfx-kernels" }
 rfx-scheduler = { path = "crates/rfx-scheduler" }
 rfx-cache = { path = "crates/rfx-cache" }
 rfx-bytecode = { path = "crates/rfx-bytecode" }
