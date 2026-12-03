@@ -11,3 +11,4 @@
 //! lecture.
 
 pub mod improved_noise;
+pub mod perlin_noise;

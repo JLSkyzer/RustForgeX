@@ -1377,8 +1377,9 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
   - [~] Choisir la première fonction candidate de la voie A : **remplissage de bruit de la
         génération** vu chaud côté serveur (ADR-082, proposé). Reste : mesurer sans `zfastnoise`,
         lister les nœuds de densité des packs. **Fait** : noyau `ImprovedNoise` (une octave)
-        prouvé bit à bit hors jeu, 4 500 points, `rfx-kernels`. Reste : `PerlinNoise` (somme
-        d'octaves), mesure de coût, mesure sans `zfastnoise`
+        prouvé bit à bit hors jeu, 4 500 points, `rfx-kernels`, puis `PerlinNoise` (somme d'octaves,
+        4 800 points, 10 mutants sur 10 tués). Reste : mesure de coût, mesure sans `zfastnoise`,
+        `DensityFunctions`, `Aquifer`
   - [x] Pourquoi aucune unité de `net/minecraft` ou de Create n'était suivie : le scanner
         cherchait les bibliothèques du jeu sous `<gameDir>/libraries`, absent d'une instance
         CurseForge (répertoire partagé, `-DlibraryDirectory`). Écartées par la mesure : le

@@ -81,6 +81,12 @@ impl ImprovedNoise {
         }
     }
 
+    /// Decalage vertical de l'octave (`yo`).
+    #[must_use]
+    pub fn offset_y(&self) -> f64 {
+        self.offset[1]
+    }
+
     fn p(&self, index: i32) -> i32 {
         i32::from(self.permutation[(index & 255) as usize])
     }
