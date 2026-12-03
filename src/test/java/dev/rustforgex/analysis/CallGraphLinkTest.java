@@ -206,17 +206,20 @@ class CallGraphLinkTest {
     }
 
     @Test
-    @DisplayName("Une classe du jeu qui peut définir des classes : aucun pas (ADR-059)")
-    void aClassDefinerInTheGameLayerBlocksTheAnalysis() throws Exception {
+    @DisplayName("Une classe du jeu qui peut définir des classes : monde ouvert (ADR-077)")
+    void aClassDefinerInTheGameLayerOpensTheWorld() throws Exception {
         MemoryLibrary game = new MemoryLibrary().plain("p/A")
                 .add("p/D", TestClasses.definer("p/D"));
         RecordingBridge bridge = new RecordingBridge();
         CallGraphLink link = link(bridge, game, new ArrayList<>());
-        assertFalse(link.declareHierarchy(game, new HashSet<>()));
-        assertFalse(link.hierarchyReady());
+        assertTrue(link.declareHierarchy(game, new HashSet<>()));
+        assertTrue(link.hierarchyReady(), "l'analyse démarre, elle ne refuse plus");
+        assertTrue(link.openWorld());
         assertEquals(1, link.definers());
-        assertEquals(0, link.step(game, Set.of()));
-        assertEquals(0, bridge.stepCalls);
+        assertEquals(
+                List.of(List.of(CallGraphLink.OPEN_WORLD_MARKER, "", 0L)),
+                bridge.batches.get(bridge.batches.size() - 1),
+                "le marqueur part en dernier, seul dans son lot");
 
         // La même classe dans une couche parente (chargeur de la plateforme) : sans effet.
         MemoryLibrary parent = new MemoryLibrary().plain("p/A")
@@ -225,6 +228,7 @@ class CallGraphLinkTest {
         CallGraphLink ready = link(new RecordingBridge(), parent, new ArrayList<>());
         assertTrue(ready.declareHierarchy(parent, new HashSet<>()));
         assertEquals(0, ready.definers());
+        assertFalse(ready.openWorld(), "sans classe capable de définir, le monde reste fermé");
     }
 
     @Test

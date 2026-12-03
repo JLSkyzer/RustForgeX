@@ -110,6 +110,10 @@ pub struct ClassIndex {
     /// Sous-types directs : classes qui etendent, interfaces et classes qui implementent.
     subtypes: HashMap<String, BTreeSet<String>>,
     requests: RefCell<BTreeSet<String>>,
+    /// `true` si des classes peuvent etre definies a l'execution, donc absentes de
+    /// l'index : la liste des sous-classes d'une classe n'est alors pas complete
+    /// (ADR-077).
+    open_world: bool,
 }
 
 impl ClassIndex {
@@ -127,6 +131,21 @@ impl ClassIndex {
             index.insert(class);
         }
         index
+    }
+
+    /// Declare que des classes peuvent etre definies a l'execution (ADR-077).
+    ///
+    /// Une classe non finale peut alors avoir des sous-classes que l'index ne voit pas :
+    /// un appel virtuel dont la cible n'est pas fixee par `final` ou `private` ne se
+    /// resout plus par l'enumeration des sous-classes connues.
+    pub fn set_open_world(&mut self) {
+        self.open_world = true;
+    }
+
+    /// `true` si la liste des sous-classes d'une classe peut etre incomplete (ADR-077).
+    #[must_use]
+    pub fn is_open_world(&self) -> bool {
+        self.open_world
     }
 
     /// Declare une classe de la hierarchie, sans son bytecode.

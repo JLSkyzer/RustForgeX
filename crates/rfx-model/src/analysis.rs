@@ -12,6 +12,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HierarchyEntry(pub String, pub String, pub u32);
 
+/// Nom d'une entree de hierarchie qui n'est pas une classe : elle declare que des classes
+/// peuvent etre definies a l'execution (ADR-077). Aucun nom de classe de la JVM ne contient
+/// `<` ni `>` (JVMS §4.2.2), le marqueur ne peut donc pas en recouvrir une.
+///
+/// La forme du blob ne change pas : un natif plus ancien le lirait comme une classe sans
+/// parent, sans conséquence pour ce qu'il analyse.
+pub const OPEN_WORLD_MARKER: &str = "<open-world>";
+
 /// Etat de l'analyse, publie dans le statut (`rfx.callgraph.*`).
 ///
 /// Tous les champs sont nuls tant que la hierarchie n'est pas chargee (R-660).

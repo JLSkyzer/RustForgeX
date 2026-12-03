@@ -54,6 +54,14 @@ public final class CallGraphLink {
     /** Classes par lot de hiérarchie. */
     static final int HIERARCHY_BATCH = 4_096;
 
+    /**
+     * Entrée de hiérarchie qui n'est pas une classe : elle dit au natif que des classes
+     * peuvent être définies à l'exécution (ADR-077). Un nom de classe de la JVM ne contient
+     * ni {@code <} ni {@code >}, le marqueur ne peut donc en recouvrir aucune. Même valeur
+     * que {@code rfx_model::OPEN_WORLD_MARKER}.
+     */
+    static final String OPEN_WORLD_MARKER = "<open-world>";
+
     /** Attente quand rien n'est à analyser, en millisecondes. */
     static final long IDLE_MS = 30_000L;
 
@@ -87,6 +95,8 @@ public final class CallGraphLink {
     private volatile long unreadable;
     private volatile long unreadableMixins;
     private volatile long definers;
+    /** {@code true} si le natif a été prévenu que des classes peuvent naître à l'exécution. */
+    private volatile boolean openWorld;
     private final List<String> definerNames = new ArrayList<>();
     private volatile long hidden;
     private volatile long provided;
@@ -307,11 +317,23 @@ public final class CallGraphLink {
             return false;
         }
         if (definers > 0) {
-            LOGGER.warn("{} classe(s) du jeu ou des mods peuvent définir des classes à "
-                    + "l'exécution (dont {}) : la hiérarchie relevée ne serait pas "
-                    + "complète, aucun graphe d'appel ne sera construit (ADR-059). Le jeu "
-                    + "tourne normalement.", definers, definerNames);
-            return false;
+            // Monde ouvert (ADR-077, qui remplace sur ce point le refus d'ADR-059) : la
+            // hiérarchie relevée n'est pas complète, donc le natif ne doit affirmer
+            // aucune cible pour un appel que ni final ni private ne fixe.
+            int code = bridge.analysisHierarchy(handle, Cbor.encode(List.of(
+                    List.of(OPEN_WORLD_MARKER, "", 0L))));
+            if (code < 0) {
+                reject(code);
+                LOGGER.warn("Marqueur de monde ouvert refusé par le natif : aucune analyse ; "
+                        + "le jeu tourne normalement.");
+                return false;
+            }
+            openWorld = true;
+            LOGGER.info("{} classe(s) du jeu ou des mods peuvent définir des classes à "
+                    + "l'exécution (dont {}) : l'analyse d'appels passe en monde ouvert, "
+                    + "tout appel virtuel qu'une classe finale ou une méthode privée ou "
+                    + "finale ne fixe pas reste non résolu (ADR-077). Le jeu tourne "
+                    + "normalement.", definers, definerNames);
         }
         hierarchyReady = true;
         return true;
@@ -486,6 +508,11 @@ public final class CallGraphLink {
     /** @return les classes à l'en-tête illisible, sautées */
     public long unreadable() {
         return unreadable;
+    }
+
+    /** @return {@code true} si l'analyse tourne en monde ouvert (ADR-077) */
+    public boolean openWorld() {
+        return openWorld;
     }
 
     /** @return les classes mixin illisibles ; une seule empêche toute analyse */

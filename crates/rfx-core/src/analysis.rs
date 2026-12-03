@@ -302,6 +302,12 @@ impl Analysis {
         self.domains = DomainTable::new();
         self.safety = ThreadSafetyTable::new();
         for HierarchyEntry(name, super_name, access) in entries {
+            if name == rfx_model::OPEN_WORLD_MARKER {
+                // Pas une classe : le relevé dit que des classes peuvent etre definies a
+                // l'execution (ADR-077).
+                self.index.set_open_world();
+                continue;
+            }
             self.index.declare(
                 &name,
                 Skeleton {
@@ -1194,6 +1200,35 @@ pub(crate) mod tests {
             WorkId(7),
             MethodRef::new("fixtures/Calls", "vehicle", "(Lfixtures/Vehicle;)I"),
         )
+    }
+
+    #[test]
+    fn the_open_world_marker_turns_virtual_calls_unresolved_and_is_not_a_class() {
+        let classes = fixtures();
+        let mut analysis = Analysis::new(&RuntimeConfig::default());
+        let (id, root) = vehicle();
+        analysis.note(id, root, Side::Server);
+        let mut entries = hierarchy(&classes);
+        entries.push(HierarchyEntry(
+            rfx_model::OPEN_WORLD_MARKER.to_owned(),
+            String::new(),
+            0,
+        ));
+        analysis.declare(entries);
+        assert_eq!(
+            analysis.status().hierarchy_classes,
+            classes.len() as u64,
+            "le marqueur n'est pas une classe"
+        );
+
+        assert_eq!(
+            drive(&mut analysis, &[hot(id)], &classes),
+            StepState::Finished
+        );
+        let summary = *analysis.summary(id).expect("graphe");
+        assert_eq!(summary.resolved_calls, 0, "plus de cible affirmee");
+        assert_eq!(summary.unresolved_calls, 1);
+        assert_eq!(summary.nodes, 1, "aucune sous-classe explorée");
     }
 
     #[test]

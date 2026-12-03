@@ -97,6 +97,10 @@ pub enum Unresolved {
     /// Appel par une interface : des classes invisibles a l'index (lambdas, `Proxy`,
     /// classes generees) peuvent l'implementer (ADR-051).
     OpenInterface,
+    /// Appel virtuel sur une classe non finale, methode non finale, alors que des classes
+    /// peuvent etre definies a l'execution : une sous-classe invisible a l'index peut la
+    /// redefinir (ADR-077).
+    OpenClass,
     /// Plus de [`MAX_POLYMORPHIC_TARGETS`] cibles (R-341).
     Megamorphic,
     /// Aucune implementation concrete chargee.
@@ -735,6 +739,12 @@ fn resolve_virtual(
 
     if owner.is_interface() {
         return Err(Unresolved::OpenInterface);
+    }
+    if classes.is_open_world() {
+        // Monde ouvert (ADR-077) : une classe definie a l'execution peut etendre celle-ci
+        // et redefinir la methode. Enumerer les sous-classes connues affirmerait un
+        // ensemble de cibles que rien ne garantit complet.
+        return Err(Unresolved::OpenClass);
     }
 
     let receivers = resolver

@@ -628,3 +628,71 @@ fn a_public_method_is_overridden_from_another_package() {
         .iter()
         .any(|(target, _)| target == "elsewhere/Bike.wheels()I"));
 }
+
+/// Index de l'installation d'essai, declare ouvert : des classes peuvent etre definies a
+/// l'execution (ADR-077).
+fn open_index() -> ClassIndex {
+    let mut index = index();
+    index.set_open_world();
+    index
+}
+
+/// ADR-077 : en monde ouvert, un appel virtuel que ni `final` ni `private` ne fixe n'est
+/// plus resolu par l'enumeration des sous-classes connues, meme monomorphe : une classe
+/// definie a l'execution peut l'etendre.
+#[test]
+fn open_world_leaves_overridable_virtual_calls_unresolved() {
+    for (name, descriptor) in [
+        ("monomorphic", "(Lfixtures/Animal;)Ljava/lang/String;"),
+        ("vehicle", "(Lfixtures/Vehicle;)I"),
+    ] {
+        let root = method("Calls", name, descriptor);
+        let graph = CallGraph::build(&open_index(), &root, Limits::default());
+        assert!(
+            resolved_from(&graph, &root).is_empty(),
+            "{name} : aucune cible affirmee"
+        );
+        assert_eq!(
+            unresolved_from(&graph, &root),
+            vec![Unresolved::OpenClass],
+            "{name}"
+        );
+    }
+}
+
+/// ADR-077 : ce qui ne peut pas etre redefini reste resolu en monde ouvert : appels
+/// statiques, prives, finaux, constructeurs, `super`.
+#[test]
+fn open_world_keeps_calls_that_cannot_be_overridden() {
+    let direct = method("Calls", "direct", "()I");
+    let closed = build(&direct);
+    let open = CallGraph::build(&open_index(), &direct, Limits::default());
+    assert_eq!(
+        resolved_from(&open, &direct),
+        resolved_from(&closed, &direct),
+        "static, prive, final et constructeur ne dependent pas des sous-classes"
+    );
+    assert!(!resolved_from(&open, &direct).is_empty());
+
+    let derived = method("Derived", "value", "()I");
+    assert_eq!(
+        resolved_from(
+            &CallGraph::build(&open_index(), &derived, Limits::default()),
+            &derived
+        ),
+        vec![("fixtures/Base.value()I".to_owned(), Resolution::Special)],
+        "appel a super"
+    );
+}
+
+/// ADR-077 : le monde ouvert ne change rien a l'analyse d'une installation fermee.
+#[test]
+fn a_closed_world_still_resolves_virtual_calls() {
+    let root = method(
+        "Calls",
+        "monomorphic",
+        "(Lfixtures/Animal;)Ljava/lang/String;",
+    );
+    assert!(!index().is_open_world());
+    assert_eq!(resolved_from(&build(&root), &root).len(), 1);
+}

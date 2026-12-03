@@ -28,7 +28,7 @@ pub mod strategy;
 pub mod top;
 pub mod workid;
 
-pub use analysis::{AnalysisStatus, HierarchyEntry, PersistedAnalysis};
+pub use analysis::{AnalysisStatus, HierarchyEntry, PersistedAnalysis, OPEN_WORLD_MARKER};
 pub use card::{AnalysisCard, DecisionCard, ReasonCard, RejectedCard, WorkloadCard};
 pub use classification::{
     AccessSet, ClassificationFlags, Confidence, DependencySet, DeterminismFacts, Domain, Domains,
