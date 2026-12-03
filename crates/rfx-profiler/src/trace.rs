@@ -20,9 +20,10 @@ pub const TRACE_SLOTS: usize = 4;
 
 /// Ticks gardes par unite entre deux vidages.
 ///
-/// A vingt ticks par seconde, 512 ticks laissent environ vingt-cinq secondes au fil
-/// d'analyse pour passer vider le releve.
-pub const TRACE_CAPACITY: usize = 512;
+/// Au repos, le fil d'analyse ne repasse que toutes les trente secondes, soit 600 ticks :
+/// 512 ticks en perdaient a chaque repos (essai du 2026-12-03 : 3 561 ticks sur 34 379).
+/// 1 024 ticks en laissent environ cinquante et une secondes.
+pub const TRACE_CAPACITY: usize = 1_024;
 
 /// Cout d'une unite pendant un tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -146,6 +147,18 @@ mod tests {
             vec![(WorkId(1), vec![trace(5)]), (WorkId(2), vec![trace(5)])]
         );
         assert!(drained(&mut tracer).is_empty(), "deja vide");
+    }
+
+    /// Un fil d'analyse au repos ne repasse que toutes les trente secondes
+    /// (`CallGraphLink.IDLE_MS`) : le releve doit tenir cette attente avec de la marge,
+    /// sinon il perd des ticks a chaque repos.
+    #[test]
+    fn a_trace_holds_the_longest_idle_pause_of_the_reader() {
+        let idle_ticks = 30 * 20;
+        assert!(
+            TRACE_CAPACITY >= idle_ticks * 3 / 2,
+            "{TRACE_CAPACITY} ticks pour {idle_ticks} ticks de repos"
+        );
     }
 
     #[test]

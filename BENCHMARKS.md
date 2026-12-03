@@ -261,7 +261,7 @@ en jeu.
 | `rfx.experiment.aa_false_gains` | counter | — | Comparaisons A/A conclues à un gain, toutes fausses |
 | `rfx.experiment.ticks` | counter | — | Ticks relevés intégrés à l'étalonnage |
 | `rfx.experiment.traced` | gauge | unités | Unités relevées tick par tick en ce moment |
-| `rfx.experiment.trace_dropped` | counter | — | Ticks perdus parce qu'un relevé (512 ticks par unité) était plein avant d'être vidé |
+| `rfx.experiment.trace_dropped` | counter | — | Ticks perdus parce qu'un relevé (1 024 ticks par unité) était plein avant d'être vidé |
 
 ### `rfx.dataflow` — analyse de flux de données (C-11)
 

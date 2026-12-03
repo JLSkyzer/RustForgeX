@@ -458,8 +458,9 @@ Observation locale, scénario `essai --chauffe 120 --profil 600 --sauts 6`, lanc
   compatible avec le seuil, sans le démontrer.
 - Relevés : 30 818 ticks intégrés, **3 561 perdus** (`rfx.experiment.trace_dropped`, environ
   10 %) parce qu'un relevé de 512 ticks était plein avant d'être vidé. Le vidage suit le pas
-  d'analyse ; **hypothèse** : des pas espacés de plus de 25 s par le budget du fil. Une perte
-  retire des paires, elle n'en fabrique pas.
+  d'analyse. Cause lue dans le code : au repos ce fil ne repasse que toutes les 30 s, alors
+  qu'un relevé se remplit en 25,6 s. Capacité portée à 1 024 ticks après cet essai ; à
+  revérifier en jeu. Une perte retire des paires, elle n'en fabrique pas.
 - Dépassements d'accroche : 16 (begin 5, phase 5, end 6), dont 10 par la seule attente ; pire
   6,4 ms. Clôtures en dépassement : 298 unités relues en moyenne (1 786 / 6) contre 287 en
   général (4 909 955 / 17 102) : **les dépassements de fin n'arrivent pas sur des ticks plus
