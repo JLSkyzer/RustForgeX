@@ -338,3 +338,12 @@ Observation locale, scénario `essai`, 7 749 ticks, sortie normale du jeu.
   fenêtre de profilage). Le scénario relève désormais `/rfx status` entre ces étapes.
 - `rfx.profiler.level` = 1 (`LIGHT`) aux deux rapports, un seul changement de niveau ; la
   fenêtre de profilage de 60 s n'a pas été coupée.
+
+**Correction de la lecture des essais de 03:27 et 04:35.** À l'essai de 18:23 (avec
+`zfastnoise`, profileur resté à `LIGHT`), la génération de monde réapparaît dans `/rfx top 20` :
+`NoiseBasedAquifer`, `FastBiomeGen#populateBiomes` et `FastWorldgen#populateNoise`
+(`zfastnoise`), `PerlinNoise`, `DensityFunctions$Ap2`, `NoiseChunk$NoiseInterpolator`. Aux deux
+essais de nuit, le compteur de sondes s'était figé : le profileur était descendu à `OFF`
+(ADR-083), qui coupe aussi l'échantillonnage. **L'hypothèse « `zfastnoise` explique les écarts »
+n'a plus de support** ; le tableau « avec / sans » compare un profileur actif à un profileur
+éteint.
