@@ -147,11 +147,12 @@ fn main() {
         "dataflow" => dataflow_level(),
         "interfaces" => interfaces_level(),
         "openworld" => openworld_level(),
+        "kernels" => kernels_level(),
         other => {
             eprintln!(
                 "niveau inconnu « {other} » — attendu : micro | macro | digest | roundtrip \
                  | roundtrips | telemetry | ranking | callgraph | callgraph-acceptance | insn \
-                 | dataflow | interfaces | openworld"
+                 | dataflow | interfaces | openworld | kernels"
             );
             std::process::exit(2);
         }
@@ -1077,6 +1078,63 @@ fn dataflow_level() {
     if report.incoherent > 0 {
         std::process::exit(1);
     }
+}
+
+/// Coût par point du noyau `ImprovedNoise` en Rust (ADR-082).
+///
+/// `rfx-bench kernels` : même distribution de points que `TimeImprovedNoise.java`, qui mesure
+/// le bruit réel du jeu sur la JVM ; les deux chiffres se lisent côte à côte, sur la même
+/// machine. Hors traversée JNI : seulement le calcul.
+fn kernels_level() {
+    let mut table = [0_u8; 256];
+    for (i, slot) in table.iter_mut().enumerate() {
+        *slot = i as u8;
+    }
+    // Permutation quelconque mais fixe : le coût ne depend pas de la graine.
+    let mut state = 12_345_u64;
+    for i in (1..256).rev() {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        table.swap(i, (state >> 33) as usize % (i + 1));
+    }
+    let noise = rfx_kernels::improved_noise::ImprovedNoise::new(table, [11.5, 97.25, 203.125]);
+    let n = 1_usize << 18;
+    let mut xs = vec![0.0; n];
+    let mut ys = vec![0.0; n];
+    let mut zs = vec![0.0; n];
+    for i in 0..n {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        xs[i] = (state >> 11) as f64 / (1_u64 << 53) as f64 * 64.0;
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        ys[i] = (state >> 11) as f64 / (1_u64 << 53) as f64 * 64.0;
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        zs[i] = (state >> 11) as f64 / (1_u64 << 53) as f64 * 64.0;
+    }
+    let mut out = vec![0.0; n];
+    let mut per_point = Vec::new();
+    for _ in 0..25 {
+        let start = std::time::Instant::now();
+        let _ = noise.noise_batch(&xs, &ys, &zs, 0.0, 0.0, &mut out);
+        std::hint::black_box(&out);
+        per_point.push(start.elapsed().as_secs_f64() * 1e9 / n as f64);
+    }
+    let mut warm = per_point[10..].to_vec();
+    warm.sort_by(f64::total_cmp);
+    println!(
+        "rust : {:.1} ns/point (min), {:.1} (mediane), {:.1} (max) sur {} lots de {} points",
+        warm[0],
+        warm[warm.len() / 2],
+        warm[warm.len() - 1],
+        warm.len(),
+        n
+    );
 }
 
 /// Monde fermé contre monde ouvert sur des racines de tick serveur (ADR-077).

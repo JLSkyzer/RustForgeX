@@ -15,6 +15,7 @@ rfx-profiler = { workspace = true }
 rfx-core = { workspace = true }
 rfx-analyzer = { workspace = true }
 rfx-bytecode = { workspace = true }
+rfx-kernels = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

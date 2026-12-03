@@ -382,6 +382,7 @@ dependencies = [
  "rfx-bytecode",
  "rfx-cache",
  "rfx-core",
+ "rfx-kernels",
  "rfx-memory",
  "rfx-model",
  "rfx-profiler",

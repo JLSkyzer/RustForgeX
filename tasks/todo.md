@@ -1378,8 +1378,10 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         génération** vu chaud côté serveur (ADR-082, proposé). Reste : mesurer sans `zfastnoise`,
         lister les nœuds de densité des packs. **Fait** : noyau `ImprovedNoise` (une octave)
         prouvé bit à bit hors jeu, 4 500 points, `rfx-kernels`, puis `PerlinNoise` (somme d'octaves,
-        4 800 points, 10 mutants sur 10 tués). Reste : mesure de coût, mesure sans `zfastnoise`,
-        `DensityFunctions`, `Aquifer`
+        4 800 points, 10 mutants sur 10 tués). **Mesuré** : une octave seule, par lot, ne rapporte
+        rien net (Rust 21 à 23 ns/point contre 26 à 34 pour le JIT, marshalling 3 à 5 ns/point).
+        La vraie candidate est un remplissage de chunk de bout en bout (`DensityFunctions`,
+        `Aquifer`) : à instruire avant tout noyau de plus
   - [x] Pourquoi aucune unité de `net/minecraft` ou de Create n'était suivie : le scanner
         cherchait les bibliothèques du jeu sous `<gameDir>/libraries`, absent d'une instance
         CurseForge (répertoire partagé, `-DlibraryDirectory`). Écartées par la mesure : le
