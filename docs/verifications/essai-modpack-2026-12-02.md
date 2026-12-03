@@ -285,3 +285,22 @@ profilage, avec et sans, et mesurer le temps de `consolidate` par tick pendant l
 Observation locale : essai `demarrage` (346 s) avec le pilote corrigé ; 117 relevés du rectangle de
 confinement du curseur (`Cursor.Clip`, un toutes les 3 s), **aucun confiné** (écran virtuel entier
 à chaque relevé). Le jeu ne capture donc plus la souris pendant les essais automatisés.
+
+### Essai worldgen sans `zfastnoise` (2026-12-03 03:42, ADR-082 étape 1)
+
+Observation locale, même scénario `essai` (chauffe 90 s, profil 60 s, 24 sauts), mod `zfastnoise`
+mis de côté (`--retirer`), 7 626 ticks contre 7 306 pour l'essai de 02:41.
+
+| | avec `zfastnoise` (02:41) | sans (03:27) |
+|---|---|---|
+| dépassements d'accroche (begin / phase / end) | 26 (4 / 0 / 22) | 12 (2 / 1 / 9) |
+| pire accroche | 18,8 ms | 2,9 ms |
+| enregistrements de sonde lus / perdus | 2 403 811 / 12 216 | 839 023 / 3 703 |
+| méthodes de génération (`PerlinNoise#m_75417_`, `DensityFunctions$Ap2`, `NoiseBasedAquifer`) dans les classements | présentes | **aucune** |
+
+Réserves : un seul essai de chaque côté, sur une machine partagée avec d'autres sessions ;
+sans `zfastnoise` le profilage chronométré a été **coupé court** (116 ticks accordés sur 1 200
+demandés, deux fois), alors qu'il ne l'a pas été avec : les classements ne sont donc pas
+comparables un à un. Ce qui est constaté : l'absence de méthodes de génération dans les
+classements sans le mod, et un pire cas d'accroche divisé par six. Ce qui ne l'est pas : que
+`zfastnoise` soit la cause de ces écarts (hypothèse). À répéter avant d'en tirer une règle.
