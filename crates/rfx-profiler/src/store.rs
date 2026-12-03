@@ -22,6 +22,33 @@ use rfx_model::{CostSource, Ewma, Heat, TopEntry, TopWorkloads, WorkId, Workload
 
 use crate::level::ProbeLevel;
 
+/// Choix des unites les plus couteuses, mene par tranches pour ne pas tenir le verrou
+/// que le tick attend le temps de parcourir toute la table.
+#[derive(Debug)]
+pub struct HotScan {
+    n: usize,
+    next: usize,
+    best: Vec<Ranked>,
+}
+
+impl HotScan {
+    /// Choix des `n` premieres.
+    #[must_use]
+    pub fn new(n: usize) -> Self {
+        Self {
+            n,
+            next: 0,
+            best: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Ranked {
+    key: (Reverse<u64>, WorkId),
+    index: usize,
+}
+
 /// Une unite de travail suivie.
 #[derive(Debug, Clone)]
 pub struct WorkloadEntry {
@@ -392,24 +419,50 @@ impl WorkloadStore {
     /// Sert `/rfx top`. Les unites eteintes sont exclues : elles n'ont pas de mesure.
     #[must_use]
     pub fn hottest(&self, n: usize) -> Vec<&WorkloadEntry> {
-        if n == 0 {
-            return Vec::new();
+        let mut scan = HotScan::new(n);
+        while !self.scan_hottest(&mut scan, usize::MAX) {}
+        self.hottest_of(&scan)
+    }
+
+    /// Avance le choix des unites les plus couteuses d'au plus `slice` unites. Renvoie
+    /// `true` quand toutes ont ete vues. Entre deux tranches la table peut changer : le
+    /// choix porte alors sur des couts releves a des instants differents.
+    pub fn scan_hottest(&self, scan: &mut HotScan, slice: usize) -> bool {
+        if scan.n == 0 {
+            return true;
         }
-        // Le fil d'analyse appelle ceci sous le verrou que le tick attend : choisir les
-        // `n` premieres, puis ne trier qu'elles, au lieu de trier toutes les unites.
-        let mut live: Vec<(Reverse<u64>, WorkId, &WorkloadEntry)> = self
-            .entries
-            .iter()
-            .filter(|e| e.live)
-            .map(|e| (Reverse(e.cost_ns_per_tick()), e.work_id, e))
-            .collect();
-        let key = |e: &(Reverse<u64>, WorkId, &WorkloadEntry)| (e.0, e.1);
-        if n < live.len() {
-            live.select_nth_unstable_by_key(n - 1, key);
-            live.truncate(n);
+        let end = self.entries.len();
+        let stop = scan.next.saturating_add(slice.max(1)).min(end);
+        for (index, entry) in self.entries.iter().enumerate().take(stop).skip(scan.next) {
+            if entry.live {
+                scan.best.push(Ranked {
+                    key: (Reverse(entry.cost_ns_per_tick()), entry.work_id),
+                    index,
+                });
+            }
         }
-        live.sort_unstable_by_key(key);
-        live.into_iter().map(|(_, _, entry)| entry).collect()
+        scan.next = stop;
+        // Ne garder que les `n` premieres, sans les trier : le tri attend la fin.
+        if scan.best.len() > scan.n {
+            scan.best.select_nth_unstable_by_key(scan.n - 1, |r| r.key);
+            scan.best.truncate(scan.n);
+        }
+        stop >= end
+    }
+
+    /// Les unites retenues par `scan`, de la plus chere a la moins chere au moment ou
+    /// elles ont ete vues. Une place reprise depuis par une autre unite est ecartee.
+    #[must_use]
+    pub fn hottest_of(&self, scan: &HotScan) -> Vec<&WorkloadEntry> {
+        let mut best = scan.best.clone();
+        best.sort_unstable_by_key(|r| r.key);
+        best.into_iter()
+            .filter_map(|r| {
+                self.entries
+                    .get(r.index)
+                    .filter(|e| e.live && e.work_id == r.key.1)
+            })
+            .collect()
     }
 
     /// Classement des `n` unites les plus couteuses, pret a traverser la frontiere.
@@ -542,6 +595,44 @@ mod tests {
                 .collect();
             assert_eq!(got, all[..n.min(all.len())], "n = {n}");
         }
+    }
+
+    /// Par tranches, le choix est celui du parcours entier quand la table ne bouge pas ;
+    /// une unite eteinte apres avoir ete vue est ecartee.
+    #[test]
+    fn a_sliced_scan_picks_what_a_whole_scan_picks() {
+        let mut store = WorkloadStore::new(1_000);
+        for n in 0..500_u64 {
+            let id = store.register(work_id(n)).expect("place");
+            let cost = f64::from(u32::try_from(n * 37 % 101).expect("petit"));
+            store
+                .get_mut(id)
+                .expect("unite")
+                .sampled_ns_per_tick
+                .update(cost);
+        }
+        let ids = |entries: Vec<&WorkloadEntry>| -> Vec<WorkId> {
+            entries.iter().map(|e| e.work_id).collect()
+        };
+        for slice in [1, 7, 128, 499, 500, 10_000] {
+            let mut scan = HotScan::new(32);
+            let mut calls = 1;
+            while !store.scan_hottest(&mut scan, slice) {
+                calls += 1;
+            }
+            assert_eq!(calls, 500_usize.div_ceil(slice).max(1), "tranche {slice}");
+            assert_eq!(ids(store.hottest_of(&scan)), ids(store.hottest(32)));
+        }
+        let mut scan = HotScan::new(2);
+        while !store.scan_hottest(&mut scan, 100) {}
+        let first = store.hottest_of(&scan)[0].work_id;
+        let index = store.by_work_id[&first];
+        store.entries[index].live = false;
+        assert_eq!(store.hottest_of(&scan).len(), 1);
+        // La place reprise par une autre unite ne rend pas celle-ci a sa place.
+        store.entries[index].live = true;
+        store.entries[index].work_id = work_id(10_000);
+        assert_eq!(store.hottest_of(&scan).len(), 1);
     }
 
     fn work_id(n: u64) -> WorkId {

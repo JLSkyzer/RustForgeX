@@ -14,6 +14,7 @@ use rfx_model::{
     AnalysisStatus, ComponentStatus, DbOpen, HardwareClass, Maturity, ProbeCoverage, ProbeStatus,
     RuntimeConfig, RuntimeStatus, SchedulerStatus, Side, TickStatus, WorkDescriptor,
 };
+pub use rfx_profiler::store::HotScan;
 use rfx_profiler::{Profiler, ProfilerConfig, TickCost};
 use rfx_scheduler::{Scheduler, SchedulerConfig};
 
@@ -23,6 +24,15 @@ use crate::db::DbLink;
 use crate::error::ErrorCode;
 use crate::state::RuntimeState;
 use crate::tick::{LockUse, TickPhase, TickWindow};
+
+/// Unites vues par tranche du choix des racines, sous le verrou.
+const ROOTS_SLICE: usize = 1_024;
+
+/// Un choix des racines a mener par [`Runtime::hot_workloads_step`].
+#[must_use]
+pub fn hot_scan() -> HotScan {
+    HotScan::new(ROOTS_PER_REFILL)
+}
 
 /// Version de l'ABI implementee par ce binaire (IF-01, `RFX_ABI_VERSION`).
 pub const ABI_VERSION: u32 = 1;
@@ -274,17 +284,34 @@ impl Runtime {
     /// leur chaleur et la qualite de leur observation (C-08).
     #[must_use]
     pub fn hot_workloads(&self) -> Vec<HotWorkload> {
-        self.profiler
-            .store()
-            .hottest(ROOTS_PER_REFILL)
-            .into_iter()
-            .filter(|entry| entry.cost_ns_per_tick() > 0)
-            .map(|entry| HotWorkload {
-                work_id: entry.work_id,
-                heat: rfx_model::Heat::classify(entry.cost_ns_per_tick()),
-                observation_quality: entry.dynamics.observation_quality,
-            })
-            .collect()
+        let mut scan = hot_scan();
+        loop {
+            if let Some(hot) = self.hot_workloads_step(&mut scan) {
+                return hot;
+            }
+        }
+    }
+
+    /// Une tranche de [`Self::hot_workloads`] : `None` tant qu'il reste des unites a
+    /// voir. L'appelant rend le verrou entre deux tranches.
+    #[must_use]
+    pub fn hot_workloads_step(&self, scan: &mut HotScan) -> Option<Vec<HotWorkload>> {
+        let store = self.profiler.store();
+        if !store.scan_hottest(scan, ROOTS_SLICE) {
+            return None;
+        }
+        Some(
+            store
+                .hottest_of(scan)
+                .into_iter()
+                .filter(|entry| entry.cost_ns_per_tick() > 0)
+                .map(|entry| HotWorkload {
+                    work_id: entry.work_id,
+                    heat: rfx_model::Heat::classify(entry.cost_ns_per_tick()),
+                    observation_quality: entry.dynamics.observation_quality,
+                })
+                .collect(),
+        )
     }
 
     /// Publie l'etat de l'analyse et compte sa memoire dans le budget natif (R-533).

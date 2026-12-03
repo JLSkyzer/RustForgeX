@@ -570,3 +570,21 @@ aucune erreur RUSTFORGE-X au journal.
 Une durée de prise ne dit pas si le détenteur calculait ou était préempté. Le choix des
 racines est désormais compté à part (`holder=roots`) : les autres appels du relais sont
 courts par construction, une prise longue chez eux désignerait la préemption.
+
+### Essai de 00:05 (2026-12-04) : le choix des racines, compté à part
+
+Observation locale, mêmes paramètres, base rejetée (à froid), 17 163 ticks, sortie normale,
+aucune erreur RUSTFORGE-X au journal.
+
+- Dépassements d'accroche : 4, dont 1 par l'attente (détenteur : choix des racines). Pire
+  accroche : 1,27 ms.
+- **Prises > 500 µs : 42 par le choix des racines (pire 2,39 ms), 0 par le reste du relais
+  avec l'analyse (pire 6,6 µs).** Les 42 prises longues de 23:45 venaient donc du parcours
+  des unités, non d'une préemption qui aurait touché aussi les appels courts. Autres :
+  publication 11 (1,16 ms), statut et `/rfx` 8 (9,37 ms), enregistrement 6, tick 3, base 2.
+- A/A : 34 comparaisons, **5 faux gains**. Sur les sept essais des 2026-12-03 et 04 qui
+  l'ont relevé : 223 comparaisons, 10 faux gains (4,5 %, attendu de l'ordre de 5 % ou
+  moins) ; cet essai est à lui seul au-dessus, à surveiller.
+
+Suite : le choix des racines est mené par tranches de 1 024 unités, en rendant le verrou
+entre elles. Effet à observer.

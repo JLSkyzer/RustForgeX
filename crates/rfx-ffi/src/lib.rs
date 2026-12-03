@@ -257,6 +257,22 @@ fn with_analysis<R>(
     Ok(f(&mut analysis))
 }
 
+/// Choisit les racines des prochains graphes par tranches, en rendant le verrou du
+/// runtime entre elles : le tick passe entre deux.
+fn hot_roots(handle: u64) -> Result<Vec<rfx_core::analysis::HotWorkload>, ErrorCode> {
+    let mut scan = runtime::hot_scan();
+    loop {
+        let step = runtime::with_as(handle, LockUse::Roots, |rt| {
+            rt.hot_workloads_step(&mut scan)
+        })?;
+        if let Some(hot) = step {
+            return Ok(hot);
+        }
+        // Un `Mutex` n'est pas equitable : laisser le fil reveille le prendre.
+        std::thread::yield_now();
+    }
+}
+
 /// Declare des classes de la hierarchie de l'installation (C-07, ADR-051).
 ///
 /// `entries` est un blob CBOR : tableau de `[nom, super-classe, drapeaux]`. Appelable
@@ -357,7 +373,7 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
             Err(e) => return e.ffi_code(),
         };
         let hot = if needs_roots {
-            match runtime::with_as(handle, LockUse::Roots, |rt| rt.hot_workloads()) {
+            match hot_roots(handle) {
                 Ok(hot) => hot,
                 Err(e) => return e.ffi_code(),
             }
