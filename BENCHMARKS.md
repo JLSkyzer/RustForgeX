@@ -48,6 +48,9 @@ marquées « conditionnelle ».
 | `rfx.tick.hook_budget_exceeded{hook=phase}` | counter | — | Dépassements de `rfx_phase` (quatre appels par tick) |
 | `rfx.tick.hook_budget_exceeded{hook=end}` | counter | — | Dépassements de `rfx_tick_end` : un `tick_end` lent les concentre ici, une pause du ramasse-miettes les répartit au prorata des appels |
 | `rfx.tick.hook_budget_exceeded_by_wait` | counter | — | Dépassements que le travail seul n'aurait pas produits : l'attente du verrou les explique |
+| `rfx.tick.end_units` | counter | unités | Unités relues par la consolidation à la clôture, cumulées sur tous les ticks ; à rapporter à `rfx.tick.count` |
+| `rfx.tick.end_overrun_units` | counter | unités | Même cumul sur les seules clôtures en dépassement ; à rapporter à `hook_budget_exceeded{hook=end}` : une moyenne proche de la moyenne générale désigne une cause étrangère à ce volume (préemption, ramasse-miettes) |
+| `rfx.tick.end_overrun_full_reviews` | counter | — | Clôtures en dépassement pendant lesquelles un nouveau plafond a fait revoir le niveau de toutes les unités |
 | `rfx.tick.worst_hook_ns` | gauge | ns | Pire durée d'une accroche depuis le démarrage ; absente avant la première mesure |
 
 ### `rfx.probes` — transport des enregistrements (C-31, IF-03)

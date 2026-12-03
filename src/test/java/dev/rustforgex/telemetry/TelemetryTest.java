@@ -36,6 +36,9 @@ class TelemetryTest {
         tick.put("hook_exceeded_phase", 1L);
         tick.put("hook_exceeded_end", 2L);
         tick.put("hook_exceeded_by_wait", 1L);
+        tick.put("end_units_total", 900L);
+        tick.put("end_overrun_units", 300L);
+        tick.put("end_overrun_full_reviews", 1L);
         tick.put("worst_hook_ns", 812_000L);
         tick.put("worst_hook", "end");
 
@@ -66,6 +69,9 @@ class TelemetryTest {
         assertEquals(1, set.get("rfx.tick.hook_budget_exceeded{hook=phase}").value());
         assertEquals(0, set.get("rfx.tick.hook_budget_exceeded{hook=begin}").value());
         assertEquals(812_000, set.get("rfx.tick.worst_hook_ns").value());
+        assertEquals(900, set.get("rfx.tick.end_units").value());
+        assertEquals(300, set.get("rfx.tick.end_overrun_units").value());
+        assertEquals(1, set.get("rfx.tick.end_overrun_full_reviews").value());
         assertEquals("ns", set.get("rfx.tick.worst_hook_ns").unit());
         assertEquals(6.5, set.get("rfx.profiler.mspt_pct").value(), 1e-9);
         assertEquals("%", set.get("rfx.profiler.mspt_pct").unit());

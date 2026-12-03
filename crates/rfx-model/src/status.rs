@@ -57,6 +57,15 @@ pub struct TickStatus {
     /// Depassements dus a la seule attente du verrou. Absent d'un blob ancien : zero.
     #[serde(default)]
     pub hook_exceeded_by_wait: u64,
+    /// Unites relues par la cloture de tick, sur tous les ticks.
+    #[serde(default)]
+    pub end_units_total: u64,
+    /// Unites relues par les clotures qui ont depasse leur deadline.
+    #[serde(default)]
+    pub end_overrun_units: u64,
+    /// Depassements de cloture pendant lesquels toutes les unites ont ete revues.
+    #[serde(default)]
+    pub end_overrun_full_reviews: u64,
     /// Pire duree d'accroche observee, en nanosecondes. Absent d'un blob ancien : zero.
     #[serde(default)]
     pub worst_hook_ns: u64,

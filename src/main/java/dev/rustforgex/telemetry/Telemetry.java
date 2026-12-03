@@ -197,6 +197,16 @@ public final class Telemetry {
         set.add(Metric.counter("rfx.tick.hook_budget_exceeded_by_wait",
                 longOf(tick, "hook_exceeded_by_wait"),
                 "Dépassements dus à la seule attente du verrou avant le travail."));
+        // Rapportés au nombre de ticks et de dépassements de fin, ces deux cumuls disent
+        // si les dépassements suivent la charge de la clôture.
+        set.add(Metric.counter("rfx.tick.end_units", longOf(tick, "end_units_total"),
+                "Unités relues par la clôture de tick, sur tous les ticks."));
+        set.add(Metric.counter("rfx.tick.end_overrun_units",
+                longOf(tick, "end_overrun_units"),
+                "Unités relues par les clôtures ayant dépassé leur budget."));
+        set.add(Metric.counter("rfx.tick.end_overrun_full_reviews",
+                longOf(tick, "end_overrun_full_reviews"),
+                "Clôtures en dépassement qui ont revu le niveau de toutes les unités."));
         // Avant la première accroche mesurée, il n'y a pas de pire durée : rien n'est
         // publié plutôt qu'un zéro qui aurait l'air mesuré.
         boolean measured = tick.get("worst_hook") instanceof String hook && !hook.isEmpty();

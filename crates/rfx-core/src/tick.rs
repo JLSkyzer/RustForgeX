@@ -151,6 +151,12 @@ pub struct TickMetrics {
     pub hook_exceeded_end: u64,
     /// Depassements qui n'auraient pas eu lieu sans l'attente precedant le travail.
     pub hook_exceeded_by_wait: u64,
+    /// Unites relues par la cloture, sur tous les ticks.
+    pub end_units_total: u64,
+    /// Unites relues par les clotures qui ont depasse leur deadline.
+    pub end_overrun_units: u64,
+    /// Depassements de cloture pendant lesquels toutes les unites ont ete revues.
+    pub end_overrun_full_reviews: u64,
     /// Pire duree d'accroche observee depuis le demarrage, en nanosecondes.
     pub worst_hook_ns: u64,
     /// Accroche qui a produit la pire duree ; `None` avant la premiere mesure.
@@ -173,6 +179,8 @@ pub struct TickWindow {
     opened_at: Option<Instant>,
     max_hook: Duration,
     metrics: TickMetrics,
+    /// Travail de la cloture en cours, en attente du jugement de sa duree.
+    end_work: Option<(u32, bool)>,
 }
 
 impl Default for TickWindow {
@@ -192,6 +200,7 @@ impl TickWindow {
             opened_at: None,
             max_hook: Duration::from_nanos(max_hook_ns),
             metrics: TickMetrics::default(),
+            end_work: None,
         }
     }
 
@@ -266,6 +275,11 @@ impl TickWindow {
     /// compte, par accroche : c'est le signal qui fera reduire l'activite du runtime,
     /// pas une erreur. La pire duree est retenue avec l'accroche qui l'a produite.
     pub fn record_hook(&mut self, kind: HookKind, duration: Duration) -> bool {
+        // Le travail annonce appartient a la cloture en cours, a elle seule.
+        let end_work = match kind {
+            HookKind::End => self.end_work.take(),
+            HookKind::Begin | HookKind::Phase => None,
+        };
         let nanos = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
         if self.metrics.worst_hook.is_none() || nanos > self.metrics.worst_hook_ns {
             self.metrics.worst_hook_ns = nanos;
@@ -276,6 +290,12 @@ impl TickWindow {
         }
         let m = &mut self.metrics;
         m.hook_budget_exceeded = m.hook_budget_exceeded.saturating_add(1);
+        if let Some((units, all_reviewed)) = end_work {
+            m.end_overrun_units = m.end_overrun_units.saturating_add(u64::from(units));
+            m.end_overrun_full_reviews = m
+                .end_overrun_full_reviews
+                .saturating_add(u64::from(all_reviewed));
+        }
         let by_kind = match kind {
             HookKind::Begin => &mut m.hook_exceeded_begin,
             HookKind::Phase => &mut m.hook_exceeded_phase,
@@ -283,6 +303,15 @@ impl TickWindow {
         };
         *by_kind = by_kind.saturating_add(1);
         false
+    }
+
+    /// Annonce le travail de la cloture en cours, avant que sa duree soit jugee.
+    pub fn note_end_work(&mut self, units: u32, all_reviewed: bool) {
+        self.metrics.end_units_total = self
+            .metrics
+            .end_units_total
+            .saturating_add(u64::from(units));
+        self.end_work = Some((units, all_reviewed));
     }
 
     /// [`Self::record_hook`] pour une accroche qui a d'abord attendu `wait` (le verrou
@@ -457,6 +486,30 @@ mod tests {
             Duration::from_nanos(DEFAULT_MAX_HOOK_NS + 1)
         ));
         assert_eq!(w.metrics().hook_budget_exceeded, 1);
+    }
+
+    /// Le travail de la cloture est cumule a part pour les seuls depassements de fin :
+    /// c'est ce qui dit s'ils suivent la charge ou tombent au hasard.
+    #[test]
+    fn end_overruns_carry_the_work_done_in_them() {
+        let mut w = TickWindow::new(DEFAULT_MAX_HOOK_NS);
+        let over = Duration::from_nanos(DEFAULT_MAX_HOOK_NS + 1);
+        let held = Duration::from_nanos(1);
+
+        w.note_end_work(10, false);
+        assert!(w.record_hook(HookKind::End, held));
+        w.note_end_work(300, true);
+        assert!(!w.record_hook(HookKind::End, over));
+        // Sans travail annonce (aucun tick ouvert) : rien n'est repris du precedent.
+        assert!(!w.record_hook(HookKind::End, over));
+        // Une autre accroche ne consomme pas le releve de la fin.
+        w.note_end_work(7, false);
+        assert!(!w.record_hook(HookKind::Begin, over));
+
+        let m = w.metrics();
+        assert_eq!(m.end_units_total, 317);
+        assert_eq!(m.end_overrun_units, 300);
+        assert_eq!(m.end_overrun_full_reviews, 1);
     }
 
     /// Un depassement que seule l'attente avant le travail explique est compte a part ;

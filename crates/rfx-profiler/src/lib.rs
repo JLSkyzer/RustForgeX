@@ -134,6 +134,10 @@ pub struct TickReport {
     pub baseline_paused: bool,
     /// Mesure de ligne de base achevee pendant ce tick, si une a abouti.
     pub baseline: Option<BaselineMeasurement>,
+    /// Unites relues par la consolidation de ce tick ; zero pendant une pause.
+    pub units_consolidated: u32,
+    /// `true` si un nouveau plafond a fait revoir le niveau de toutes les unites.
+    pub all_units_reviewed: bool,
 }
 
 /// Code de la table des niveaux (ADR-016, ADR-084) : aucune sonde ne mesure, mais
@@ -433,9 +437,12 @@ impl Profiler {
 
         // La profondeur des sondes se recalcule apres l'eventuel changement d'etat :
         // le plafond global vient d'etre revu, et il prime sur la chaleur.
-        self.adapt_probe_levels();
+        let all_units_reviewed = self.adapt_probe_levels();
+        let units_consolidated = if paused { 0 } else { self.processed.len() };
 
         TickReport {
+            units_consolidated: u32::try_from(units_consolidated).unwrap_or(u32::MAX),
+            all_units_reviewed,
             level: self.level,
             level_changed,
             over_budget: verdict == OverheadVerdict::OverBudget,
@@ -729,11 +736,14 @@ impl Profiler {
     }
 
     /// Aligne la profondeur de chaque sonde sur la chaleur, sous le plafond global.
-    fn adapt_probe_levels(&mut self) {
+    ///
+    /// Rend `true` si toutes les unites ont ete revues.
+    fn adapt_probe_levels(&mut self) -> bool {
         let cap = self.probe_cap();
         let now = self.tick;
         let mut dirty = false;
-        if self.last_probe_cap == Some(cap) {
+        let all = self.last_probe_cap != Some(cap);
+        if !all {
             // Le plafond n'a pas bouge : seules les unites consolidees ce tick ont pu
             // changer de chaleur ou de plafond d'appels, donc de niveau (ADR-076).
             for &probe_id in &self.processed {
@@ -749,6 +759,7 @@ impl Profiler {
             }
         }
         self.levels_dirty |= dirty;
+        all
     }
 
     /// Aligne le niveau d'une sonde sur sa chaleur ; `true` si le niveau a change.
@@ -2006,6 +2017,19 @@ mod tests {
         assert!(status.baseline_tick > 0);
     }
     // ---- ADR-076 : la cloture du tick ne relit que les unites actives ----
+
+    #[test]
+    fn the_tick_report_says_how_much_the_close_reviewed() {
+        let mut profiler = started();
+        let probes = register_many(&mut profiler, 500);
+        let first = profiler.end_tick(cheap_tick());
+        assert_eq!(first.units_consolidated, 500);
+        assert!(first.all_units_reviewed, "premier plafond");
+        profiler.ingest(&record(probes[0], RecordKind::Enter, 3));
+        let second = profiler.end_tick(cheap_tick());
+        assert!(second.units_consolidated >= 1 && second.units_consolidated < 50);
+        assert!(!second.all_units_reviewed);
+    }
 
     fn register_many(profiler: &mut Profiler, count: u64) -> Vec<u32> {
         (1..=count)

@@ -605,6 +605,8 @@ impl Runtime {
             tick_ns: self.tick_window.metrics().last_window_ns,
             period_ns: self.last_period_ns,
         });
+        self.tick_window
+            .note_end_work(report.units_consolidated, report.all_units_reviewed);
         if report.over_budget {
             self.profiler_over_budget = self.profiler_over_budget.saturating_add(1);
         }
@@ -864,6 +866,9 @@ impl Runtime {
                     hook_exceeded_phase: m.hook_exceeded_phase,
                     hook_exceeded_end: m.hook_exceeded_end,
                     hook_exceeded_by_wait: m.hook_exceeded_by_wait,
+                    end_units_total: m.end_units_total,
+                    end_overrun_units: m.end_overrun_units,
+                    end_overrun_full_reviews: m.end_overrun_full_reviews,
                     worst_hook_ns: m.worst_hook_ns,
                     worst_hook: m
                         .worst_hook
