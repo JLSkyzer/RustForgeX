@@ -1362,8 +1362,9 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         définir des classes), et aucune unité de Minecraft, Forge ou Create n'est suivie
   - [x] **Décision de Killian (2026-12-03)** : monde ouvert, ADR-077 (`3c64968`). Vérifié en
         jeu : 15 graphes, 15 descripteurs, tous UNKNOWN, 46 % d'appels non résolus
-  - [ ] Répéter la mesure du monde ouvert sur des **unités serveur chaudes** (l'échantillon de
-        15 était en partie côté client) avant de conclure sur A / B
+  - [x] Mesure du monde ouvert sur des racines de tick serveur de Minecraft (`rfx-bench
+        openworld`, hors jeu) : 48 % d'appels non résolus, 3 % du graphe conservé (ADR-077). Reste
+        à mesurer sur des unités chaudes du modpack, et une fermeture partielle
   - [ ] Armement anticipé : 27 031 méthodes sondées et des classes serveur de Create, mais
         profileur `THROTTLED` et plafond de 20 000 unités atteint (5 601 évictions). Décision
         à prendre : défaut, plafond, ou statu quo (ADR-022, ADR-026)

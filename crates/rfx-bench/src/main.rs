@@ -146,11 +146,12 @@ fn main() {
         "insn" => insn_level(),
         "dataflow" => dataflow_level(),
         "interfaces" => interfaces_level(),
+        "openworld" => openworld_level(),
         other => {
             eprintln!(
                 "niveau inconnu « {other} » — attendu : micro | macro | digest | roundtrip \
                  | roundtrips | telemetry | ranking | callgraph | callgraph-acceptance | insn \
-                 | dataflow | interfaces"
+                 | dataflow | interfaces | openworld"
             );
             std::process::exit(2);
         }
@@ -1075,6 +1076,88 @@ fn dataflow_level() {
     );
     if report.incoherent > 0 {
         std::process::exit(1);
+    }
+}
+
+/// Monde fermé contre monde ouvert sur des racines de tick serveur (ADR-077).
+///
+/// `rfx-bench openworld <corpus> [racines]` : memes racines, deux analyses ; la
+/// difference est ce que coute la prudence du monde ouvert. Sortie texte.
+fn openworld_level() {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let Some(path) = args.first() else {
+        eprintln!("usage : rfx-bench openworld <corpus> [racines]");
+        std::process::exit(2);
+    };
+    let count: usize = args
+        .get(1)
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100)
+        .max(1);
+    let corpus = match callgraph_cost::Corpus::load(Path::new(path)) {
+        Ok(corpus) => corpus,
+        Err(reason) => {
+            eprintln!("{reason}");
+            std::process::exit(2);
+        }
+    };
+    let (hierarchy, _) = corpus.hierarchy();
+    let roots = corpus.server_roots(count);
+    println!(
+        "corpus : {} classes ; {} racines de tick serveur",
+        corpus.classes.len(),
+        roots.len()
+    );
+    let mut open_hierarchy = hierarchy.clone();
+    open_hierarchy.push(rfx_model::HierarchyEntry(
+        rfx_model::OPEN_WORLD_MARKER.to_owned(),
+        String::new(),
+        0,
+    ));
+    let closed = callgraph_cost::run(&corpus, &hierarchy, &roots);
+    let open = callgraph_cost::run(&corpus, &open_hierarchy, &roots);
+    for (world, rep) in [("ferme", &closed), ("ouvert", &open)] {
+        let resolved: u64 = rep.graphs.iter().map(|g| u64::from(g.resolved_calls)).sum();
+        let unresolved: u64 = rep
+            .graphs
+            .iter()
+            .map(|g| u64::from(g.unresolved_calls))
+            .sum();
+        let total = (resolved + unresolved).max(1);
+        let clean = rep
+            .graphs
+            .iter()
+            .filter(|g| g.unresolved_calls == 0)
+            .count();
+        let mostly = rep
+            .graphs
+            .iter()
+            .filter(|g| {
+                let t = u64::from(g.resolved_calls) + u64::from(g.unresolved_calls);
+                t > 0 && u64::from(g.unresolved_calls) * 10 <= t
+            })
+            .count();
+        let truncated = rep.graphs.iter().filter(|g| g.truncated).count();
+        let nodes: u64 = rep.graphs.iter().map(|g| u64::from(g.nodes)).sum();
+        println!(
+            "monde {world:<6} : {} graphes, {nodes} noeuds ; resolus {resolved} / non resolus \
+             {unresolved} ({:.1} % non resolus) ; graphes sans non resolu {clean} ; au plus 10 % \
+             non resolus {mostly} ; tronques {truncated}",
+            rep.graphs.len(),
+            100.0 * unresolved as f64 / total as f64
+        );
+    }
+    println!(
+        "\n{:<64} {:>14} {:>14}",
+        "racine", "ferme (r/nr)", "ouvert (r/nr)"
+    );
+    for (c, o) in closed.graphs.iter().zip(&open.graphs).take(20) {
+        println!(
+            "{:<64} {:>14} {:>14}",
+            c.root,
+            format!("{}/{}", c.resolved_calls, c.unresolved_calls),
+            format!("{}/{}", o.resolved_calls, o.unresolved_calls)
+        );
     }
 }
 

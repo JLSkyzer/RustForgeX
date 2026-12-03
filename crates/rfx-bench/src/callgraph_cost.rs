@@ -129,6 +129,42 @@ impl Corpus {
             .take(count)
             .collect()
     }
+
+    /// Les `count` premieres methodes de tick **serveur** des blocs-entites et des
+    /// entites de Minecraft, par nom de classe : le travail que la boucle serveur
+    /// execute, la ou `roots` prend aussi des methodes de rendu (ADR-077).
+    #[must_use]
+    pub fn server_roots(&self, count: usize) -> Vec<MethodRef> {
+        const NAMES: [&str; 5] = ["tick", "serverTick", "pushItemsTick", "aiStep", "baseTick"];
+        let mut names: Vec<&String> = self
+            .classes
+            .keys()
+            .filter(|name| {
+                name.starts_with("net/minecraft/world/level/block/entity/")
+                    || name.starts_with("net/minecraft/world/entity/")
+            })
+            .collect();
+        names.sort();
+        let mut roots = Vec::new();
+        for name in names {
+            let Ok(class) = ClassFile::parse(&self.classes[name]) else {
+                continue;
+            };
+            let mut found: Vec<MethodRef> = class
+                .methods
+                .iter()
+                .filter(|m| NAMES.contains(&m.name.as_str()) && m.code.is_some())
+                .map(|m| MethodRef::new(&class.name, &m.name, &m.descriptor))
+                .collect();
+            found.sort_by_key(ToString::to_string);
+            roots.extend(found);
+            if roots.len() >= count {
+                break;
+            }
+        }
+        roots.truncate(count);
+        roots
+    }
 }
 
 /// Cout d'un graphe, phase par phase.
