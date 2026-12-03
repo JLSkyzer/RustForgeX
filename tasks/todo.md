@@ -1431,8 +1431,10 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         si les dépassements de fin suivent le nombre d'unités relues. Essai de 20:59 : 10
         dépassements sur 15 655 ticks, dont 8 dus à la seule attente du verrou
         Essais du soir : 8/10, 10/16, 4/6 et 6/7 dépassements dus à la seule attente. Ajouté :
-        `rfx.tick.wait_overrun{holder=…}`, qui tenait le verrou à l'arrivée du fil de jeu ;
-        à lire en jeu
+        `rfx.tick.wait_overrun{holder=…}`, qui tenait le verrou à l'arrivée du fil de jeu.
+        Lu en jeu (22:50) : 3 attentes sur 3 derrière le relais avec l'analyse. Le choix des
+        racines triait toutes les unités sous ce verrou (p50 775 µs en synthétique sur 7 600),
+        remplacé par une sélection partielle (114 µs) ; à relire en jeu
   - [ ] Lecture de la hiérarchie du graphe d'appel : 248 à 482 s, parfois non finie dans un
         essai ; essai de 20:59 : 256 s pour 12,8 s de travail (10,9 s de processeur), soit
         le budget de 5 % ; reste à lire sur une machine chargée

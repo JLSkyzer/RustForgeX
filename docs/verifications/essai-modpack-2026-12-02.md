@@ -512,3 +512,23 @@ Observation locale, mêmes paramètres et **même JAR** qu'à 21:51, base produi
   porte aussi, au journal, les messages d'entrée et de sortie de monde de la carte Xaero ; il
   existe dans les essais précédents du soir, mais n'y figurait pas parmi les pertes. La cause
   de l'écart n'est pas établie.
+
+### Essai de 22:50 : qui tenait le verrou
+
+Observation locale, mêmes paramètres, JAR portant `rfx.tick.wait_overrun{holder=…}` (base
+rejetée : à froid), 17 010 ticks, sortie normale, aucune erreur RUSTFORGE-X au journal. Un
+build avec tests d'un autre projet tournait au lancement.
+
+- Dépassements d'accroche : 8 (2 début, 1 phase, 5 fin), dont 3 par la seule attente.
+- **Les 3 attentes : verrou tenu par le relais avec l'analyse** (`holder=analysis`) ; aucune
+  à verrou libre. Un seul essai.
+- Hiérarchie : 16 821 ms de travail à l'horloge, 11 718 ms de processeur.
+- Pertes de sondes : 99 063 (`Render thread` 93 628, `Server thread` 3 703,
+  `dimthread_server_overworld` 1 732). A/A : 31 comparaisons, 1 faux gain.
+
+Suite : sous ce verrou, le fil d'analyse choisissait les racines en triant **toutes** les
+unités. Mesure synthétique sur 7 600 unités (`--release`, 400 appels, machine chargée par un
+autre projet, test temporaire non conservé) : p50 775 µs et p99 1 768 µs, au-dessus du budget
+d'accroche de 500 µs. Avec une sélection partielle : p50 114 µs, p99 213 µs. L'effet en jeu
+reste à observer ; le relais avec l'analyse tient aussi le verrou pour publier les décisions
+et l'étalonnage, non mesurés.

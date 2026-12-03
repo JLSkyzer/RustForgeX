@@ -15,6 +15,7 @@
 //! identifiant. C'est suffisant : une sonde eteinte ne coute qu'un appel statique et
 //! une lecture de tableau (ADR-016).
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use rfx_model::{CostSource, Ewma, Heat, TopEntry, TopWorkloads, WorkId, WorkloadDynamics};
@@ -391,14 +392,24 @@ impl WorkloadStore {
     /// Sert `/rfx top`. Les unites eteintes sont exclues : elles n'ont pas de mesure.
     #[must_use]
     pub fn hottest(&self, n: usize) -> Vec<&WorkloadEntry> {
-        let mut live: Vec<&WorkloadEntry> = self.entries.iter().filter(|e| e.live).collect();
-        live.sort_by(|a, b| {
-            b.cost_ns_per_tick()
-                .cmp(&a.cost_ns_per_tick())
-                .then_with(|| a.work_id.cmp(&b.work_id))
-        });
-        live.truncate(n);
-        live
+        if n == 0 {
+            return Vec::new();
+        }
+        // Le fil d'analyse appelle ceci sous le verrou que le tick attend : choisir les
+        // `n` premieres, puis ne trier qu'elles, au lieu de trier toutes les unites.
+        let mut live: Vec<(Reverse<u64>, WorkId, &WorkloadEntry)> = self
+            .entries
+            .iter()
+            .filter(|e| e.live)
+            .map(|e| (Reverse(e.cost_ns_per_tick()), e.work_id, e))
+            .collect();
+        let key = |e: &(Reverse<u64>, WorkId, &WorkloadEntry)| (e.0, e.1);
+        if n < live.len() {
+            live.select_nth_unstable_by_key(n - 1, key);
+            live.truncate(n);
+        }
+        live.sort_unstable_by_key(key);
+        live.into_iter().map(|(_, _, entry)| entry).collect()
     }
 
     /// Classement des `n` unites les plus couteuses, pret a traverser la frontiere.
@@ -502,6 +513,36 @@ fn top_entry(index: usize, e: &WorkloadEntry, window: u64) -> TopEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// La selection partielle rend exactement le debut du tri complet, egalites de cout
+    /// comprises, pour toute taille demandee.
+    #[test]
+    fn hottest_returns_the_head_of_the_full_ordering() {
+        let mut store = WorkloadStore::new(1_000);
+        for n in 0..500_u64 {
+            let id = store.register(work_id(n * 31 % 500)).expect("place");
+            let cost = f64::from(u32::try_from(n % 17).expect("petit"));
+            store
+                .get_mut(id)
+                .expect("unite")
+                .sampled_ns_per_tick
+                .update(cost);
+        }
+        let mut all: Vec<(u64, WorkId)> = store
+            .entries
+            .iter()
+            .map(|e| (e.cost_ns_per_tick(), e.work_id))
+            .collect();
+        all.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        for n in [0, 1, 16, 32, 499, 500, 501] {
+            let got: Vec<(u64, WorkId)> = store
+                .hottest(n)
+                .iter()
+                .map(|e| (e.cost_ns_per_tick(), e.work_id))
+                .collect();
+            assert_eq!(got, all[..n.min(all.len())], "n = {n}");
+        }
+    }
 
     fn work_id(n: u64) -> WorkId {
         WorkId(n)
