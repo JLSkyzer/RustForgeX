@@ -279,3 +279,9 @@ profilage, avec et sans, et mesurer le temps de `consolidate` par tick pendant l
   (5 601 évictions), évince les unités les plus froides, dont une part des classes du jeu ;
   la moindre couverture vanilla serait donc un effet de l'éviction et non du moment de
   l'armement. À vérifier en relevant, par préfixe, les unités évincées.
+
+### Souris libre pendant l'essai (2026-12-03 03:21)
+
+Observation locale : essai `demarrage` (346 s) avec le pilote corrigé ; 117 relevés du rectangle de
+confinement du curseur (`Cursor.Clip`, un toutes les 3 s), **aucun confiné** (écran virtuel entier
+à chaque relevé). Le jeu ne capture donc plus la souris pendant les essais automatisés.
