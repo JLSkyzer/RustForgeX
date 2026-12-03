@@ -1346,7 +1346,9 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
 - [x] C-19 Snapshot, côté Rust — T-280..T-284 (ADR-079) : budget par tick, refus sans attente,
       aucun chunk forcé, péremption par `EpochTable`. 10 mutants sur 10 tués. Capture Java à faire
       avec le premier applicateur
-- [ ] C-25 Shadow Execution — T-340..T-342
+- [x] C-25 Shadow Execution, côté Rust — T-340..T-342 (ADR-080) : gouverneur (isolation, budget
+      CPU 5 %, surcharge 90 %, R-501, garde-fou R-500), buffer toujours jeté. 13 mutants sur 13
+      tués. L'exécution fantôme réelle attend un candidat
 - [~] **Essai dans un vrai modpack, automatisé** (2026-12-02, Killian absent : « tu dois
       fonctionner en autonomie »). `tools/essai-client/` : pilote Forge, lanceur, chantier,
       film, patch de mixin. Instance « Skyzer Adventure V2 » (347 mods). Remplace la

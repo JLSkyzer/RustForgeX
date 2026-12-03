@@ -13,6 +13,7 @@
 pub mod buffer;
 pub mod commit;
 pub mod conflict;
+pub mod shadow;
 pub mod snapshot;
 
 /// Version de l'etat autoritatif : le numero du tick au moment d'une capture ou d'une
@@ -31,6 +32,7 @@ mod tests {
             ("buffer.rs", include_str!("buffer.rs")),
             ("commit.rs", include_str!("commit.rs")),
             ("conflict.rs", include_str!("conflict.rs")),
+            ("shadow.rs", include_str!("shadow.rs")),
             ("snapshot.rs", include_str!("snapshot.rs")),
         ] {
             let code = source.split("#[cfg(test)]").next().unwrap_or("");
