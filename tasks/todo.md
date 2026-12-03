@@ -1349,6 +1349,10 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
 - [x] C-19 Snapshot, côté Rust — T-280..T-284 (ADR-079) : budget par tick, refus sans attente,
       aucun chunk forcé, péremption par `EpochTable`. 10 mutants sur 10 tués. Capture Java à faire
       avec le premier applicateur
+- [x] C-13, vérification dynamique, côté Rust — T-223 (ADR-086, 2026-12-03) :
+      `rfx_validate::determinism`, 32 exécutions identiques sur les mêmes entrées, divergence
+      définitive par empreinte, faits statiques jamais relevés. Non alimentée : attend une
+      exécution fantôme réelle
 - [x] C-25 Shadow Execution, côté Rust — T-340..T-342 (ADR-080) : gouverneur (isolation, budget
       CPU 5 %, surcharge 90 %, R-501, garde-fou R-500), buffer toujours jeté. 13 mutants sur 13
       tués. L'exécution fantôme réelle attend un candidat
@@ -1416,8 +1420,8 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         inconnue ; le lanceur relève désormais les piles avant de tuer
 - [ ] **Première transformation réelle du jeu** : seulement avec l'accord explicite de
       Killian, donné pour elle
-- [ ] Réserves de M3 à reprendre ici : premier gain par batching, T-205, T-222, T-223,
-      T-381, quarantaines (ADR-072)
+- [ ] Réserves de M3 à reprendre ici : premier gain par batching, T-205, T-222,
+      T-381, quarantaines (ADR-072) ; T-223 : logique faite (ADR-086), pas d'exécution réelle
 
 ---
 
