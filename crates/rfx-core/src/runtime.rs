@@ -4,7 +4,7 @@
 //! (handle opaque valide), R-523 (comptage des panics), halt d'urgence.
 //! Maturite : `STABLE`.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -22,7 +22,7 @@ use crate::background::SchedulerExecutor;
 use crate::db::DbLink;
 use crate::error::ErrorCode;
 use crate::state::RuntimeState;
-use crate::tick::{TickPhase, TickWindow};
+use crate::tick::{LockUse, TickPhase, TickWindow};
 
 /// Version de l'ABI implementee par ce binaire (IF-01, `RFX_ABI_VERSION`).
 pub const ABI_VERSION: u32 = 1;
@@ -622,8 +622,10 @@ impl Runtime {
         kind: crate::HookKind,
         duration: std::time::Duration,
         wait: std::time::Duration,
+        holder: LockUse,
     ) -> bool {
-        self.tick_window.record_waited_hook(kind, duration, wait)
+        self.tick_window
+            .record_waited_hook(kind, duration, wait, holder)
     }
 
     /// Fenetre de tick courante, pour inspection.
@@ -866,6 +868,10 @@ impl Runtime {
                     hook_exceeded_phase: m.hook_exceeded_phase,
                     hook_exceeded_end: m.hook_exceeded_end,
                     hook_exceeded_by_wait: m.hook_exceeded_by_wait,
+                    wait_exceeded_holders: crate::LockUse::ALL
+                        .iter()
+                        .map(|u| (u.name().to_owned(), m.wait_exceeded_holders[*u as usize]))
+                        .collect(),
                     end_units_total: m.end_units_total,
                     end_overrun_units: m.end_overrun_units,
                     end_overrun_full_reviews: m.end_overrun_full_reviews,
@@ -969,11 +975,46 @@ pub fn pool_config(budget_bytes: u64, logical_cores: usize) -> (SchedulerConfig,
 /// l'instance courante : handle d'une generation liberee, entier arbitraire, ou
 /// runtime non initialise.
 pub fn with<R>(handle: u64, f: impl FnOnce(&mut Runtime) -> R) -> Result<R, ErrorCode> {
+    with_as(handle, LockUse::Other, f)
+}
+
+/// Ce qui tient le verrou en ce moment, tel que declare a [`with_as`].
+static HOLDER: AtomicU8 = AtomicU8::new(LockUse::Free as u8);
+
+/// Rend le verrou « libre » a la sortie, panic comprise.
+struct HolderGuard;
+
+impl Drop for HolderGuard {
+    fn drop(&mut self) {
+        HOLDER.store(LockUse::Free as u8, Ordering::Relaxed);
+    }
+}
+
+/// Detenteur du verrou a cet instant, sans le prendre. Releve de diagnostic : il peut
+/// avoir change avant que l'appelant n'ait le verrou.
+#[must_use]
+pub fn lock_holder() -> LockUse {
+    LockUse::from_code(HOLDER.load(Ordering::Relaxed))
+}
+
+/// [`with`], en declarant la famille de l'appel tant que le verrou est tenu.
+///
+/// # Erreurs
+///
+/// Celles de [`with`].
+pub fn with_as<R>(
+    handle: u64,
+    use_: LockUse,
+    f: impl FnOnce(&mut Runtime) -> R,
+) -> Result<R, ErrorCode> {
     let mut reg = lock_registry();
     if handle != (HANDLE_PATTERN | reg.generation) || reg.generation == 0 {
         return Err(ErrorCode::InvalidArgument);
     }
     let rt = reg.runtime.as_mut().ok_or(ErrorCode::InvalidArgument)?;
+    HOLDER.store(use_ as u8, Ordering::Relaxed);
+    // Declare apres `reg`, donc detruit avant lui : le verrou est encore tenu.
+    let _holding = HolderGuard;
     Ok(f(rt))
 }
 
@@ -1014,6 +1055,21 @@ mod tests {
     fn test_lock() -> MutexGuard<'static, ()> {
         static V: Mutex<()> = Mutex::new(());
         V.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[test]
+    fn the_lock_holder_is_named_while_held_and_free_afterwards() {
+        let _serial = test_lock();
+        let handle = initialize(RuntimeConfig::default()).expect("initialisation");
+        let inside = with_as(handle, LockUse::Probes, |_| lock_holder()).expect("handle valide");
+        assert_eq!(inside, LockUse::Probes);
+        assert_eq!(lock_holder(), LockUse::Free);
+        let panicked = std::panic::catch_unwind(|| {
+            let _ = with_as(handle, LockUse::Report, |_| panic!("panic volontaire"));
+        });
+        assert!(panicked.is_err());
+        assert_eq!(lock_holder(), LockUse::Free, "rendu libre malgre la panic");
+        shutdown(handle).expect("arret");
     }
 
     /// ADR-062 : les arenes tiennent dans un quart du budget, entre le plancher et le

@@ -57,6 +57,9 @@ pub struct TickStatus {
     /// Depassements dus a la seule attente du verrou. Absent d'un blob ancien : zero.
     #[serde(default)]
     pub hook_exceeded_by_wait: u64,
+    /// Les memes, selon ce qui tenait le verrou a l'arrivee du fil de jeu (`free` : rien).
+    #[serde(default)]
+    pub wait_exceeded_holders: std::collections::BTreeMap<String, u64>,
     /// Unites relues par la cloture de tick, sur tous les ticks.
     #[serde(default)]
     pub end_units_total: u64,

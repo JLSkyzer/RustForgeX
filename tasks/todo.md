@@ -1427,6 +1427,9 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         chargée. Relevé ajouté : `rfx.tick.end_units` et `end_overrun_units`, pour savoir
         si les dépassements de fin suivent le nombre d'unités relues. Essai de 20:59 : 10
         dépassements sur 15 655 ticks, dont 8 dus à la seule attente du verrou
+        Essais du soir : 8/10, 10/16, 4/6 et 6/7 dépassements dus à la seule attente. Ajouté :
+        `rfx.tick.wait_overrun{holder=…}`, qui tenait le verrou à l'arrivée du fil de jeu ;
+        à lire en jeu
   - [ ] Lecture de la hiérarchie du graphe d'appel : 248 à 482 s, parfois non finie dans un
         essai ; essai de 20:59 : 256 s pour 12,8 s de travail (10,9 s de processeur), soit
         le budget de 5 % ; reste à lire sur une machine chargée

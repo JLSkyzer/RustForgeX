@@ -173,6 +173,10 @@ public final class Telemetry {
             long errors, boolean disabled) {
     }
 
+    /** Détenteurs du verrou publiés par le natif ({@code LockUse::name}). */
+    private static final String[] LOCK_HOLDERS = {"free", "tick", "probes", "registration",
+            "analysis", "database", "report", "other"};
+
     private static void appendTick(MetricSet set, Map<String, Object> tick) {
         if (tick == null) {
             return;
@@ -197,6 +201,16 @@ public final class Telemetry {
         set.add(Metric.counter("rfx.tick.hook_budget_exceeded_by_wait",
                 longOf(tick, "hook_exceeded_by_wait"),
                 "Dépassements dus à la seule attente du verrou avant le travail."));
+        // Qui tenait le verrou à l'arrivée du fil de jeu ; « free » désigne une attente
+        // qui ne vient pas d'un autre appel (fil préempté, ramasse-miettes).
+        if (tick.get("wait_exceeded_holders") instanceof Map<?, ?> holders) {
+            for (String holder : LOCK_HOLDERS) {
+                set.addIfMeasured(holders.get(holder) instanceof Number, () -> Metric.counter(
+                        "rfx.tick.wait_overrun{holder=" + holder + "}",
+                        ((Number) holders.get(holder)).longValue(),
+                        "Dépassements dus à l'attente, selon le détenteur du verrou à l'arrivée."));
+            }
+        }
         // Rapportés au nombre de ticks et de dépassements de fin, ces deux cumuls disent
         // si les dépassements suivent la charge de la clôture.
         set.add(Metric.counter("rfx.tick.end_units", longOf(tick, "end_units_total"),

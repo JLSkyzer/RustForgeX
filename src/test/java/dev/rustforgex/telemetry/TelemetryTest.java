@@ -36,6 +36,12 @@ class TelemetryTest {
         tick.put("hook_exceeded_phase", 1L);
         tick.put("hook_exceeded_end", 2L);
         tick.put("hook_exceeded_by_wait", 1L);
+        Map<String, Object> holders = new LinkedHashMap<>();
+        for (String holder : new String[] {"free", "tick", "probes", "registration",
+                "analysis", "database", "report", "other"}) {
+            holders.put(holder, holder.equals("analysis") ? 1L : 0L);
+        }
+        tick.put("wait_exceeded_holders", holders);
         tick.put("end_units_total", 900L);
         tick.put("end_overrun_units", 300L);
         tick.put("end_overrun_full_reviews", 1L);
@@ -68,6 +74,8 @@ class TelemetryTest {
         assertEquals(2, set.get("rfx.tick.hook_budget_exceeded{hook=end}").value());
         assertEquals(1, set.get("rfx.tick.hook_budget_exceeded{hook=phase}").value());
         assertEquals(0, set.get("rfx.tick.hook_budget_exceeded{hook=begin}").value());
+        assertEquals(1, set.get("rfx.tick.wait_overrun{holder=analysis}").value());
+        assertEquals(0, set.get("rfx.tick.wait_overrun{holder=free}").value());
         assertEquals(812_000, set.get("rfx.tick.worst_hook_ns").value());
         assertEquals(900, set.get("rfx.tick.end_units").value());
         assertEquals(300, set.get("rfx.tick.end_overrun_units").value());

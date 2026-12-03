@@ -36,6 +36,68 @@ pub enum HookKind {
     End,
 }
 
+/// Ce que faisait le runtime quand un fil y est arrive : la famille d'appels qui
+/// tenait son verrou. Releve pour les depassements d'accroche dus a l'attente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum LockUse {
+    /// Verrou libre : l'attente ne vient pas d'un autre appel au runtime (fil
+    /// preempte, ramasse-miettes).
+    Free,
+    /// Cycle de tick.
+    Tick,
+    /// Tampons et niveaux de sonde.
+    Probes,
+    /// Enregistrement d'unites de travail.
+    Registration,
+    /// Passage de relais avec l'analyse.
+    Analysis,
+    /// Base persistante.
+    Database,
+    /// Statut, classement, explications et demandes de l'utilisateur.
+    Report,
+    /// Tout autre appel.
+    Other,
+}
+
+impl LockUse {
+    /// Toutes les valeurs, dans l'ordre de leurs discriminants.
+    pub const ALL: [Self; 8] = [
+        Self::Free,
+        Self::Tick,
+        Self::Probes,
+        Self::Registration,
+        Self::Analysis,
+        Self::Database,
+        Self::Report,
+        Self::Other,
+    ];
+
+    /// Nom stable, publie dans le statut.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Free => "free",
+            Self::Tick => "tick",
+            Self::Probes => "probes",
+            Self::Registration => "registration",
+            Self::Analysis => "analysis",
+            Self::Database => "database",
+            Self::Report => "report",
+            Self::Other => "other",
+        }
+    }
+
+    /// Relit un discriminant ; une valeur inconnue vaut [`Self::Other`].
+    #[must_use]
+    pub fn from_code(code: u8) -> Self {
+        Self::ALL
+            .get(usize::from(code))
+            .copied()
+            .unwrap_or(Self::Other)
+    }
+}
+
 impl HookKind {
     /// Nom stable, publie dans le statut.
     #[must_use]
@@ -151,6 +213,8 @@ pub struct TickMetrics {
     pub hook_exceeded_end: u64,
     /// Depassements qui n'auraient pas eu lieu sans l'attente precedant le travail.
     pub hook_exceeded_by_wait: u64,
+    /// Les memes, selon ce qui tenait le verrou a l'arrivee ([`LockUse::ALL`]).
+    pub wait_exceeded_holders: [u64; LockUse::ALL.len()],
     /// Unites relues par la cloture, sur tous les ticks.
     pub end_units_total: u64,
     /// Unites relues par les clotures qui ont depasse leur deadline.
@@ -315,18 +379,22 @@ impl TickWindow {
     }
 
     /// [`Self::record_hook`] pour une accroche qui a d'abord attendu `wait` (le verrou
-    /// du runtime). La duree jugee reste la duree entiere : c'est ce que paie le fil de
-    /// jeu. Un depassement que le travail seul n'aurait pas produit est compte a part.
+    /// du runtime), tenu a l'arrivee par `holder`. La duree jugee reste la duree entiere :
+    /// c'est ce que paie le fil de jeu. Un depassement que le travail seul n'aurait pas
+    /// produit est compte a part, avec ce detenteur.
     pub fn record_waited_hook(
         &mut self,
         kind: HookKind,
         duration: Duration,
         wait: Duration,
+        holder: LockUse,
     ) -> bool {
         let held = self.record_hook(kind, duration);
         if !held && duration.saturating_sub(wait) <= self.max_hook {
             self.metrics.hook_exceeded_by_wait =
                 self.metrics.hook_exceeded_by_wait.saturating_add(1);
+            let count = &mut self.metrics.wait_exceeded_holders[holder as usize];
+            *count = count.saturating_add(1);
         }
         held
     }
@@ -518,15 +586,29 @@ mod tests {
     fn an_overrun_explained_by_waiting_alone_is_told_apart() {
         let mut w = TickWindow::new(DEFAULT_MAX_HOOK_NS);
         let over = Duration::from_nanos(DEFAULT_MAX_HOOK_NS + 100);
-        assert!(!w.record_waited_hook(HookKind::End, over, Duration::from_nanos(200)));
-        assert!(!w.record_waited_hook(HookKind::End, over, Duration::from_nanos(50)));
+        assert!(!w.record_waited_hook(
+            HookKind::End,
+            over,
+            Duration::from_nanos(200),
+            LockUse::Probes
+        ));
+        assert!(!w.record_waited_hook(
+            HookKind::End,
+            over,
+            Duration::from_nanos(50),
+            LockUse::Analysis
+        ));
         assert!(w.record_waited_hook(
             HookKind::End,
             Duration::from_nanos(100),
-            Duration::from_nanos(90)
+            Duration::from_nanos(90),
+            LockUse::Free
         ));
         assert_eq!(w.metrics().hook_budget_exceeded, 2);
         assert_eq!(w.metrics().hook_exceeded_by_wait, 1);
+        // Le detenteur n'est retenu que pour le depassement du a l'attente.
+        let holders = w.metrics().wait_exceeded_holders;
+        assert_eq!(holders.iter().sum::<u64>(), 1);
     }
 
     /// Un depassement est attribue a son accroche, et la pire duree a la sienne :

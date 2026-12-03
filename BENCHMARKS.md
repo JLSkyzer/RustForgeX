@@ -48,6 +48,14 @@ marquées « conditionnelle ».
 | `rfx.tick.hook_budget_exceeded{hook=phase}` | counter | — | Dépassements de `rfx_phase` (quatre appels par tick) |
 | `rfx.tick.hook_budget_exceeded{hook=end}` | counter | — | Dépassements de `rfx_tick_end` : un `tick_end` lent les concentre ici, une pause du ramasse-miettes les répartit au prorata des appels |
 | `rfx.tick.hook_budget_exceeded_by_wait` | counter | — | Dépassements que le travail seul n'aurait pas produits : l'attente du verrou les explique |
+| `rfx.tick.wait_overrun{holder=free}` | counter | — | Dépassements dus à l'attente, verrou libre à l'arrivée du fil de jeu : fil préempté ou ramasse-miettes |
+| `rfx.tick.wait_overrun{holder=tick}` | counter | — | Idem, verrou tenu par un autre appel du cycle de tick |
+| `rfx.tick.wait_overrun{holder=probes}` | counter | — | Idem, verrou tenu par les tampons ou niveaux de sonde |
+| `rfx.tick.wait_overrun{holder=registration}` | counter | — | Idem, verrou tenu par l'enregistrement d'unités |
+| `rfx.tick.wait_overrun{holder=analysis}` | counter | — | Idem, verrou tenu par le relais avec l'analyse |
+| `rfx.tick.wait_overrun{holder=database}` | counter | — | Idem, verrou tenu par la base persistante |
+| `rfx.tick.wait_overrun{holder=report}` | counter | — | Idem, verrou tenu par le statut, le classement ou une explication |
+| `rfx.tick.wait_overrun{holder=other}` | counter | — | Idem, verrou tenu par un autre appel |
 | `rfx.tick.end_units` | counter | unités | Unités relues par la consolidation à la clôture, cumulées sur tous les ticks ; à rapporter à `rfx.tick.count` |
 | `rfx.tick.end_overrun_units` | counter | unités | Même cumul sur les seules clôtures en dépassement ; à rapporter à `hook_budget_exceeded{hook=end}` : une moyenne proche de la moyenne générale désigne une cause étrangère à ce volume (préemption, ramasse-miettes) |
 | `rfx.tick.end_overrun_full_reviews` | counter | — | Clôtures en dépassement pendant lesquelles un nouveau plafond a fait revoir le niveau de toutes les unités |

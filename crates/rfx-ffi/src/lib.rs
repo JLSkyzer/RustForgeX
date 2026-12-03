@@ -26,7 +26,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Instant;
 
 use rfx_core::error::{ErrorCode, OK};
-use rfx_core::tick::TickPhase;
+use rfx_core::tick::{LockUse, TickPhase};
 use rfx_core::{hw, runtime, ABI_VERSION};
 use rfx_model::{RuntimeConfig, RuntimeMode, Side};
 
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn rfx_db_open(handle: u64, open: *const u8, len: usize) -
         let Ok(open) = rfx_model::from_cbor::<rfx_model::DbOpen>(bytes) else {
             return ErrorCode::InvalidArgument.ffi_code();
         };
-        match runtime::with(handle, |rt| rt.open_db(&open)) {
+        match runtime::with_as(handle, LockUse::Database, |rt| rt.open_db(&open)) {
             Ok(Ok(())) => OK,
             Ok(Err(e)) | Err(e) => e.ffi_code(),
         }
@@ -230,7 +230,7 @@ pub unsafe extern "C" fn rfx_db_sync(handle: u64, out_done: *mut u32) -> i32 {
         if out_done.is_null() {
             return ErrorCode::InvalidArgument.ffi_code();
         }
-        match runtime::with(handle, |rt| rt.db_sync_step()) {
+        match runtime::with_as(handle, LockUse::Database, |rt| rt.db_sync_step()) {
             Ok(done) => {
                 // SAFETY : precondition de la fonction, non nul verifie ci-dessus.
                 unsafe { out_done.write(u32::from(done)) };
@@ -247,7 +247,7 @@ fn with_analysis<R>(
     handle: u64,
     f: impl FnOnce(&mut rfx_core::analysis::Analysis) -> R,
 ) -> Result<R, ErrorCode> {
-    let (shared, staged) = runtime::with(handle, |rt| rt.analysis_handoff())?;
+    let (shared, staged) = runtime::with_as(handle, LockUse::Analysis, |rt| rt.analysis_handoff())?;
     let mut analysis = shared
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -342,7 +342,8 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
         }
         // Une fois la base relue, ses descripteurs sont repris avant tout graphe
         // (ADR-064) : une unite deja decrite n'est pas analysee de nouveau.
-        let restored = match runtime::with(handle, |rt| rt.db_take_restored()) {
+        let restored = match runtime::with_as(handle, LockUse::Analysis, |rt| rt.db_take_restored())
+        {
             Ok(restored) => restored,
             Err(e) => return e.ffi_code(),
         };
@@ -356,7 +357,7 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
             Err(e) => return e.ffi_code(),
         };
         let hot = if needs_roots {
-            match runtime::with(handle, |rt| rt.hot_workloads()) {
+            match runtime::with_as(handle, LockUse::Analysis, |rt| rt.hot_workloads()) {
                 Ok(hot) => hot,
                 Err(e) => return e.ffi_code(),
             }
@@ -376,10 +377,14 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
             Ok(stepped) => stepped,
             Err(e) => return e.ffi_code(),
         };
-        if let Err(e) = runtime::with(handle, |rt| rt.db_note_analyses(unsaved)) {
+        if let Err(e) =
+            runtime::with_as(handle, LockUse::Analysis, |rt| rt.db_note_analyses(unsaved))
+        {
             return e.ffi_code();
         }
-        let accepted = match runtime::with(handle, |rt| rt.publish_analysis(status, bytes)) {
+        let accepted = match runtime::with_as(handle, LockUse::Analysis, |rt| {
+            rt.publish_analysis(status, bytes)
+        }) {
             Ok(accepted) => accepted,
             Err(e) => return e.ffi_code(),
         };
@@ -390,7 +395,9 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
                 analysis.status()
             });
             if let Ok(status) = stopped {
-                let _ = runtime::with(handle, |rt| rt.publish_analysis(status, 0));
+                let _ = runtime::with_as(handle, LockUse::Analysis, |rt| {
+                    rt.publish_analysis(status, 0)
+                });
             }
         }
         // SAFETY : precondition de la fonction, non nul verifie ci-dessus.
@@ -494,7 +501,7 @@ pub unsafe extern "C" fn rfx_status(
             return ErrorCode::InvalidArgument.ffi_code();
         }
 
-        let status = match runtime::with(handle, |rt| rt.status()) {
+        let status = match runtime::with_as(handle, LockUse::Report, |rt| rt.status()) {
             Ok(s) => s,
             Err(e) => return e.ffi_code(),
         };
@@ -534,7 +541,9 @@ pub unsafe extern "C" fn rfx_status(
 #[no_mangle]
 pub extern "C" fn rfx_profiler_request_depth(handle: u64, level_code: u8, ticks: u64) -> i32 {
     guard_with_handle(handle, || {
-        match runtime::with(handle, |rt| rt.request_probe_depth(level_code, ticks)) {
+        match runtime::with_as(handle, LockUse::Report, |rt| {
+            rt.request_probe_depth(level_code, ticks)
+        }) {
             Ok(true) => OK,
             Ok(false) => ErrorCode::InvalidArgument.ffi_code(),
             Err(e) => e.ffi_code(),
@@ -572,7 +581,9 @@ pub unsafe extern "C" fn rfx_profiler_top(
             return ErrorCode::InvalidArgument.ffi_code();
         }
 
-        let top = match runtime::with(handle, |rt| rt.top_workloads(limit as usize)) {
+        let top = match runtime::with_as(handle, LockUse::Report, |rt| {
+            rt.top_workloads(limit as usize)
+        }) {
             Ok(t) => t,
             Err(e) => return e.ffi_code(),
         };
@@ -618,7 +629,9 @@ pub unsafe extern "C" fn rfx_workload_explain(
         if out_len.is_null() || (out.is_null() && cap > 0) {
             return ErrorCode::InvalidArgument.ffi_code();
         }
-        let card = match runtime::with(handle, |rt| rt.explain(rfx_model::WorkId(work_id))) {
+        let card = match runtime::with_as(handle, LockUse::Report, |rt| {
+            rt.explain(rfx_model::WorkId(work_id))
+        }) {
             Ok(card) => card,
             Err(e) => return e.ffi_code(),
         };
@@ -657,11 +670,13 @@ fn timed_tick_op(
     op: impl FnOnce(&mut rfx_core::Runtime) -> i32,
 ) -> i32 {
     let started = Instant::now();
-    let outcome = runtime::with(handle, |rt| {
+    // Ce qui tient le verrou a l'arrivee : releve avant de l'attendre.
+    let holder = runtime::lock_holder();
+    let outcome = runtime::with_as(handle, LockUse::Tick, |rt| {
         // Le verrou vient d'etre pris : ce qui s'est ecoule est son attente.
         let wait = started.elapsed();
         let code = op(rt);
-        rt.record_hook(kind, started.elapsed(), wait);
+        rt.record_hook(kind, started.elapsed(), wait, holder);
         code
     });
     match outcome {
@@ -774,7 +789,9 @@ pub unsafe extern "C" fn rfx_probe_buffer_acquire(
         if out_addr.is_null() || out_cap.is_null() {
             return ErrorCode::InvalidArgument.ffi_code();
         }
-        let acquired = match runtime::with(handle, |rt| rt.acquire_probe_buffer(thread_id)) {
+        let acquired = match runtime::with_as(handle, LockUse::Probes, |rt| {
+            rt.acquire_probe_buffer(thread_id)
+        }) {
             Ok(a) => a,
             Err(e) => return e.ffi_code(),
         };
@@ -797,7 +814,9 @@ pub unsafe extern "C" fn rfx_probe_buffer_acquire(
 #[no_mangle]
 pub extern "C" fn rfx_probe_buffer_flush(handle: u64, thread_id: i32, used: usize) -> i32 {
     guard_with_handle(handle, || {
-        match runtime::with(handle, |rt| rt.flush_probe_buffer(thread_id, used)) {
+        match runtime::with_as(handle, LockUse::Probes, |rt| {
+            rt.flush_probe_buffer(thread_id, used)
+        }) {
             Ok(_) => OK,
             Err(e) => e.ffi_code(),
         }
@@ -839,7 +858,9 @@ pub unsafe extern "C" fn rfx_workload_register(
         };
         let work_id = rfx_model::WorkId::compute(&descriptor);
 
-        match runtime::with(handle, |rt| rt.register_workload(&descriptor, work_id)) {
+        match runtime::with_as(handle, LockUse::Registration, |rt| {
+            rt.register_workload(&descriptor, work_id)
+        }) {
             Ok(probe_id) => {
                 // SAFETY : precondition de la fonction, non nul verifie ci-dessus.
                 unsafe { out_probe_id.write(probe_id.unwrap_or(RFX_PROBE_ID_NONE)) };
@@ -872,7 +893,7 @@ pub unsafe extern "C" fn rfx_probe_levels(
         if out_len.is_null() || (out.is_null() && cap > 0) {
             return ErrorCode::InvalidArgument.ffi_code();
         }
-        let result = runtime::with(handle, |rt| {
+        let result = runtime::with_as(handle, LockUse::Probes, |rt| {
             let Some(levels) = rt.pending_probe_levels() else {
                 return (0_usize, false);
             };
@@ -891,7 +912,11 @@ pub unsafe extern "C" fn rfx_probe_levels(
         match result {
             Ok((required, delivered)) => {
                 if delivered {
-                    let _ = runtime::with(handle, rfx_core::Runtime::clear_pending_probe_levels);
+                    let _ = runtime::with_as(
+                        handle,
+                        LockUse::Probes,
+                        rfx_core::Runtime::clear_pending_probe_levels,
+                    );
                 } else if cap > 0 && required > cap {
                     // SAFETY : precondition de la fonction, non nul verifie ci-dessus.
                     unsafe { out_len.write(required) };
