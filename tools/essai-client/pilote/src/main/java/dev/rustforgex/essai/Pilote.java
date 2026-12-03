@@ -525,12 +525,17 @@ final class Pilote {
                 } else {
                     etapes.add(new Etape("peupler le monde", 5_000, () -> peupler(120, 120)));
                 }
+                // Les relevés intermédiaires datent les pertes de sondes : après le montage,
+                // après la chauffe, puis après les classements, avant le profilage.
+                etapes.add(taper("rfx status", 3_000));
                 etapes.add(new Etape("chauffe " + chauffeS + " s", chauffeS * 1_000, () -> { }));
                 if (chantier != null) {
                     etapes.add(new Etape("relire le chantier", 2_000, this::relireChantier));
                 }
+                etapes.add(taper("rfx status", 3_000));
                 etapes.add(taper("rfx top 20", 4_000));
                 etapes.add(new Etape("interroger 3 unités", 0, () -> interroger(3)));
+                etapes.add(taper("rfx status", 3_000));
                 etapes.add(taper("rfx profile " + profilS, 2_000));
                 if (chantier == null) {
                     etapes.add(sauter(3_000));

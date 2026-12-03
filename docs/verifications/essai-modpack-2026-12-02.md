@@ -323,3 +323,18 @@ Observation locale, scénario `essai`, mêmes paramètres, 7 227 ticks :
   relevée ; le lanceur relève désormais les piles (`jstack`) avant de tuer.
 - Les 3 703 enregistrements perdus reviennent à l'identique dans quatre essais : le journal
   dira désormais quel fil les écarte.
+
+### Essai de 18:23 : les pertes de sondes sont localisées
+
+Observation locale, scénario `essai`, 7 749 ticks, sortie normale du jeu.
+
+- Pertes écartées côté Java depuis l'attachement, par fil : `Server thread` 3 704,
+  `dimthread_server_mercury_orbit` 2 064, `Render thread` 1 179. La somme, 6 947, égale
+  `rfx.probes.records_lost` : **toutes les pertes viennent d'un tampon plein côté Java** après
+  épuisement des vidages autorisés par tick (R-700), aucune du natif.
+- Elles ont toutes lieu entre 181 s (0 perdu) et 397 s, et le compteur ne bouge plus ensuite.
+- Les 3 704 du fil serveur reviennent à un près dans cinq essais : **hypothèse** d'une rafale
+  unique et déterministe (construction du chantier, peuplement de l'enclos ou ouverture de la
+  fenêtre de profilage). Le scénario relève désormais `/rfx status` entre ces étapes.
+- `rfx.profiler.level` = 1 (`LIGHT`) aux deux rapports, un seul changement de niveau ; la
+  fenêtre de profilage de 60 s n'a pas été coupée.
