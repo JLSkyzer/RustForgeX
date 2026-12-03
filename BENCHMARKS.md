@@ -52,7 +52,8 @@ marquées « conditionnelle ».
 | `rfx.tick.wait_overrun{holder=tick}` | counter | — | Idem, verrou tenu par un autre appel du cycle de tick |
 | `rfx.tick.wait_overrun{holder=probes}` | counter | — | Idem, verrou tenu par les tampons ou niveaux de sonde |
 | `rfx.tick.wait_overrun{holder=registration}` | counter | — | Idem, verrou tenu par l'enregistrement d'unités |
-| `rfx.tick.wait_overrun{holder=analysis}` | counter | — | Idem, verrou tenu par le relais avec l'analyse |
+| `rfx.tick.wait_overrun{holder=analysis}` | counter | — | Idem, verrou tenu par le relais avec l'analyse (choix des racines, reprise et écriture des faits) |
+| `rfx.tick.wait_overrun{holder=publication}` | counter | — | Idem, verrou tenu par la publication de l'analyse (décisions et étalonnage) |
 | `rfx.tick.wait_overrun{holder=database}` | counter | — | Idem, verrou tenu par la base persistante |
 | `rfx.tick.wait_overrun{holder=report}` | counter | — | Idem, verrou tenu par le statut, le classement ou une explication |
 | `rfx.tick.wait_overrun{holder=other}` | counter | — | Idem, verrou tenu par un autre appel |

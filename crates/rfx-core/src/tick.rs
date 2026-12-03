@@ -50,8 +50,10 @@ pub enum LockUse {
     Probes,
     /// Enregistrement d'unites de travail.
     Registration,
-    /// Passage de relais avec l'analyse.
+    /// Passage de relais avec l'analyse : choix des racines, reprise et ecriture des faits.
     Analysis,
+    /// Publication de l'analyse : decompte des decisions et etalonnage.
+    Publication,
     /// Base persistante.
     Database,
     /// Statut, classement, explications et demandes de l'utilisateur.
@@ -62,12 +64,13 @@ pub enum LockUse {
 
 impl LockUse {
     /// Toutes les valeurs, dans l'ordre de leurs discriminants.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Free,
         Self::Tick,
         Self::Probes,
         Self::Registration,
         Self::Analysis,
+        Self::Publication,
         Self::Database,
         Self::Report,
         Self::Other,
@@ -82,6 +85,7 @@ impl LockUse {
             Self::Probes => "probes",
             Self::Registration => "registration",
             Self::Analysis => "analysis",
+            Self::Publication => "publication",
             Self::Database => "database",
             Self::Report => "report",
             Self::Other => "other",

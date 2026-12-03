@@ -382,7 +382,7 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
         {
             return e.ffi_code();
         }
-        let accepted = match runtime::with_as(handle, LockUse::Analysis, |rt| {
+        let accepted = match runtime::with_as(handle, LockUse::Publication, |rt| {
             rt.publish_analysis(status, bytes)
         }) {
             Ok(accepted) => accepted,
@@ -395,7 +395,7 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
                 analysis.status()
             });
             if let Ok(status) = stopped {
-                let _ = runtime::with_as(handle, LockUse::Analysis, |rt| {
+                let _ = runtime::with_as(handle, LockUse::Publication, |rt| {
                     rt.publish_analysis(status, 0)
                 });
             }
