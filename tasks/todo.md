@@ -1131,8 +1131,9 @@ demandent une mesure ; les autres sont des tests de justesse.
         la voie des cibles observées s'appuiera sur la vérification dynamique (R-382)
         que M3 construit pour valider les déports
   - [x] Branchement dans C-08 (`Facts.reads`, `writes`, `side_effects`), métriques
-        `rfx.dataflow.*` — reste à observer en jeu sous charge (aucune unité chaude
-        dans un serveur sans joueur)
+        `rfx.dataflow.*` — observé en jeu (essai du 2026-12-03 21:26, 69 unités
+        décrites) : `exact_ratio` 0, 152 ms d'analyse cumulés ; `rfx.thread` :
+        `main_required_ratio` 1. En jeu, aucune unité n'est `EXACT`
   - [x] Acceptance, T-204 (ADR-071, 2026-11-05) : corpus annoté de 150 méthodes en
         sept familles, règles fixées avant la mesure ; zéro sous-approximation, zéro
         faux EXACT, 95 EXACT (63,3 %). Perte principale : éléments de tableau toujours
@@ -1153,8 +1154,10 @@ demandent une mesure ; les autres sont des tests de justesse.
       réflexion, graphe incomplet), sans shadow run (`verified_runs = 0`) ; C-12 reçoit
       ses faits (`main_thread_required = NO` atteint par une unité pure) ;
       `external_locks` connu (vide) sur un graphe complet sans verrou ; 26 mutants sur 26
-      tués. Pas encore observé en jeu : le serveur GameTest s'arrête avant le premier
-      graphe. T-222 attend le moteur parallèle, T-223 C-21
+      tués. Observé en jeu (essai du 2026-12-03 21:26, 69 unités décrites) : toutes
+      portent la source `unknown` (`deterministic_ratio` 0) ; aussi 22 appels natifs, 14
+      hachages d'identité, 5 aléas partagés, 4 horloges. T-222 attend le moteur parallèle ;
+      T-223 : ADR-086
 - [x] `order_deps` (C-10, étape 2 : même flux d'événement, l'un peut annuler ou modifier
       l'événement) — dernier fait qui manque à C-08 : sans lui, tout descripteur reste
       `UNKNOWN`. Voie choisie par Killian le 2026-10-18 : « Revue ADR-051 puis statique »
