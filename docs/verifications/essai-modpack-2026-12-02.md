@@ -484,3 +484,28 @@ Observation locale, mêmes paramètres qu'à 21:26, JAR corrigé, base de l'essa
   `rfx.analysis.restored` = 0. L'empreinte d'environnement porte le hachage de chaque jar de mod,
   celui de RUSTFORGE-X compris, reconstruit entre les deux essais : rejet attendu (R-360). Ne dit
   rien de T-384, à refaire avec un JAR identique.
+
+### Essai de 22:10 : démarrage à chaud mesuré (T-384)
+
+Observation locale, mêmes paramètres et **même JAR** qu'à 21:51, base produite par cet essai
+(`--base-chaude`), 17 206 ticks, sortie normale, aucune erreur RUSTFORGE-X au journal.
+
+| | 21:51 (base rejetée : à froid) | 22:10 (à chaud) |
+|---|---|---|
+| unités relues au lancement | 0 | 7 579 |
+| descripteurs repris (`rfx.analysis.restored`) / rejetés | 0 / 0 | 69 / 0 |
+| descripteurs à la fin | 68 | 87 |
+| analyses menées (`rfx.analysis.completed`) | 68 | 18 |
+| temps d'analyse (`rfx.analysis.cpu_ms`) | 295 ms | 69 ms |
+| flot de données (`rfx.dataflow.analysis_ns`) | 123 ms | 25 ms |
+| classes lues pour les graphes | 781 | 337 |
+| hiérarchie | 226 s | 183 s |
+
+- **T-384 vu en jeu** : les descripteurs relus ne sont pas réanalysés, et le temps d'analyse
+  tombe de 295 à 69 ms pour davantage de descripteurs. Une seule paire d'essais, d'unités
+  chaudes non identiques : l'ordre de grandeur est observé, pas un gain établi.
+- La hiérarchie n'est pas en cache : elle est relue à chaque lancement. L'écart de 226 à 183 s
+  suit son travail (11 341 puis 9 176 ms), non expliqué.
+- Dépassements d'accroche : 7, dont 6 par la seule attente. `rfx.experiment.trace_dropped` = 0.
+- Pertes de sondes : 203 348, dont 157 696 sur un fil `Thread-46`, absent des essais
+  précédents (fil d'un composant du modpack, non identifié) ; `Render thread` 41 950.

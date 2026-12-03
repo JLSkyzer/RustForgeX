@@ -1042,8 +1042,9 @@ demandent une mesure ; les autres sont des tests de justesse.
           avertissement. Le serveur de test ne vit qu'un tick : les mesures en jeu
           restent à voir sur une vraie partie ; un test de bout en bout de 40 ticks
           les prouve en attendant (160 appels relus du fichier)
-    - [ ] Voir les mesures d'une vraie partie arriver dans `workload.db` (client ou
-          serveur joué plus de cinq minutes)
+    - [x] Voir les mesures d'une partie arriver dans `workload.db` (essai automatisé du
+          2026-12-03, client joué dix-sept minutes : 7 579 unités relues au lancement
+          suivant)
   - [x] Acceptance (ADR-048, 2026-10-16, cas extrême : noms longs, historique plein,
         machine chargée à 43-58 % par d'autres programmes) : **46,6 Mio** pour 20 000
         unités (allocateur instrumenté, < 64 Mio) ; chargement **117,7 ms** (< 200 ms,
@@ -1314,7 +1315,9 @@ T-390..T-392, T-460..T-461.
   - [ ] `compiled_cache` (IR, M5), `result_cache` (mémoïsation, code déporté, M4)
   - [ ] `compatibility_cache` : non construit — le verdict se recalcule en quelques
         microsecondes ; R-544 désactiverait un cache qui ne rapporte rien
-  - [ ] T-384 et l'acceptance (démarrage à chaud) : demandent une vraie partie avec des
+  - [x] T-384 et l'acceptance (démarrage à chaud), vus en jeu le 2026-12-03 (essai
+        automatisé de 22:10, même JAR : 69 descripteurs repris, 295 → 69 ms d'analyse, une
+        paire d'essais). Ancienne note : demandent une vraie partie avec des
         unités chaudes, deux lancements de suite
   - [ ] `rfx.cache.*` (hits, misses, evictions, bytes, corrupt) avec le premier cache
         interrogé en lecture
