@@ -626,3 +626,27 @@ RUSTFORGE-X au journal. Un seul essai.
 - Enregistrements de sonde perdus : 44 704 (fil serveur 3 703, fil de rendu 41 001).
 - A/A : 31 comparaisons, 2 faux gains. Sur neuf essais des 2026-12-03 et 04 : 287
   comparaisons, 15 faux gains (5,2 %).
+
+### Essai de 03:44 (2026-12-04) : temps de la clôture par étape
+
+Observation locale (`d5d975f`, `--chauffe 120 --profil 600 --sauts 6`), rapport pris avant les
+sauts : 16 137 ticks, un changement de niveau du profiler, aucune ligne de base. Un seul essai,
+et **trois** clôtures en dépassement : les moyennes « en dépassement » ne portent que sur elles.
+
+| Clôture de tick | tous les ticks (moyenne) | 3 dépassements (moyenne) |
+|---|---|---|
+| total | ≈ 66 µs | ≈ 636 µs |
+| consolidation | ≈ 54 µs (82 %) | ≈ 84 µs (13 %) |
+| ajustement des niveaux (`adapt_probe_levels`) | ≈ 5 µs (7 %) | ≈ 266 µs (42 %) |
+| reste (attente, fin de fenêtre) | ≈ 7 µs | ≈ 285 µs (45 %) |
+
+- La consolidation domine une clôture ordinaire, mais **n'explique pas les dépassements** :
+  ils relisaient ≈ 257 unités en moyenne, pour ≈ 282 sur tous les ticks.
+- **2 des 3 dépassements revoient toutes les unités** (nouveau plafond de sonde, ADR-076).
+  L'ajustement y porte l'essentiel de son temps. Le plafond ne change qu'au premier tick,
+  aux changements de niveau, aux pauses de ligne de base et aux sessions de diagnostic :
+  événement rare. Rien n'est changé : étaler la revue retarderait l'extinction des sondes
+  au début d'une pause de mesure.
+- Dépassements d'accroche du rapport : 4 (0 à l'ouverture, 1 sur les phases, 3 en fin),
+  dont 1 par l'attente ; pire accroche 668 µs.
+

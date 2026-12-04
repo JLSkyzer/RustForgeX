@@ -533,8 +533,12 @@ d'`eventbus 6.2.33` et non depuis une supposition.
       répartit au prorata des appels (quatre `phase` par tick). Première observation,
       serveur de banc sans joueur, 859 ticks : **2 dépassements, tous deux sur `end`**,
       pire durée 2,22 ms. Trop peu pour trancher ; à relire sur une campagne
-- [ ] Trancher la cause des dépassements sur une campagne (`medium` ou `heavy`) avec
-      ces compteurs ; si `end` domine, mesurer `adapt_probe_levels` dans `tick_end`
+- [x] Trancher la cause des dépassements avec ces compteurs, et mesurer
+      `adapt_probe_levels` dans `tick_end` (2026-12-04, modpack, un essai de 16 137 ticks,
+      3 clôtures en dépassement) : la consolidation domine une clôture ordinaire mais pas
+      les dépassements ; 2 des 3 sont des revues complètes sur nouveau plafond, rares.
+      Rien de changé. Non fait : la campagne `medium`/`heavy` du banc
+      (`docs/verifications/essai-modpack-2026-12-02.md`)
 
 ### Étape H bis — Ramener le coût du sondage sous le budget
 
