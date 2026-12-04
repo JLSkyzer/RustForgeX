@@ -13,6 +13,11 @@ rfx-model = { workspace = true }
 serde = { workspace = true, features = ["std"] }
 xxhash-rust = { workspace = true }
 
+[dev-dependencies]
+# T-391 de bout en bout : retour arriere (C-26) et verdict (C-33).
+rfx-decision = { workspace = true }
+rfx-validate = { workspace = true }
+
 [lints.rust]
 missing_docs = "deny"
 # `deny` et non `forbid` : la bibliotheque n'a aucun bloc `unsafe`, mais le test

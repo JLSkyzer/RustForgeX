@@ -8,52 +8,8 @@
 //! Le moteur ne connait aucun nom de mod (R-550, INV-12) : il compare les noms qu'un
 //! utilisateur ecrit dans `[overrides]` a ceux du descripteur, rien de plus.
 
-use rfx_model::{Fingerprint, TransformationLevel, WorkDescriptor};
-
-/// Verdict de compatibilite, du moins au plus restrictif (ADR-067, decision 1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Verdict {
-    /// Aucune restriction.
-    Allow,
-    /// Parallelisme autorise, offload interdit.
-    ForceParallel,
-    /// Batching autorise, offload interdit.
-    ForceBatch,
-    /// Pas de parallelisme.
-    ForceSerial,
-    /// Execution Java uniquement.
-    ForceJava,
-    /// RF-X n'observe ni ne transforme l'unite.
-    Disable,
-}
-
-impl Verdict {
-    /// Niveau de transformation maximal ; `None` pour `Disable`, qui n'autorise pas
-    /// meme l'observation.
-    #[must_use]
-    pub fn max_level(self) -> Option<TransformationLevel> {
-        match self {
-            Self::Allow => Some(TransformationLevel::Tl6),
-            Self::ForceParallel => Some(TransformationLevel::Tl3),
-            Self::ForceBatch | Self::ForceSerial => Some(TransformationLevel::Tl2),
-            Self::ForceJava => Some(TransformationLevel::Tl0),
-            Self::Disable => None,
-        }
-    }
-
-    /// Nom normatif (PARTIE 5.31).
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Allow => "ALLOW",
-            Self::ForceParallel => "FORCE_PARALLEL",
-            Self::ForceBatch => "FORCE_BATCH",
-            Self::ForceSerial => "FORCE_SERIAL",
-            Self::ForceJava => "FORCE_JAVA",
-            Self::Disable => "DISABLE",
-        }
-    }
-}
+use rfx_model::{Fingerprint, WorkDescriptor};
+pub use rfx_model::{Quarantine, QuarantineReason, Verdict};
 
 /// Source d'un verdict, de la plus prioritaire a la moins prioritaire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -68,39 +24,6 @@ pub enum Source {
     Learned,
     /// Aucune source ne s'exprime.
     Default,
-}
-
-/// Motif d'une quarantaine (PARTIE 5.31, source 2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum QuarantineReason {
-    /// Un retour arriere a eu lieu.
-    Rollback,
-    /// Une panic native a ete confinee.
-    Panic,
-    /// Une execution comparee a diverge.
-    Mismatch,
-}
-
-/// Quarantaine datee, motivee, liee a une empreinte (R-551).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Quarantine {
-    /// Verdict impose.
-    pub verdict: Verdict,
-    /// Motif.
-    pub reason: QuarantineReason,
-    /// Date de l'incident, en secondes depuis l'epoque Unix.
-    pub since_unix_secs: u64,
-    /// Empreinte complete au moment de l'incident.
-    pub fingerprint: Fingerprint,
-}
-
-impl Quarantine {
-    /// `true` tant que l'empreinte est celle de l'incident ; tout changement, de
-    /// l'environnement ou de l'unite, la leve (R-551).
-    #[must_use]
-    pub fn is_active(&self, current: &Fingerprint) -> bool {
-        self.fingerprint == *current
-    }
 }
 
 /// Selecteur de `[overrides]` : `modid`, ou `modid:paquet.Classe#methode`.
@@ -252,6 +175,8 @@ pub fn verdict(inputs: &CompatInputs<'_>) -> CompatVerdict {
 
 #[cfg(test)]
 mod tests {
+    use rfx_model::TransformationLevel;
+
     use super::*;
 
     const ALL: [Verdict; 6] = [

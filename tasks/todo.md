@@ -1242,7 +1242,10 @@ T-390..T-392, T-460..T-461.
         appliqués par `explain` aux unités sondées dont le runtime garde l'identité.
         Sélecteur mal formé écarté seul (divergence à R-590, ADR-067). `disable` ne
         coupe pas encore l'observation. Documenté dans `CONFIGURATION.md`
-  - [ ] Quarantaines : création sur incident, persistance dans `compatibility.db`.
+  - [~] Quarantaines : création sur incident, persistance dans `compatibility.db` écrites
+        et testées hors jeu (2026-12-04, ADR-095, `rfx_cache::quarantine`, T-391 de bout en
+        bout) ; reste le branchement au runtime (ouverture, `/rfx why`, `/rfx enable`,
+        `rfx.compat.quarantines`), avec le premier déport. Ancienne note :
         **Sans producteur en M3** (2026-11-05) : une quarantaine naît d'un incident lié
         à une unité (retour arrière, divergence, panic du code déporté) ; rien n'est
         déporté ni validé avant M4, et les panics confinées du cycle de tick ne portent

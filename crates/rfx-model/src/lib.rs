@@ -17,6 +17,7 @@ pub mod analysis;
 pub mod card;
 pub mod classification;
 pub mod command;
+pub mod compat;
 pub mod config;
 pub mod dynamics;
 pub mod fingerprint;
@@ -38,6 +39,7 @@ pub use command::{
     BlobRef, BlockPos, BlockStateId, Command, CustomCommandId, DimId, EntityKey, EntityPatch,
     EntityProtoId, JavaCallbackId, PacketTarget, Region, Vec3d,
 };
+pub use compat::{Quarantine, QuarantineReason, Verdict};
 pub use config::{RuntimeConfig, RuntimeMode};
 pub use dynamics::{Ewma, Heat, Histogram, VarianceClass, WorkloadDynamics};
 pub use fingerprint::Fingerprint;

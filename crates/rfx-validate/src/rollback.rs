@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use rfx_model::{StrategyKind, WorkId};
+use rfx_model::{Fingerprint, Quarantine, QuarantineReason, StrategyKind, Verdict, WorkId};
 
 /// Incidents de correction avant le `JAVA_ONLY` permanent (R-512).
 pub const PERMANENT_AFTER: u32 = 3;
@@ -72,6 +72,33 @@ pub struct RollbackPlan {
     pub banned: Option<StrategyKind>,
     /// `true` si le workload passe en `JAVA_ONLY` jusqu'au changement d'empreinte.
     pub permanent: bool,
+}
+
+impl RollbackPlan {
+    /// La quarantaine qu'un retour arriere de correction impose (C-33, R-551), datee et
+    /// liee a l'empreinte de l'incident ; `None` pour les autres motifs, qui mettent en
+    /// cause le gain et non le resultat.
+    ///
+    /// Elle garde le workload en Java des le premier incident, au-dela du
+    /// bannissement de la seule strategie : choix prudent de l'ADR-095.
+    #[must_use]
+    pub fn quarantine(&self, since_unix_secs: u64, fingerprint: Fingerprint) -> Option<Quarantine> {
+        let reason = match self.reason {
+            RollbackReason::Mismatch => QuarantineReason::Mismatch,
+            RollbackReason::Fault => QuarantineReason::Panic,
+            RollbackReason::Corruption => QuarantineReason::Rollback,
+            RollbackReason::Timeouts
+            | RollbackReason::Conflicts
+            | RollbackReason::Regression
+            | RollbackReason::User => return None,
+        };
+        Some(Quarantine {
+            verdict: Verdict::ForceJava,
+            reason,
+            since_unix_secs,
+            fingerprint,
+        })
+    }
 }
 
 #[derive(Debug, Default, Clone)]

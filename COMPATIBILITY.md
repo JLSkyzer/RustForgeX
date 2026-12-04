@@ -81,9 +81,12 @@ Un redémarrage est nécessaire. `disable` n'interrompt **pas encore** l'observa
 
 ## Quarantaine
 
-La règle est écrite (un verdict, un motif, une date et l'empreinte au moment de l'incident ;
-levée automatique dès que l'empreinte change) mais **aucune quarantaine n'est encore créée
-ni conservée** : sans code transformé, aucun incident ne peut être attribué à une unité.
+Un retour arrière qui met en cause un **résultat** (divergence, exception ou panic du code
+optimisé, corruption) met l'unité en `FORCE_JAVA` : un verdict, un motif, une date et
+l'empreinte au moment de l'incident. Elle est levée dès que l'empreinte change. Sa
+conservation dans `rustforgex/cache/compatibility.db` est écrite côté natif (ADR-095), mais
+**rien ne l'appelle encore** : sans code transformé, aucun incident ne peut naître, et le jeu
+ne crée ni ne lit ce fichier.
 
 ## Ce qui n'est pas vérifié
 

@@ -28,6 +28,7 @@ pub mod db;
 pub mod exec;
 pub mod file;
 pub mod fs;
+pub mod quarantine;
 pub mod record;
 pub mod result;
 pub mod rotation;
@@ -37,6 +38,7 @@ pub mod store;
 pub use db::{Idx, WorkloadDb};
 pub use exec::{Executor, Fork, InlineFork, ThreadExecutor, Work};
 pub use fs::{FileInfo, FileSystem, StdFileSystem};
+pub use quarantine::{LoadedQuarantines, Quarantines};
 pub use record::{History, HistoryEvent, HistoryKind, WorkloadRecord, HISTORY_CAPACITY};
 pub use rotation::{RotationPolicy, RotationReport};
 pub use service::{
