@@ -25,6 +25,7 @@
 
 mod callgraph_acceptance;
 mod callgraph_cost;
+mod climate_file;
 mod dataflow_corpus;
 mod digest_diff;
 mod insn_corpus;
@@ -148,11 +149,12 @@ fn main() {
         "interfaces" => interfaces_level(),
         "openworld" => openworld_level(),
         "kernels" => kernels_level(),
+        "climate" => climate_level(),
         other => {
             eprintln!(
                 "niveau inconnu « {other} » — attendu : micro | macro | digest | roundtrip \
                  | roundtrips | telemetry | ranking | callgraph | callgraph-acceptance | insn \
-                 | dataflow | interfaces | openworld | kernels"
+                 | dataflow | interfaces | openworld | kernels | climate"
             );
             std::process::exit(2);
         }
@@ -1082,6 +1084,47 @@ fn dataflow_level() {
 
 /// Coût par point du noyau `ImprovedNoise` en Rust (ADR-082).
 ///
+/// `rfx-bench climate <fichier>` : la recherche de biome du noyau sur l'arbre et les requêtes
+/// écrits par `ReferenceClimateTree.java overworld`, qui chronomètre le jeu sur la même suite.
+/// Vérifie d'abord que les réponses sont celles du jeu. Hors traversée JNI.
+fn climate_level() {
+    let Some(path) = std::env::args().nth(2) else {
+        eprintln!("usage : rfx-bench climate <fichier de ReferenceClimateTree overworld>");
+        std::process::exit(2);
+    };
+    let (tree, points, expected) = match climate_file::load(Path::new(&path)) {
+        Ok(loaded) => loaded,
+        Err(reason) => {
+            eprintln!("{reason}");
+            std::process::exit(2);
+        }
+    };
+    let mut out = vec![0; points.len()];
+    let mut per_query = Vec::new();
+    for _ in 0..25 {
+        let mut last = None;
+        let start = std::time::Instant::now();
+        tree.search_batch(&points, &mut last, &mut out);
+        std::hint::black_box(&out);
+        per_query.push(start.elapsed().as_secs_f64() * 1e9 / points.len() as f64);
+    }
+    // La première passe part sans feuille précédente, comme le premier passage du jeu.
+    if out != expected {
+        eprintln!("les réponses du noyau diffèrent de celles du jeu : mesure sans objet");
+        std::process::exit(1);
+    }
+    let mut warm = per_query[10..].to_vec();
+    warm.sort_by(f64::total_cmp);
+    println!(
+        "rust : {:.1} ns/requête (min), {:.1} (médiane), {:.1} (max) sur {} lots de {} requêtes",
+        warm[0],
+        warm[warm.len() / 2],
+        warm[warm.len() - 1],
+        warm.len(),
+        points.len()
+    );
+}
+
 /// `rfx-bench kernels` : même distribution de points que `TimeImprovedNoise.java`, qui mesure
 /// le bruit réel du jeu sur la JVM ; les deux chiffres se lisent côte à côte, sur la même
 /// machine. Hors traversée JNI : seulement le calcul.

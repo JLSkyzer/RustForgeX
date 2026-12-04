@@ -63,6 +63,10 @@ Scénarios :
   `/rfx report`, fermeture. C'est le **démarrage à chaud** (T-384).
 - `demarrage` : entrée en jeu et attente seulement ; pour vérifier que le jeu démarre.
 
+`--jfr` enregistre en plus la JVM du jeu avec Flight Recorder (`essai.jfr` dans le dossier de
+résultats, écrit seulement si le jeu se ferme normalement). Ce fichier contient l'environnement
+de la machine : il ne sort pas de l'instance et ne se commite pas.
+
 Les durées se règlent par `--chauffe`, `--profil` et `--max-min`. Une limite de temps dure
 ferme le jeu, et ne tue **que** le processus lancé par le script.
 

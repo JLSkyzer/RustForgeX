@@ -475,6 +475,8 @@ def main() -> int:
                            help='propriete systeme de la JVM (repetable), ex. rustforgex.instrumentation.early_arm=true')
     analyseur.add_argument('--retirer', action='append', default=[], metavar='MOTIF',
                            help="jar de mods/ mis de cote le temps de l'essai (motif glob, repetable), ex. zfastnoise*.jar")
+    analyseur.add_argument('--jfr', action='store_true',
+                           help="enregistre la JVM du jeu avec Flight Recorder (resultats/essai.jfr)")
     analyseur.add_argument('--dry-run', action='store_true')
     analyseur.add_argument('--restaurer', action='store_true')
     args = analyseur.parse_args()
@@ -505,6 +507,12 @@ def main() -> int:
         cle, _, valeur = prop.partition('=')
         proprietes[cle] = valeur
     commande = construire_commande(args.scenario, proprietes)
+    if args.jfr:
+        # L'enregistrement n'est ecrit qu'a la fermeture normale du jeu, pas si on le tue.
+        # Il contient l'environnement de la machine : il reste dans l'instance.
+        commande[1:1] = ['-XX:FlightRecorderOptions=stackdepth=256',
+                         '-XX:StartFlightRecording=settings=profile,disk=true,dumponexit=true,'
+                         f"filename={resultats / 'essai.jfr'}"]
     if args.dry_run:
         print(' \\\n  '.join(commande))
         return 0

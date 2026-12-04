@@ -1,0 +1,96 @@
+# Génération de monde : où va le processeur, et un premier noyau candidat
+
+- **Date** : 2026-12-04, nuit
+- **But** : décision de Killian sur T-316 (« pas encore ») : chercher par la mesure, sans rien
+  transformer, un noyau qui rapporte.
+- **Rien n'est activé.** Aucun noyau n'est appelé par le jeu.
+
+## Essai en jeu (Flight Recorder)
+
+Instance Skyzer Adventure V2, **RUSTFORGE-X désactivé par configuration**
+(`-Drustforgex.general.enabled=false`, confirmé au journal), génération par 30 sauts de chunk :
+
+```
+python tools/essai-client/lancer_essai.py essai --sans-chantier --chauffe 45 --profil 180 --jfr \
+    --prop rustforgex.general.enabled=false
+java tools/essai-client/AnalyserJfr.java <résultats>/essai.jfr
+```
+
+Essai de 02:39, avec `zfastnoise` : 52 083 échantillons Java, dont 13 767 « de génération »
+(pile passant par `levelgen` ou `ChunkStatus`), 99,6 % sur les fils `Worker-Main`.
+
+| Famille (première classe reconnue depuis la feuille) | Part des échantillons de génération |
+|---|---|
+| aquifères | 15,5 % |
+| bruit (`levelgen.synth`) | 15,2 % |
+| éléments (features) | 12,6 % |
+| interpolation (`NoiseChunk`) | 11,8 % |
+| stockage des chunks | 11,7 % |
+| biomes | 11,2 % |
+| règles de surface | 5,9 % |
+| fonctions de densité | 5,5 % |
+| autre `levelgen` | 4,8 % |
+| structures | 4,0 % |
+| creusement, `zfastnoise`, lumière | 1,7 % |
+
+Parts **inclusives** (la pile traverse la classe) : `NoiseChunk` 46,9 % (dont les aquifères),
+`Aquifer` 19,2 %, bruit 15,2 %, `Climate$RTree` (recherche du biome) **9,3 %**.
+
+**Limites** : un seul essai ; Flight Recorder échantillonne les fils Java (pas le natif) par
+roulement, les parts sont des estimations ; elles portent sur le processeur des fils de
+génération, pas sur le tick, et ne disent rien du temps perçu par un joueur.
+
+## La recherche de biome (`Climate$RTree.search`)
+
+Candidate retenue pour la mesure : calcul entier pur (donc comparable au bit près), arbre figé
+après construction, peu de données par requête. Le noyau `rfx_kernels::climate_tree` (maturité
+`EXPERIMENTAL`) rend les mêmes feuilles que le jeu sur les 4 000 requêtes d'un arbre construit
+par le jeu à partir de boîtes tirées au sort (`cargo test -p rfx-kernels`). La recherche du jeu
+part de la dernière feuille trouvée par le fil, qui gagne les égalités : cet état est explicite
+dans le noyau, et 273 réponses de la référence en dépendent hors requêtes extrêmes.
+
+Mutants injectés : 7 sur le jeu de référence final, 6 tués. Le survivant (soustraction
+saturante au lieu de débordante sur la borne basse) ne se distingue que pour des coordonnées
+proches de `Long.MIN_VALUE` et des écarts d'une unité.
+
+### Coût par requête, hors jeu
+
+Arbre de la table de biomes du jeu (7 593 points, 9 112 nœuds), 100 000 requêtes en marche
+régulière **synthétique**, 15 passes chaudes après 10 de chauffe, Ryzen 7 5800X **partagé avec
+d'autres sessions** (un lancement de tests tournait). Médianes de trois lancements, en
+ns par requête :
+
+| Quoi | Trois médianes |
+|---|---|
+| recherche du jeu, sur la JVM | 725, 579, 689 |
+| **même algorithme à plat, en Java** (témoin) | 357, 381, 438 |
+| noyau Rust, par lot, sans traversée JNI | 282, 292, 295 |
+| part Java d'un lot (écrire 6 `long`, relire 1 `int`) | 11, 8, 9 |
+
+Quatre lancements précédents, sans le témoin, donnaient 502 à 603 pour le jeu et 256 à 312 pour
+le noyau. La dispersion de la mesure du jeu est grande (475 à 725 selon la passe et la charge).
+
+```
+java -cp <classpath> tools/kernel-reference/ReferenceClimateTree.java overworld <fichier>
+cargo run --release -p rfx-bench -- climate <fichier>
+```
+
+Le fichier `overworld` contient des données de Minecraft : il ne se commite pas.
+
+## Lecture
+
+1. **La plus grande part de l'écart avec le jeu ne vient pas du natif** : des tableaux
+   contigus et la distance portée d'un niveau à l'autre donnent déjà l'essentiel en Java.
+2. Le natif ajoute un écart plus petit (de l'ordre de 60 à 140 ns par requête ici), avant la
+   traversée JNI (46 ns par lot, ADR-004).
+3. **Le lot est le vrai obstacle.** Le jeu demande les biomes point par point ; une traversée
+   par requête contredit R-700. Dans cette instance, la boucle qui demande les biomes d'une
+   section appartient à un mod tiers (10,4 des 14,5 points de la famille biomes passent par
+   elle) et un autre mod intercale sa propre sélection d'arbre : grouper demanderait de
+   réécrire des sites tiers, ce que le moteur ne peut viser par leur nom (INV-12).
+4. Majorant grossier : la recherche pèse 9,3 % des échantillons de génération ; la diviser par
+   deux rendrait **moins de 5 %** du processeur de génération. C'est un calcul à partir des
+   mesures ci-dessus, pas un gain mesuré.
+
+Aucun autre candidat de cet essai n'est à la fois pur, isolé et chaud : `NoiseChunk`,
+aquifères et bruit forment un évaluateur entier (ADR-082).
