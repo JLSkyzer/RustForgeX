@@ -93,8 +93,10 @@ public final class Configuration {
                             + "coûte cycles × (période + pause) ticks", false),
             OptionConfig.booleanOption("cache", "enabled", true,
                     "Base des unités de travail (cache/workload.db) : relue au lancement, "
-                            + "écrite hors tick toutes les cinq minutes et à l'arrêt. "
-                            + "false = ni lue ni écrite", false),
+                            + "écrite hors tick toutes les cinq minutes et à l'arrêt. Aussi "
+                            + "la hiérarchie des classes (cache/hierarchy.bin), reprise tant "
+                            + "qu'aucune archive n'a changé. false = ni lues ni écrites",
+                    false),
             OptionConfig.integerOption("cache", "max_memory_mb", 128, 8, 4096,
                     "Mémoire de la base des unités de travail, en mébioctets, comptée aussi "
                             + "dans memory.max_native_mb ; au-delà, les plus froides sont "

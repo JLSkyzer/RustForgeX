@@ -21,6 +21,10 @@ transformé en rien.
 
 #### Ajouté
 
+- C-07 : la hiérarchie des classes est gardée dans `rustforgex/cache/hierarchy.bin` et
+  reprise tant que le SHA-256 de chaque fichier chargé est inchangé (ADR-100). Les fichiers
+  d'une union de securejarhandler sont lus dans un champ privé ; au moindre module non
+  reconnu, tout est relu comme avant.
 - GameTests du dépôt (`src/gametest`), dans un monde plat effacé avant chaque passage
   (`run-gametest/`) : applicateurs de C-22, captures de C-19 et relevé de C-06.
 - C-19 côté Java : captures en lecture seule d'une boîte de blocs et d'un ensemble

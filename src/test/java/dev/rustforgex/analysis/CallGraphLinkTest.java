@@ -5,6 +5,7 @@ import dev.rustforgex.bridge.CborReader;
 import dev.rustforgex.bridge.FakeNativeBridge;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.Opcodes;
 
 import java.io.IOException;
@@ -39,6 +40,17 @@ class CallGraphLinkTest {
         final List<String> reads = Collections.synchronizedList(new ArrayList<>());
         volatile boolean failMidway;
         volatile boolean closed;
+        /** Empreinte du contenu ; {@code null} pour une installation qui n'en a pas. */
+        byte[] key;
+        int walks;
+
+        @Override
+        public byte[] contentKey(Pacer pacer) throws IOException, InterruptedException {
+            if (key == null) {
+                throw new IOException("module sans fichier");
+            }
+            return key;
+        }
 
         MemoryLibrary add(String key, byte[] bytes) {
             classes.put(key, bytes);
@@ -52,6 +64,7 @@ class CallGraphLinkTest {
         @Override
         public boolean forEachClass(ClassSink sink) throws IOException {
             int index = 0;
+            walks++;
             for (Map.Entry<String, byte[]> entry : classes.entrySet()) {
                 if (failMidway && index++ == classes.size() / 2) {
                     throw new IOException("archive illisible");
@@ -268,6 +281,129 @@ class CallGraphLinkTest {
         assertEquals(List.of(-3001, -1000), errors);
         assertEquals(2, link.rejected());
         assertEquals(0, link.provided(), "refusée, donc pas comptée");
+    }
+
+    /** Une installation avec tout ce que la reprise doit rendre. */
+    private static MemoryLibrary keyed() {
+        MemoryLibrary library = new MemoryLibrary();
+        for (int index = 0; index < CallGraphLink.HIERARCHY_BATCH + 3; index++) {
+            library.plain("p/C" + index);
+        }
+        library.add("p/Final", TestClasses.plain("p/Final", "p/C0", PUBLIC | Opcodes.ACC_FINAL));
+        library.add("garbage", "pas une classe".getBytes(StandardCharsets.UTF_8));
+        library.add("m/Mixin", TestClasses.mixin("m/Mixin", List.of("p/C1"), List.of()));
+        library.add("p/D", TestClasses.definer("p/D"));
+        library.key = new byte[32];
+        return library;
+    }
+
+    private static CallGraphLink caching(RecordingBridge bridge, MemoryLibrary library,
+            java.nio.file.Path cache, List<Integer> errors) {
+        return new CallGraphLink(bridge, FakeNativeBridge.HANDLE, () -> library, 50,
+                errors::add, 10L, cache);
+    }
+
+    @Test
+    @DisplayName("ADR-100 : au lancement suivant, le natif reçoit la même chose sans relecture")
+    void theSecondRunReplaysTheCache(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        MemoryLibrary library = keyed();
+        RecordingBridge scanned = new RecordingBridge();
+        Set<String> first = new HashSet<>(Set.of("p/Final"));
+        CallGraphLink scanning = caching(scanned, library, cache, new ArrayList<>());
+        assertTrue(scanning.declareHierarchy(library, first));
+        assertFalse(scanning.fromCache());
+        assertEquals(1, library.walks);
+
+        RecordingBridge replayed = new RecordingBridge();
+        Set<String> second = new HashSet<>(Set.of("p/Final"));
+        CallGraphLink replaying = caching(replayed, library, cache, new ArrayList<>());
+        assertTrue(replaying.declareHierarchy(library, second));
+
+        assertEquals(1, library.walks, "aucune classe relue");
+        assertTrue(replaying.fromCache());
+        assertTrue(replaying.hierarchyReady());
+        assertEquals(scanned.batches, replayed.batches, "mêmes lots, marqueur compris");
+        assertEquals(first, second);
+        assertEquals(scanning.declared(), replaying.declared());
+        assertEquals(scanning.unreadable(), replaying.unreadable());
+        assertEquals(scanning.definers(), replaying.definers());
+        assertEquals(scanning.hidden(), replaying.hidden());
+        assertTrue(replaying.openWorld());
+    }
+
+    @Test
+    @DisplayName("ADR-100 : un contenu changé fait tout relire, et remplace le cache")
+    void aChangedInstallationIsScannedAgain(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        MemoryLibrary library = keyed();
+        assertTrue(caching(new RecordingBridge(), library, cache, new ArrayList<>())
+                .declareHierarchy(library, new HashSet<>()));
+
+        library.key = new byte[32];
+        library.key[7] = 1;
+        library.plain("p/Added");
+        CallGraphLink changed =
+                caching(new RecordingBridge(), library, cache, new ArrayList<>());
+        assertTrue(changed.declareHierarchy(library, new HashSet<>()));
+        assertFalse(changed.fromCache());
+        assertEquals(2, library.walks);
+
+        CallGraphLink next = caching(new RecordingBridge(), library, cache, new ArrayList<>());
+        assertTrue(next.declareHierarchy(library, new HashSet<>()));
+        assertTrue(next.fromCache());
+        assertEquals(changed.declared(), next.declared());
+    }
+
+    @Test
+    @DisplayName("ADR-100 : sans empreinte, rien n'est écrit et tout est lu comme avant")
+    void withoutAKeyNothingIsCached(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        MemoryLibrary library = keyed();
+        library.key = null;
+
+        CallGraphLink link = caching(new RecordingBridge(), library, cache, new ArrayList<>());
+
+        assertTrue(link.declareHierarchy(library, new HashSet<>()));
+        assertFalse(java.nio.file.Files.exists(cache));
+    }
+
+    @Test
+    @DisplayName("ADR-100 : une lecture sans analyse possible n'est pas gardée")
+    void aFailedScanIsNotCached(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        byte[] mixin = TestClasses.mixin("m/M", List.of("p/C1"), List.of());
+        MemoryLibrary unreadable = keyed()
+                .add("m/M", Arrays.copyOf(mixin, mixin.length - 12));
+        assertFalse(caching(new RecordingBridge(), unreadable, cache, new ArrayList<>())
+                .declareHierarchy(unreadable, new HashSet<>()));
+        assertFalse(java.nio.file.Files.exists(cache));
+
+        MemoryLibrary library = keyed();
+        RecordingBridge refusing = new RecordingBridge();
+        refusing.hierarchyReply = -1000;
+        assertFalse(caching(refusing, library, cache, new ArrayList<>())
+                .declareHierarchy(library, new HashSet<>()));
+        assertFalse(java.nio.file.Files.exists(cache));
+    }
+
+    @Test
+    @DisplayName("ADR-100 : un cache refusé par le natif est effacé, et aucun pas ne suit")
+    void aRefusedReplayDropsTheCache(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        MemoryLibrary library = keyed();
+        assertTrue(caching(new RecordingBridge(), library, cache, new ArrayList<>())
+                .declareHierarchy(library, new HashSet<>()));
+
+        RecordingBridge refusing = new RecordingBridge();
+        refusing.hierarchyReply = -1000;
+        List<Integer> errors = new ArrayList<>();
+        CallGraphLink link = caching(refusing, library, cache, errors);
+
+        assertFalse(link.declareHierarchy(library, new HashSet<>()));
+        assertFalse(link.hierarchyReady());
+        assertEquals(List.of(-1000), errors);
+        assertFalse(java.nio.file.Files.exists(cache));
     }
 
     @Test

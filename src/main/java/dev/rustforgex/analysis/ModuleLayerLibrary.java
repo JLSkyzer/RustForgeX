@@ -3,6 +3,7 @@ package dev.rustforgex.analysis;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleReader;
 import java.lang.module.ModuleReference;
 import java.lang.module.ResolvedModule;
@@ -12,6 +13,7 @@ import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.ProviderNotFoundException;
+import java.security.MessageDigest;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
@@ -51,6 +54,11 @@ public final class ModuleLayerLibrary implements ClassLibrary {
     private final int gameModules;
     private final ModuleReader[] readers;
     private final Map<String, Integer> packageOwners = new HashMap<>();
+    private int hashedFiles;
+    private long hashedBytes;
+
+    /** Octets hachés entre deux pauses de budget. */
+    private static final int PACE_BYTES = 4 << 20;
 
     private ModuleLayerLibrary(List<ModuleReference> modules, int gameModules) {
         this.modules = List.copyOf(modules);
@@ -236,6 +244,80 @@ public final class ModuleLayerLibrary implements ClassLibrary {
             }
         }
         return classes;
+    }
+
+    /**
+     * L'empreinte prend, module après module et dans l'ordre du parcours : son nom, sa
+     * couche, ses paquets, puis la taille et le SHA-256 de chacun de ses fichiers
+     * ({@link BackingFiles}). La version de Java en tête ; son image de modules est le
+     * fichier des modules du JDK. Les chemins n'y entrent pas.
+     */
+    @Override
+    public byte[] contentKey(Pacer pacer) throws IOException, InterruptedException {
+        MessageDigest key = HierarchyCache.sha256();
+        update(key, "rfx-hierarchie-1 " + System.getProperty("java.version"));
+        Map<Path, byte[]> hashed = new HashMap<>();
+        long bytes = 0;
+        for (int index = 0; index < modules.size(); index++) {
+            ModuleDescriptor descriptor = modules.get(index).descriptor();
+            List<Path> files;
+            try {
+                files = BackingFiles.of(modules.get(index).location()
+                        .orElseThrow(() -> new IOException("sans emplacement")));
+            } catch (IOException e) {
+                throw new IOException("module " + descriptor.name() + " : " + e.getMessage(), e);
+            }
+            update(key, descriptor.name() + (index < gameModules ? " jeu " : " parent ")
+                    + files.size() + " " + String.join(",", new TreeSet<>(descriptor.packages())));
+            for (Path file : files) {
+                byte[] hash = hashed.get(file);
+                if (hash == null) {
+                    hash = hash(file, pacer);
+                    hashed.put(file, hash);
+                    bytes += Files.size(file);
+                }
+                key.update(hash);
+            }
+        }
+        hashedFiles = hashed.size();
+        hashedBytes = bytes;
+        return key.digest();
+    }
+
+    /** @return les fichiers hachés par la dernière empreinte */
+    int hashedFiles() {
+        return hashedFiles;
+    }
+
+    /** @return les octets hachés par la dernière empreinte */
+    long hashedBytes() {
+        return hashedBytes;
+    }
+
+    private static void update(MessageDigest digest, String line) {
+        digest.update(line.getBytes(StandardCharsets.UTF_8));
+        digest.update((byte) '\n');
+    }
+
+    /** Visible dans le paquet pour les tests. */
+    static byte[] hash(Path file, Pacer pacer) throws IOException, InterruptedException {
+        MessageDigest digest = HierarchyCache.sha256();
+        byte[] buffer = new byte[1 << 16];
+        long since = System.nanoTime();
+        int unpaced = 0;
+        try (InputStream in = Files.newInputStream(file)) {
+            for (int read = in.read(buffer); read >= 0; read = in.read(buffer)) {
+                digest.update(buffer, 0, read);
+                unpaced += read;
+                if (unpaced >= PACE_BYTES) {
+                    pacer.after(System.nanoTime() - since);
+                    since = System.nanoTime();
+                    unpaced = 0;
+                }
+            }
+        }
+        pacer.after(System.nanoTime() - since);
+        return digest.digest();
     }
 
     /** Contenu texte d'une ressource du module, ou {@code null} si elle n'existe pas. */

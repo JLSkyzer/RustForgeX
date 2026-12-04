@@ -238,7 +238,10 @@ public final class RfxRuntime {
                 ? new CallGraphLink(bridge, report.handle(),
                         () -> ModuleLayerLibrary.of(gameLayer),
                         (int) configuration.getLong("analysis.cpu_budget_pct"),
-                        panicsFrom("analysisStep"))
+                        panicsFrom("analysisStep"),
+                        configuration.getBoolean("cache.enabled")
+                                ? root.resolve("cache").resolve("hierarchy.bin")
+                                : null)
                 : null;
 
         // C-06, étape 1 : observer le bus sans y toucher. Aucun auditeur tiers n'est

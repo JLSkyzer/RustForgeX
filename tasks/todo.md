@@ -1484,6 +1484,9 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         (poste partagé, charge non relevée) : 225 à 295 s pour 11,3 à 14,8 s de travail, dont
         10,2 à 11,7 s de processeur ; la durée suit le budget. Ni les 482 s ni une lecture
         inachevée ne se sont reproduits
+  - [ ] Hiérarchie gardée d'un lancement à l'autre (2026-12-04, ADR-100, `hierarchy.bin`) :
+        écrite et testée hors jeu ; reste l'essai en jeu (tous les modules reconnus ? durée
+        avec cache ?)
   - [x] Gouverneur du profileur (essais du 2026-12-03) : session coupée sans extinction
         (ADR-083), `THROTTLED` échantillonne (ADR-084, vu en jeu), dépassement soutenu
         (ADR-085, décision de Killian, vu en jeu), `rfx.profiler.level` publié

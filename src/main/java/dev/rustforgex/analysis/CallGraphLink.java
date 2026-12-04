@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -89,10 +91,14 @@ public final class CallGraphLink {
     private final int budgetPct;
     private final IntConsumer nativeErrors;
     private final long idleMs;
+    /** Où garder la hiérarchie d'un lancement à l'autre ; {@code null} : nulle part. */
+    private final Path cacheFile;
 
     private volatile Thread worker;
     private volatile boolean running;
     private volatile boolean hierarchyReady;
+    /** {@code true} si la hiérarchie vient du cache (ADR-100). */
+    private volatile boolean fromCache;
     private volatile long declared;
     private volatile long unreadable;
     private volatile long unreadableMixins;
@@ -118,11 +124,27 @@ public final class CallGraphLink {
      */
     public CallGraphLink(NativeBridge bridge, long handle, Supplier<ClassLibrary> libraries,
             int budgetPct, IntConsumer nativeErrors) {
-        this(bridge, handle, libraries, budgetPct, nativeErrors, IDLE_MS);
+        this(bridge, handle, libraries, budgetPct, nativeErrors, IDLE_MS, null);
+    }
+
+    /**
+     * @param cacheFile où garder la hiérarchie d'un lancement à l'autre (ADR-100), ou
+     *     {@code null} pour tout relire à chaque fois ; les autres paramètres comme
+     *     ci-dessus
+     */
+    public CallGraphLink(NativeBridge bridge, long handle, Supplier<ClassLibrary> libraries,
+            int budgetPct, IntConsumer nativeErrors, Path cacheFile) {
+        this(bridge, handle, libraries, budgetPct, nativeErrors, IDLE_MS, cacheFile);
     }
 
     CallGraphLink(NativeBridge bridge, long handle, Supplier<ClassLibrary> libraries,
             int budgetPct, IntConsumer nativeErrors, long idleMs) {
+        this(bridge, handle, libraries, budgetPct, nativeErrors, idleMs, null);
+    }
+
+    CallGraphLink(NativeBridge bridge, long handle, Supplier<ClassLibrary> libraries,
+            int budgetPct, IntConsumer nativeErrors, long idleMs, Path cacheFile) {
+        this.cacheFile = cacheFile;
         this.bridge = bridge;
         this.handle = handle;
         this.libraries = libraries;
@@ -307,25 +329,44 @@ public final class CallGraphLink {
      */
     boolean declareHierarchy(ClassLibrary library, Set<String> excluded)
             throws IOException, InterruptedException {
-        HierarchySender sender = new HierarchySender(Set.copyOf(excluded));
-        boolean complete = library.forEachClass(sender);
-        if (sender.interrupted || Thread.currentThread().isInterrupted()) {
-            throw new InterruptedException();
-        }
-        if (!complete || sender.refused || !sender.flush()) {
-            if (sender.refused) {
-                LOGGER.warn("Hiérarchie des classes refusée par le natif : aucune analyse ; "
-                        + "le jeu tourne normalement.");
+        byte[] key = contentKey(library);
+        HierarchyCache.Scan cached =
+                key == null ? null : HierarchyCache.read(cacheFile, key).orElse(null);
+        Set<String> mixinTargets;
+        HierarchyCache.Scan scanned = null;
+        if (cached != null) {
+            if (!replay(cached)) {
+                return false;
             }
-            return false;
+            mixinTargets = cached.mixinTargets();
+        } else {
+            HierarchySender sender = new HierarchySender(Set.copyOf(excluded), key != null);
+            boolean complete = library.forEachClass(sender);
+            if (sender.interrupted || Thread.currentThread().isInterrupted()) {
+                throw new InterruptedException();
+            }
+            if (!complete || sender.refused || !sender.flush()) {
+                if (sender.refused) {
+                    refusedByNative();
+                }
+                return false;
+            }
+            mixinTargets = sender.mixinTargets;
+            if (key != null) {
+                scanned = new HierarchyCache.Scan(sender.sent, unreadable, definers,
+                        List.copyOf(definerNames), mixinTargets);
+            }
         }
-        excluded.addAll(sender.mixinTargets);
+        excluded.addAll(mixinTargets);
         hidden = excluded.size();
         if (unreadableMixins > 0) {
             LOGGER.warn("{} classe(s) mixin illisible(s) : leurs cibles sont inconnues, "
                     + "aucun graphe d'appel ne sera construit. Le jeu tourne normalement.",
                     unreadableMixins);
             return false;
+        }
+        if (scanned != null) {
+            keep(key, scanned);
         }
         if (definers > 0) {
             // Monde ouvert (ADR-077, qui remplace sur ce point le refus d'ADR-059) : la
@@ -350,6 +391,75 @@ public final class CallGraphLink {
         return true;
     }
 
+    private void refusedByNative() {
+        LOGGER.warn("Hiérarchie des classes refusée par le natif : aucune analyse ; "
+                + "le jeu tourne normalement.");
+    }
+
+    /**
+     * @return l'empreinte du contenu de l'installation, ou {@code null} s'il n'y a pas de
+     *     cache ou si elle ne peut être calculée : tout est alors relu
+     */
+    private byte[] contentKey(ClassLibrary library) throws InterruptedException {
+        if (cacheFile == null) {
+            return null;
+        }
+        long started = System.nanoTime();
+        try {
+            byte[] key = library.contentKey(this::pace);
+            LOGGER.info("Graphe d'appel : empreinte de l'installation calculée en {} s.",
+                    (System.nanoTime() - started) / 1_000_000_000L);
+            return key;
+        } catch (IOException | RuntimeException e) {
+            LOGGER.info("Graphe d'appel : la hiérarchie ne sera pas gardée d'un lancement à "
+                    + "l'autre ({}). Elle est lue en entier ; le jeu tourne normalement.",
+                    e.getMessage());
+            return null;
+        }
+    }
+
+    /** Retransmet au natif ce qu'une lecture précédente du même contenu avait transmis. */
+    private boolean replay(HierarchyCache.Scan scan) throws InterruptedException {
+        long since = System.nanoTime();
+        for (HierarchyCache.Batch batch : scan.batches()) {
+            int code = bridge.analysisHierarchy(handle, batch.cbor());
+            if (code < 0) {
+                reject(code);
+                refusedByNative();
+                forget();
+                return false;
+            }
+            declared += batch.classes();
+            pace(System.nanoTime() - since);
+            since = System.nanoTime();
+        }
+        unreadable = scan.unreadable();
+        definers = scan.definers();
+        definerNames.addAll(scan.definerNames());
+        fromCache = true;
+        LOGGER.info("Graphe d'appel : hiérarchie reprise du cache, aucune archive n'a changé ; "
+                + "les classes ne sont pas relues.");
+        return true;
+    }
+
+    private void keep(byte[] key, HierarchyCache.Scan scan) {
+        try {
+            HierarchyCache.write(cacheFile, key, scan);
+        } catch (IOException | RuntimeException e) {
+            LOGGER.warn("Graphe d'appel : la hiérarchie n'a pas pu être gardée ({}). Elle "
+                    + "sera relue au prochain lancement ; le jeu tourne normalement.",
+                    e.toString());
+        }
+    }
+
+    private void forget() {
+        try {
+            Files.deleteIfExists(cacheFile);
+        } catch (IOException e) {
+            LOGGER.debug("Cache de hiérarchie impossible à effacer", e);
+        }
+    }
+
     /** Accumule les en-têtes et les transmet par lots, au rythme du budget. */
     private final class HierarchySender implements ClassLibrary.ClassSink {
         private final Set<String> transformed;
@@ -358,9 +468,13 @@ public final class CallGraphLink {
         private long since = System.nanoTime();
         private boolean refused;
         private boolean interrupted;
+        /** Les lots transmis, gardés seulement s'ils doivent être mis en cache. */
+        private final List<HierarchyCache.Batch> sent = new ArrayList<>();
+        private final boolean record;
 
-        HierarchySender(Set<String> transformed) {
+        HierarchySender(Set<String> transformed, boolean record) {
             this.transformed = transformed;
+            this.record = record;
         }
 
         @Override
@@ -403,11 +517,15 @@ public final class CallGraphLink {
             if (batch.isEmpty()) {
                 return true;
             }
-            int code = bridge.analysisHierarchy(handle, Cbor.encode(batch));
+            byte[] encoded = Cbor.encode(batch);
+            int code = bridge.analysisHierarchy(handle, encoded);
             if (code < 0) {
                 reject(code);
                 refused = true;
                 return false;
+            }
+            if (record) {
+                sent.add(new HierarchyCache.Batch(batch.size(), encoded));
             }
             declared += batch.size();
             batch.clear();
@@ -517,6 +635,11 @@ public final class CallGraphLink {
     /** @return {@code true} une fois toute la hiérarchie acceptée */
     public boolean hierarchyReady() {
         return hierarchyReady;
+    }
+
+    /** @return {@code true} si la hiérarchie vient du cache (ADR-100) */
+    public boolean fromCache() {
+        return fromCache;
     }
 
     /** @return les classes déclarées dans la hiérarchie */

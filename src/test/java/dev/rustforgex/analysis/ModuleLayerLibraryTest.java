@@ -96,6 +96,62 @@ class ModuleLayerLibraryTest {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
+    private static byte[] keyOf(Path dir, long[] paced) throws Exception {
+        try (ModuleLayerLibrary library =
+                ModuleLayerLibrary.of(layer(ModuleLayer.boot(), dir, "keyed"))) {
+            return library.contentKey(work -> paced[0]++);
+        }
+    }
+
+    @Test
+    @DisplayName("ADR-100 : l'empreinte suit le contenu des archives, pas leur emplacement")
+    void theContentKeyFollowsTheArchives(@TempDir(
+            cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path root) throws Exception {
+        byte[] one = TestClasses.plain("k/A", "java/lang/Object", PUBLIC);
+        byte[] two = TestClasses.plain("k/A", "k/B", PUBLIC);
+        Path first = automatic(root.resolve("1"), "keyed.jar", Map.of("k/A.class", one));
+        Path copy = Files.createDirectories(root.resolve("2"));
+        Files.copy(first.resolve("keyed.jar"), copy.resolve("keyed.jar"));
+        Path changed = automatic(root.resolve("3"), "keyed.jar", Map.of("k/A.class", two));
+        long[] paced = new long[1];
+
+        byte[] key = keyOf(first, paced);
+
+        assertEquals(32, key.length);
+        assertTrue(paced[0] > 0, "le hachage rend la main au budget");
+        assertArrayEquals(key, keyOf(first, paced));
+        assertArrayEquals(key, keyOf(copy, paced), "même contenu, autre dossier");
+        assertFalse(java.util.Arrays.equals(key, keyOf(changed, paced)), "une classe a changé");
+    }
+
+    @Test
+    @DisplayName("ADR-100 : même un petit fichier rend la main au budget")
+    void aSmallFileStillYieldsToTheBudget(@TempDir Path root) throws Exception {
+        Path file = Files.write(root.resolve("petit.jar"), utf8("abc"));
+        long[] paced = new long[1];
+
+        byte[] hash = ModuleLayerLibrary.hash(file, work -> paced[0]++);
+
+        assertEquals(1, paced[0]);
+        assertArrayEquals(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(utf8("abc")), hash);
+    }
+
+    @Test
+    @DisplayName("ADR-100 : un module en répertoire n'a pas d'empreinte")
+    void anExplodedModuleHasNoContentKey(@TempDir Path root) throws IOException {
+        ModuleLayer game = layer(ModuleLayer.boot(),
+                module(root.resolve("a"), "test.exploded", "p", Map.of("p/A.class",
+                        TestClasses.plain("p/A", "java/lang/Object", PUBLIC))),
+                "test.exploded");
+
+        try (ModuleLayerLibrary library = ModuleLayerLibrary.of(game)) {
+            IOException refusal =
+                    assertThrows(IOException.class, () -> library.contentKey(work -> { }));
+            assertTrue(refusal.getMessage().contains("test.exploded"), refusal.getMessage());
+        }
+    }
+
     @Test
     @DisplayName("Les couches du jeu passent avant leurs ancêtres ; une classe masquée est sautée")
     void theGameLayerShadowsItsAncestors(@TempDir Path root) throws IOException {

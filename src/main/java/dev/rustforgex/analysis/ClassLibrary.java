@@ -50,6 +50,28 @@ public interface ClassLibrary extends AutoCloseable {
      */
     Set<String> transformedClasses() throws IOException;
 
+    /** Rend la main au budget du fil pendant un long travail. */
+    @FunctionalInterface
+    interface Pacer {
+        /**
+         * @param workNanos durée du travail fait depuis le dernier appel
+         * @throws InterruptedException si le fil doit s'arrêter
+         */
+        void after(long workNanos) throws InterruptedException;
+    }
+
+    /**
+     * @param pacer appelé au fil du travail
+     * @return 32 octets qui changent dès que change un octet de ce dont ces classes sont
+     *     lues (ADR-100)
+     * @throws IOException si ce contenu ne peut être désigné avec certitude : rien ne
+     *     doit alors être gardé d'un lancement à l'autre
+     * @throws InterruptedException si le fil est interrompu
+     */
+    default byte[] contentKey(Pacer pacer) throws IOException, InterruptedException {
+        throw new IOException("bibliothèque sans empreinte");
+    }
+
     /** Ferme les archives. Ne lève pas. */
     @Override
     void close();

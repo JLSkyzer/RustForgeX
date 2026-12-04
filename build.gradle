@@ -369,6 +369,8 @@ tasks.register('jmh', JavaExec) {
 
 tasks.named('test', Test).configure {
     useJUnitPlatform()
+    // securejarhandler l'exige pour ses unions ; Forge passe la même option au jeu.
+    jvmArgs '--add-opens', 'java.base/java.lang.invoke=ALL-UNNAMED'
     testLogging {
         events 'failed'
         exceptionFormat 'full'
