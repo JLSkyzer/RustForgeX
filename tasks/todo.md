@@ -1246,7 +1246,8 @@ T-390..T-392, T-460..T-461.
         (`OptionConfig.SELECTORS`, `Selectors`), transmis dans `RuntimeConfig`,
         appliqués par `explain` aux unités sondées dont le runtime garde l'identité.
         Sélecteur mal formé écarté seul (divergence à R-590, ADR-067). `disable` coupe
-        la pose des sondes (2026-12-04, ADR-096, testé hors jeu). Documenté dans
+        la pose des sondes (2026-12-04, ADR-096, testé hors jeu et vu sur le serveur de
+        développement). Documenté dans
         `CONFIGURATION.md`
   - [~] Quarantaines : création sur incident, persistance dans `compatibility.db` écrites
         et testées hors jeu (2026-12-04, ADR-095, `rfx_cache::quarantine`, T-391 de bout en
