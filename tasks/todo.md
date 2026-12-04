@@ -1383,7 +1383,12 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
       buffer avec compensation, incident fatal si non compensable (FM-30), aucune
       commande vers un chunk déchargé, publication des epochs ; application par un
       trait `Applicator`. 9 mutants sur 9 tués
-  - [ ] Applicateurs Java (R-472) et T-316 : première transformation réelle du jeu,
+  - [x] Applicateurs Java (2026-12-04, ADR-097, `dev.rustforgex.commit`) : bloc, tick
+        programmé, chunk à sauvegarder ; 10 tests contre un monde factice ; appelés par
+        personne, `ServerLevelPort` jamais exécuté
+  - [ ] Applicateurs des autres genres de DM-16 (forme à définir) et IF-06, avec le
+        premier déport
+  - [ ] T-316 et T-315 en jeu : première transformation réelle du jeu,
         **accord de Killian requis**
 - [x] C-19 Snapshot, côté Rust — T-280..T-284 (ADR-079) : budget par tick, refus sans attente,
       aucun chunk forcé, péremption par `EpochTable`. 10 mutants sur 10 tués. Capture Java à faire

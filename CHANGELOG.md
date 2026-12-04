@@ -21,6 +21,8 @@ transformé en rien.
 
 #### Ajouté
 
+- C-22 côté Java : applicateurs de bloc, de tick programmé et de chunk à sauvegarder,
+  atomiques par buffer (ADR-097) : appelés par personne.
 - C-38 hors ligne : `rfx-cli inspect`, `explain` et `bench-report`, en lecture seule
   (ADR-094, [guide](docs/guides/rfx-cli.md)).
 - C-33 : quarantaine créée par un retour arrière de correction, gardée dans
