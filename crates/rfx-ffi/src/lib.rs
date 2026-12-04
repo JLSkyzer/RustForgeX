@@ -989,12 +989,21 @@ pub extern "C" fn rfx_panic_test(handle: u64) -> i32 {
 mod tests {
     use super::*;
     use rfx_model::RuntimeStatus;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Mutex, MutexGuard};
 
-    /// Les tests partagent l'instance unique du processus : ils sont serialises.
+    /// Dernier handle ouvert par `init`.
+    static LAST_HANDLE: AtomicU64 = AtomicU64::new(0);
+
+    /// Les tests partagent l'instance unique du processus : ils sont serialises. Un test
+    /// qui a panique a laisse la sienne ouverte : elle est fermee ici, sans quoi tous les
+    /// suivants echoueraient a leur tour et cacheraient le vrai echec.
     fn test_lock() -> MutexGuard<'static, ()> {
         static V: Mutex<()> = Mutex::new(());
-        V.lock().unwrap_or_else(|e| e.into_inner())
+        let guard = V.lock().unwrap_or_else(|e| e.into_inner());
+        // Deja fermee dans le cas ordinaire : le refus est sans effet.
+        let _ = rfx_shutdown(LAST_HANDLE.swap(0, Ordering::SeqCst));
+        guard
     }
 
     fn init(config: &RuntimeConfig) -> u64 {
@@ -1002,6 +1011,7 @@ mod tests {
         let mut handle = 0_u64;
         let code = unsafe { rfx_init(blob.as_ptr(), blob.len(), &mut handle) };
         assert_eq!(code, OK, "rfx_init a echoue");
+        LAST_HANDLE.store(handle, Ordering::SeqCst);
         handle
     }
 
@@ -1758,10 +1768,15 @@ mod tests {
         assert_eq!(rfx_shutdown(handle), OK);
 
         // Meme croissance, sur une instance neuve, entre la demande de taille et la
-        // copie du protocole du pont JNI : il doit recopier avec la taille annoncee.
+        // copie du protocole du pont JNI : il doit recopier avec la taille annoncee. Le
+        // statut porte aussi la duree des prises du verrou : il peut encore grandir de
+        // lui-meme apres le refus (CI Linux, 2026-12-04), d'ou une copie de plus. Le
+        // nombre de copies n'est donc pas fixe, la capacite de chacune l'est.
         let handle = init(&RuntimeConfig::default());
         let mut grown = false;
-        let mut copies = 0;
+        let mut announced = 0_usize;
+        // (capacite offerte, taille annoncee avant, code rendu)
+        let mut copies = Vec::new();
         let blob = jni_bridge::read_sized_blob(|out, cap, len| {
             // SAFETY : `read_sized_blob` passe un tampon nul de capacite nulle, ou un
             // tampon local de `cap` octets inscriptibles ; `len` est une locale.
@@ -1772,15 +1787,23 @@ mod tests {
                     assert!(register(handle, &format!("g{n}")).is_some());
                 }
             } else if cap > 0 {
-                copies += 1;
+                copies.push((cap, announced, code));
             }
+            announced = *len;
             code
         })
         .expect("lu malgre la croissance");
         let _: RuntimeStatus = rfx_model::from_cbor(&blob).expect("statut decodable");
-        assert_eq!(
-            copies, 2,
-            "une copie refusee, puis une copie a la bonne taille"
+        assert!(
+            copies.iter().all(|(cap, before, _)| cap == before),
+            "chaque copie part de la taille annoncee : {copies:?}"
+        );
+        let refused = ErrorCode::InvalidArgument.ffi_code();
+        let (last, earlier) = copies.split_last().expect("au moins une copie");
+        assert_eq!(last.2, OK, "la derniere copie aboutit : {copies:?}");
+        assert!(
+            !earlier.is_empty() && earlier.iter().all(|c| c.2 == refused),
+            "la taille perimee est refusee avant de reussir : {copies:?}"
         );
         assert_eq!(rfx_shutdown(handle), OK);
     }
