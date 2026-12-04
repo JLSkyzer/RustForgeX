@@ -61,7 +61,7 @@ public final class EventDispatchTable {
     private final ClassValue<EventStats> stats = new ClassValue<>() {
         @Override
         protected EventStats computeValue(Class<?> type) {
-            EventStats created = new EventStats(type.getName());
+            EventStats created = new EventStats(type);
             // Rare — une fois par type d'événement — et jamais dans le chemin chaud.
             synchronized (known) {
                 known.add(created);
@@ -234,7 +234,7 @@ public final class EventDispatchTable {
      */
     public static final class EventStats {
 
-        private final String type;
+        private final Class<?> type;
         private long dispatched;
         private long timed;
         private long totalNs;
@@ -242,12 +242,17 @@ public final class EventDispatchTable {
         private long canceled;
         private long withResult;
 
-        EventStats(String type) {
+        EventStats(Class<?> type) {
             this.type = type;
         }
 
         /** @return le nom complet de la classe d'événement */
         public String type() {
+            return type.getName();
+        }
+
+        /** @return la classe d'événement */
+        public Class<?> eventClass() {
             return type;
         }
 

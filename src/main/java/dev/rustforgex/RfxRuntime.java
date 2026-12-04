@@ -8,6 +8,7 @@ import dev.rustforgex.command.DiscoveryReport;
 import dev.rustforgex.command.StatusReport;
 import dev.rustforgex.config.Configuration;
 import dev.rustforgex.forge.EventDispatchTable;
+import dev.rustforgex.forge.EventListenerInventory;
 import dev.rustforgex.forge.EventObserver;
 import dev.rustforgex.diag.ErrorCode;
 import dev.rustforgex.diag.Incident;
@@ -114,6 +115,9 @@ public final class RfxRuntime {
      * quand une commande le demande.
      */
     private volatile ModDiscovery modDiscovery;
+
+    /** Source de l'inventaire, pour attribuer les gestionnaires d'événements (C-06). */
+    private volatile ModSource modSource;
 
     /**
      * Racine de travail, {@code <gameDir>/rustforgex}.
@@ -363,6 +367,7 @@ public final class RfxRuntime {
     public synchronized ModDiscovery discoverMods(ModSource source) {
         ModDiscovery found = ModDiscovery.from(source);
         this.modDiscovery = found;
+        this.modSource = source;
         // L'environnement de la base comprend l'ensemble des mods : elle s'ouvre ici.
         if (dbLink != null) {
             dbLink.start(found.mods());
@@ -690,16 +695,51 @@ public final class RfxRuntime {
                 // 2026-10-10), contre la promesse « jamais écrasé ». Deux commandes sont
                 // séparées d'un tick au moins, 50 ms.
                 .resolve("rfx-report-" + Instant.now().toEpochMilli() + ".json");
+        // Les types se relèvent ici, les chaînes sur le fil d'écriture : parcourir tous
+        // les auditeurs d'un modpack ne tient pas dans le budget d'une commande.
+        EventObserver observer = eventObserver;
+        List<Class<?>> eventTypes = observer == null ? List.of()
+                : observer.table().snapshot().stream()
+                        .<Class<?>>map(stats -> stats.eventClass())
+                        .toList();
+        ModSource mods = this.modSource;
+        Path eventsFile = file.resolveSibling(
+                file.getFileName().toString().replace("rfx-report-", "rfx-events-"));
         return CompletableFuture.supplyAsync(() -> {
             try {
                 Files.createDirectories(file.getParent());
                 Files.writeString(file, MetricsJson.render(snapshot, anonymizer),
                         StandardCharsets.UTF_8);
+                if (observer != null && mods != null) {
+                    writeEventListeners(eventsFile, observer, eventTypes, mods);
+                }
                 return file;
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
         }, REPORT_WRITER);
+    }
+
+    /**
+     * C-06, étape 2 : écrit à côté du rapport la chaîne des gestionnaires de chaque type
+     * d'événement vu passer. Un échec ne prive pas du rapport.
+     */
+    private static void writeEventListeners(Path file, EventObserver observer,
+            List<Class<?>> eventTypes, ModSource mods) {
+        ModOwnerResolver owners = new ModOwnerResolver(mods);
+        EventListenerInventory.Snapshot listeners =
+                observer.listeners(eventTypes, owners::ownerOf);
+        if (!listeners.readable()) {
+            LOGGER.warn("Gestionnaires d'événements illisibles ({}) ; le rapport est "
+                    + "écrit sans eux, le jeu n'est pas affecté.", listeners.failure());
+        }
+        try {
+            Files.writeString(file, EventListenerInventory.toJson(listeners),
+                    StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            LOGGER.warn("Écriture de {} impossible ; le jeu n'est pas affecté.",
+                    file.getFileName(), e);
+        }
     }
 
     /**

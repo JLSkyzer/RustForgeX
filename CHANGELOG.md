@@ -21,6 +21,8 @@ transformé en rien.
 
 #### Ajouté
 
+- C-06 étape 2 : `/rfx report` écrit la chaîne des gestionnaires de chaque événement vu
+  (ordre, priorité, mod), en lecture seule (ADR-098).
 - C-22 côté Java : applicateurs de bloc, de tick programmé et de chunk à sauvegarder,
   atomiques par buffer (ADR-097) : appelés par personne.
 - C-38 hors ligne : `rfx-cli inspect`, `explain` et `bench-report`, en lecture seule

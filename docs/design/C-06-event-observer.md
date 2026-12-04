@@ -146,7 +146,10 @@ cher.
 Livrables : `HandlerInstance` sans `priority` ni `owner` fiables, ordre par type,
 compteurs `rfx.events.dispatch_ns{event_type}` et `rfx.events.cancels`.
 
-### Étape 2 — Reconstituer l'ordre et la propriété
+### Étape 2 — Reconstituer l'ordre et la propriété — **faite** (ADR-098)
+
+*Le tableau public porte lui-même les priorités ; seuls `busID` et la table des cibles
+sont lus en réflexion. Ce qui suit est le plan d'origine.*
 
 Demande la réflexion, donc dépend de la question de la section 0.
 

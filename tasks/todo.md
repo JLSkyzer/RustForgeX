@@ -428,8 +428,9 @@ d'`eventbus 6.2.33` et non depuis une supposition.
       configuration morte qu'ADR-018 proscrit
 - [~] Mesurer le coût de cet auditeur par la ligne de base de la PARTIE 12.4 avant
       d'aller plus loin : il s'exécute des milliers de fois par tick
-- [~] Étape 2 — reconstituer ordre, priorité et `owner` par lecture réflexive
-      (`EventBus.busID`, `ListenerList.getListeners`) ; aucune écriture
+- [x] Étape 2 (2026-12-04, ADR-098) : ordre, priorité et mod de chaque gestionnaire, en
+      lecture seule (`EventListenerInventory`), écrits par `/rfx report` dans
+      `rfx-events-<horodatage>.json` ; ordre vérifié contre un vrai bus hors jeu
 - [~] Étape 3 — envelopper, et seulement si l'attribution de l'annulation à un handler
       précis se révèle nécessaire. Traiter une priorité entière d'un coup : `register`
       ajoute en queue, donc un remplacement un par un violerait R-330

@@ -8,7 +8,9 @@ import net.minecraftforge.eventbus.api.IEventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
  * C-06, étape 1 : observer le bus d'événements sans rien y changer.
@@ -188,6 +190,18 @@ public final class EventObserver {
             return false;
         }
         return Thread.currentThread() == known;
+    }
+
+    /**
+     * Relève les gestionnaires des types vus passer (étape 2), sans rien modifier.
+     *
+     * @param eventTypes types à relever
+     * @param ownerOf mod d'une classe, par son nom interne
+     * @return le relevé du bus observé
+     */
+    public EventListenerInventory.Snapshot listeners(
+            List<Class<?>> eventTypes, UnaryOperator<String> ownerOf) {
+        return EventListenerInventory.read(bus, eventTypes, ownerOf);
     }
 
     /** @return les compteurs par type d'événement */
