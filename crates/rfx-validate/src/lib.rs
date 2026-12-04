@@ -8,6 +8,7 @@
 //! `rfx-validate` depend de `rfx-model` et de rien d'autre (INV-13). Tout y est pur :
 //! les executions, les horloges et le jeu sont fournis par l'appelant.
 
+pub mod dataflow;
 pub mod determinism;
 pub mod oracle;
 pub mod pipeline;
@@ -21,6 +22,7 @@ mod tests {
     fn t245_the_validation_code_names_no_mod() {
         for (file, source) in [
             ("lib.rs", include_str!("lib.rs")),
+            ("dataflow.rs", include_str!("dataflow.rs")),
             ("determinism.rs", include_str!("determinism.rs")),
             ("oracle.rs", include_str!("oracle.rs")),
             ("pipeline.rs", include_str!("pipeline.rs")),

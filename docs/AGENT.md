@@ -18,8 +18,8 @@ ses décisions sans les appliquer.
 **Où en est M4 (2026-12-03)** : le socle d'exécution sûre est écrit côté Rust, sans rien
 activer (ADR-073, option D) : C-21 buffers, C-23 conflits, C-24 validation, C-26 retour
 arrière, C-22 commit, C-19 snapshots (ADR-079), C-25 exécution fantôme (ADR-080), et la
-vérification dynamique du déterminisme de C-13 (ADR-086, T-223) et le cache de résultats de
-C-32 (ADR-087, T-381). Restent
+vérification dynamique du déterminisme de C-13 (ADR-086, T-223), celle des accès de C-11
+(ADR-090, T-205) et le cache de résultats de C-32 (ADR-087, T-381). Restent
 hors de portée sans Killian : les applicateurs Java et la première transformation réelle
 (T-316), que Killian a choisi le 2026-12-04 de ne pas engager avant qu'une mesure désigne un
 noyau qui rapporte. Killian a choisi la **voie A** (noyaux écrits à la main, ADR-081) ; `crates/rfx-kernels`

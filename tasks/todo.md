@@ -1145,7 +1145,9 @@ demandent une mesure ; les autres sont des tests de justesse.
         faux EXACT, 95 EXACT (63,3 %). Perte principale : éléments de tableau toujours
         `Unknown` (12 méthodes), sûr mais imprécis. Test de graphe tronqué ajouté
   - [x] Éléments de tableau : laissés `Unknown`, écart volontaire (ADR-089, Killian)
-  - [ ] Vérification dynamique (R-382, T-205) : avec la validation de M4
+  - [~] Vérification dynamique (R-382, T-205) : logique écrite côté Rust (ADR-090,
+        2026-12-04, `rfx_validate::dataflow`, 8 mutants sur 8 tués) ; aucun releveur d'accès
+        réels en jeu
 - [x] C-10 Dependency Analyzer — T-191..T-193 (R-370, R-372, FM-19), ADR-056 : dépendances de données au niveau des domaines, toutes les unités décrites supposées
       du même tick ; `data_deps` remplies, `order_deps` absentes faute de C-06 ; 7 mutants sur 7 tués. T-190 attend des régions (C-11), T-194 la planification
       réelle (C-16, C-17)
@@ -1459,7 +1461,8 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
 - [ ] **Première transformation réelle du jeu** : seulement avec l'accord explicite de
       Killian, donné pour elle
 - [ ] Réserves de M3 à reprendre ici : premier gain par batching, T-205, T-222,
-      quarantaines (ADR-072) ; T-381 tenu côté Rust (ADR-087) ; T-223 : logique faite (ADR-086), pas d'exécution réelle
+      quarantaines (ADR-072) ; T-381 tenu côté Rust (ADR-087) ; T-223 (ADR-086) et T-205
+      (ADR-090) : logique faite, rien ne les alimente en jeu
 
 ---
 
