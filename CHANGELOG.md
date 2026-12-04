@@ -15,11 +15,14 @@ transformé en rien.
 
 - C-21 tampons de commandes, C-23 détection de conflits, C-22 commit, C-19 snapshots
   (ADR-079), C-24 validation et C-26 retour arrière (ADR-074), C-25 exécution fantôme
-  (ADR-080), vérification dynamique du déterminisme (ADR-086), cache de résultats
-  (ADR-087) : appelés par personne.
+  (ADR-080), vérification dynamique du déterminisme (ADR-086) et des accès (ADR-090),
+  cache de résultats (ADR-087) : appelés par personne.
 - Deux noyaux de bruit écrits à la main, comparés bit à bit au jeu, jamais actifs
   (ADR-081, ADR-082).
-- Métriques du verrou du runtime et des dépassements d'accroche.
+- Métriques du verrou du runtime, des dépassements d'accroche et du temps de la clôture de
+  tick par étape.
+- Dumps d'incident pour les panics du vidage et de l'enregistrement des sondes, et pour le
+  passage du runtime en `HALTED` (ADR-091).
 
 #### Modifié
 
@@ -27,6 +30,11 @@ transformé en rien.
   l'exécution (ADR-077).
 - Profileur : chaleur reclassée par fenêtre (ADR-075, ADR-078), clôture de tick limitée aux
   unités actives (ADR-076), gouverneur corrigé (ADR-083 à ADR-085).
+
+#### Corrigé
+
+- Attribution des classes aux mods : un inventaire encore vide n'est plus retenu pour toute
+  la partie.
 
 ### Jalon M3 — Décision (clos le 2026-11-05, avec réserves, ADR-072)
 
