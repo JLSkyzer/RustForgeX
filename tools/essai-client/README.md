@@ -28,6 +28,9 @@ Windows, et la fenêtre n'a pas besoin du focus.
 | `generer_chantier.py` | Écrit `chantier.txt`, les commandes qui bâtissent le banc d'essai. |
 | `MfEncoder.cs` | Encodeur MP4 (WinRT, sans ffmpeg), repris de la source d'AXIONENGINE ; à compiler avec le `csc` de Windows (voir la BDC). Sorties dans `build/`, ignoré par Git. |
 | `scan_mixins_jei.py` | Liste les mixins d'un dossier `mods/` qui visent un mod donné (par défaut JEI). Ne modifie rien. |
+| `relever_mixins.py` | Associe chaque classe visée à ses mixins, JAR imbriqués compris (lecture de l'annotation `@Mixin`). Ne modifie rien. |
+| `AnalyserJfr.java` | Répartit les échantillons de génération d'un enregistrement `--jfr` par famille de code. |
+| `AnalyserCandidats.java` | Méthodes chaudes par groupe de piles (serveur, rendu, génération, autres) et appelants de méthodes choisies. |
 | `patch_mixin.py` | Retire **un mixin** de la configuration d'un JAR, en gardant l'original ; `--restaurer` annule. |
 
 ## Construire le pilote

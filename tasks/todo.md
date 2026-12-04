@@ -1506,6 +1506,10 @@ l'état réel de chacun ; `ADR-010` (licence) était écrit.
   `zfastnoise`) ; noyau `climate_tree` prouvé et chronométré hors jeu, rien d'activé ; la
   plus grande part de l'écart s'obtient en Java à plat ; **décision de Killian (2026-12-04)** :
   consigner sans rien changer, reprendre la dette `PlatformAdapter` (IF-10)
+- Soir du 2026-12-04 : remplissage de terrain chronométré hors jeu, et classes patchées par
+  mixins dans le modpack ; **décision de Killian** : chercher un autre candidat. Essai en jeu fait :
+  aucun code chaud, pur, non patché et appelable par lot
+  (`docs/verifications/recherche-candidat-jfr-2026-12-04.md`) ; suite : les réserves
 - [ ] `PlatformAdapter` (IF-10) non matérialisé, et des imports Forge hors de `forge/`
       (liste figée par `FoundationsTest`, `ModOwnerResolver` sorti le 2026-12-04 ; **décision de
       Killian** : s'arrêter là, écrire IF-10 quand un composant aura besoin de ses méthodes) :
