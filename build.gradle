@@ -137,6 +137,9 @@ minecraft {
         // The gametest system is also enabled by default for other run configs under the /test command.
         gameTestServer {
             property 'forge.enabledGameTestNamespaces', mod_id
+            // Un dossier a lui : le serveur de GameTests ouvre le monde que nomme
+            // server.properties et le sauvegarde ; celui de `run/` n'a pas a etre touche.
+            workingDirectory project.file('run-gametest')
         }
 
         data {
@@ -166,6 +169,39 @@ sourceSets {
     synth
     // Micro-mesures JMH (ADR-092) : jamais empaquetees, jamais lancees par `build`.
     jmh
+    // GameTests : charges par le seul serveur de GameTests du depot, jamais empaquetes.
+    // Ils ecrivent dans un monde jetable (ADR-097).
+    gametest
+}
+
+// Compiles par `check` pour que la CI voie une erreur sans lancer le jeu.
+tasks.named('check').configure {
+    dependsOn 'compileGametestJava'
+}
+
+// Le serveur de GameTests charge ces classes dans le meme mod que le code principal.
+minecraft.runs.gameTestServer.mods {
+    "${mod_id}" {
+        source sourceSets.main
+        source sourceSets.gametest
+    }
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn 'gametestClasses'
+    // Monde jetable (ADR-097) : efface avant chaque passage, plat et vide.
+    doFirst {
+        delete project.file('run-gametest/world')
+        var dossier = project.file('run-gametest')
+        dossier.mkdirs()
+        new File(dossier, 'server.properties').withWriter('UTF-8') { writer ->
+            [
+                    'level-name=world',
+                    'level-type=minecraft:flat',
+                    'generator-settings={"biome":"minecraft:the_void","layers":[],"structure_overrides":[]}',
+                    'generate-structures=false'
+            ].each { writer.println(it) }
+        }
+    }
 }
 
 // Le plugin de lancement est un module nomme : voir src/launch/java/module-info.java.
@@ -297,6 +333,8 @@ dependencies {
     // Le mod synthetique est un vrai mod Forge : il compile contre le meme classpath
     // que le mod principal, mais n'est jamais embarque dans son JAR.
     synthCompileOnly files(sourceSets.main.compileClasspath)
+    gametestCompileOnly files(sourceSets.main.compileClasspath)
+    gametestCompileOnly sourceSets.main.output
 
     // Les tests d'instrumentation portent sur le code du plugin de lancement.
     testImplementation sourceSets.launch.output

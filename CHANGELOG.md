@@ -21,6 +21,8 @@ transformé en rien.
 
 #### Ajouté
 
+- GameTests du dépôt (`src/gametest`), dans un monde plat effacé avant chaque passage
+  (`run-gametest/`) : applicateurs de C-22 et relevé de C-06.
 - C-06 étape 2 : `/rfx report` écrit la chaîne des gestionnaires de chaque événement vu
   (ordre, priorité, mod), en lecture seule (ADR-098).
 - C-22 côté Java : applicateurs de bloc, de tick programmé et de chunk à sauvegarder,

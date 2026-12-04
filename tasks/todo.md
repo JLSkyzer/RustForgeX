@@ -1386,10 +1386,10 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
       trait `Applicator`. 9 mutants sur 9 tués
   - [x] Applicateurs Java (2026-12-04, ADR-097, `dev.rustforgex.commit`) : bloc, tick
         programmé, chunk à sauvegarder ; 10 tests contre un monde factice ; appelés par
-        personne, `ServerLevelPort` jamais exécuté
+        personne ; exécutés dans le monde jetable des GameTests (accord de Killian, T-315 vu)
   - [ ] Applicateurs des autres genres de DM-16 (forme à définir) et IF-06, avec le
         premier déport
-  - [ ] T-316 et T-315 en jeu : première transformation réelle du jeu,
+  - [ ] T-316 : première transformation réelle d'une partie,
         **accord de Killian requis**
 - [x] C-19 Snapshot, côté Rust — T-280..T-284 (ADR-079) : budget par tick, refus sans attente,
       aucun chunk forcé, péremption par `EpochTable`. 10 mutants sur 10 tués. Capture Java à faire

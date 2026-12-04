@@ -133,6 +133,9 @@ Le premier build télécharge et décompile Minecraft : comptez plusieurs minute
 ./gradlew runData
 ```
 
+`runGameTestServer` utilise `run-gametest/` (monde plat effacé à chaque passage,
+journaux dans `run-gametest/logs/`) ; ses tests sont dans `src/gametest/` (ADR-097).
+
 `runClient` / `runServer` utilisent `run/` comme répertoire de travail, `runData`
 utilise `run-data/` et écrit dans `src/generated/resources/`. Les run configurations
 IntelliJ équivalentes sont dans `.idea/runConfigurations/`.
