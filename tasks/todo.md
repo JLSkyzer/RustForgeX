@@ -430,7 +430,8 @@ d'`eventbus 6.2.33` et non depuis une supposition.
       d'aller plus loin : il s'exécute des milliers de fois par tick
 - [x] Étape 2 (2026-12-04, ADR-098) : ordre, priorité et mod de chaque gestionnaire, en
       lecture seule (`EventListenerInventory`), écrits par `/rfx report` dans
-      `rfx-events-<horodatage>.json` ; ordre vérifié contre un vrai bus hors jeu
+      `rfx-events-<horodatage>.json` ; ordre vérifié contre un vrai bus hors jeu, puis un
+      essai sur le modpack (`docs/verifications/essai-listeners-2026-12-04.md`)
 - [~] Étape 3 — envelopper, et seulement si l'attribution de l'annulation à un handler
       précis se révèle nécessaire. Traiter une priorité entière d'un coup : `register`
       ajoute en queue, donc un remplacement un par un violerait R-330
