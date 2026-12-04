@@ -24,7 +24,7 @@ Windows, et la fenêtre n'a pas besoin du focus.
 |---|---|
 | `pilote/` | Le mod pilote (Forge 1.20.1, projet Gradle à part). **Inerte** sans la propriété système `rfxessai.scenario` : le laisser dans `mods/` ne change rien. |
 | `lancer_essai.py` | Prend le verrou de lancement, sauvegarde, prépare, lance le client, surveille, collecte, restaure, libère le verrou. |
-| `analyser_essai.py` | Résume un dossier de résultats : journal du pilote, lignes de RUSTFORGE-X, chat, métriques, crashs. |
+| `analyser_essai.py` | Résume un dossier de résultats : journal du pilote, lignes de RUSTFORGE-X, chat, métriques, crashs, relevé des gestionnaires d'événements. |
 | `generer_chantier.py` | Écrit `chantier.txt`, les commandes qui bâtissent le banc d'essai. |
 | `MfEncoder.cs` | Encodeur MP4 (WinRT, sans ffmpeg), repris de la source d'AXIONENGINE ; à compiler avec le `csc` de Windows (voir la BDC). Sorties dans `build/`, ignoré par Git. |
 | `scan_mixins_jei.py` | Liste les mixins d'un dossier `mods/` qui visent un mod donné (par défaut JEI). Ne modifie rien. |

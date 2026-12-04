@@ -72,12 +72,35 @@ def metriques(dossier: Path) -> None:
             print(f"{nom} = {m.get('value')} {m.get('unit', '')}")
 
 
+def gestionnaires(dossier: Path) -> None:
+    """Le releve de C-06 (ADR-098) : ce qui a ete lu, et ce qui reste inconnu."""
+    releves = sorted(dossier.glob('rfx-events-*.json'))
+    if not releves:
+        print("== aucun releve des gestionnaires d'evenements")
+        return
+    for releve in releves:
+        donnees = json.loads(releve.read_text(encoding='utf-8'))
+        chaines = donnees.get('events', [])
+        tous = [g for chaine in chaines for g in chaine['handlers']]
+        print(f"== {releve.name} : echec = {donnees.get('failure')}")
+        print(f"{len(chaines)} type(s), {len(tous)} gestionnaire(s), "
+              f"{sum(g['owner'] == 'unknown' for g in tous)} sans mod, "
+              f"{sum(g['target'] == 'unknown' for g in tous)} sans cible, "
+              f"{sum(g['priority'] is None for g in tous)} sans priorite, "
+              f"{sum(not c['handlers'] for c in chaines)} type(s) sans gestionnaire")
+        for chaine in sorted(chaines, key=lambda c: -len(c['handlers']))[:10]:
+            mods = {g['owner'] for g in chaine['handlers']}
+            print(f"  {chaine['type']} : {len(chaine['handlers'])} gestionnaire(s), "
+                  f"{len(mods)} proprietaire(s)")
+
+
 def main() -> None:
     dossier = Path(sys.argv[1])
     resume_json(dossier)
     journal_pilote(dossier)
     lignes_rfx(dossier)
     crashs(dossier)
+    gestionnaires(dossier)
     if '--metriques' in sys.argv:
         metriques(dossier)
     if '--chat' in sys.argv:
