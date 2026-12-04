@@ -188,7 +188,7 @@ Commandes de vérification :
 ```bash
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ./gradlew clean build artifactVerify
-./gradlew runGameTestServer   # puis relire run/logs/debug.log
+./gradlew runGameTestServer   # puis relire run-gametest/logs/debug.log
 ```
 
 ---
