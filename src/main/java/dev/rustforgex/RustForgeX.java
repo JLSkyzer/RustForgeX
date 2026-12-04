@@ -260,7 +260,8 @@ public class RustForgeX {
         Map<String, String> versions =
                 IncidentDump.versions(MCPVersion.getMCVersion(), forgeVersion, ownVersion());
         LOGGER.debug("Versions reprises dans les dumps d'incident : {}", versions);
-        RfxRuntime runtime = RfxRuntime.start(root, clientSide, forgeVersion, versions);
+        RfxRuntime runtime = RfxRuntime.start(
+                root, clientSide, forgeVersion, versions, new ForgeModSource());
         // Toutes les gardes, celle du démarrage comprise : leurs compteurs sont des
         // métriques (PARTIE 4.19), et `telemetry.enabled` décide si elles chronomètrent.
         runtime.attachHooks(java.util.List.of(startupGuard, discoveryGuard, commandsGuard,

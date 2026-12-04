@@ -270,6 +270,40 @@ class FoundationsTest {
         return found;
     }
 
+    /**
+     * Les fichiers hors de {@code forge/} qui importent encore l'API de Forge (écart à P-11
+     * consigné dans ADR-001). La liste ne peut que raccourcir : un nouvel import hors de
+     * {@code forge/} échoue ici, et un fichier libéré doit en sortir.
+     */
+    private static final Set<String> FORGE_IMPORTS_OUTSIDE_C01 = Set.of(
+            "RustForgeX.java",
+            "bench/CommandTiming.java",
+            "bench/CraftingSweep.java",
+            "bench/DigestRecorder.java",
+            "bench/MacroRecorder.java",
+            "bench/ModMachines.java",
+            "bench/MovingWindow.java",
+            "bench/TelemetryCost.java");
+
+    @Test
+    @DisplayName("l'API de Forge n'entre dans aucun nouveau fichier hors de forge/ (P-11)")
+    void forgeImportsDoNotSpreadOutsideC01() throws IOException {
+        Path base = root().resolve("src/main/java/dev/rustforgex");
+        Set<String> found = new HashSet<>();
+        try (Stream<Path> stream = Files.walk(base)) {
+            for (Path file : stream.filter(f -> f.toString().endsWith(".java")).toList()) {
+                String name = base.relativize(file).toString().replace('\\', '/');
+                if (!name.startsWith("forge/") && Files.readAllLines(file, StandardCharsets.UTF_8)
+                        .stream().anyMatch(l -> l.startsWith("import net.minecraftforge.")
+                                || l.startsWith("import static net.minecraftforge."))) {
+                    found.add(name);
+                }
+            }
+        }
+        assertEquals(new java.util.TreeSet<>(FORGE_IMPORTS_OUTSIDE_C01),
+                new java.util.TreeSet<>(found));
+    }
+
     @Test
     @DisplayName("T-005 : aucun crate ne dépend d'une couche supérieure à la sienne (INV-13)")
     void noCrateDependsOnAHigherLayer() throws IOException {

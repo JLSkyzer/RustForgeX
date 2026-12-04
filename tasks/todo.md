@@ -1491,7 +1491,8 @@ l'état réel de chacun ; `ADR-010` (licence) était écrit.
   `zfastnoise`) ; noyau `climate_tree` prouvé et chronométré hors jeu, rien d'activé ; la
   plus grande part de l'écart s'obtient en Java à plat ; **décision de Killian (2026-12-04)** :
   consigner sans rien changer, reprendre la dette `PlatformAdapter` (IF-10)
-- [ ] `PlatformAdapter` (IF-10) non matérialisé, et des imports Forge hors de `forge/` :
+- [ ] `PlatformAdapter` (IF-10) non matérialisé, et des imports Forge hors de `forge/`
+      (liste figée par `FoundationsTest`, `ModOwnerResolver` sorti le 2026-12-04) :
       écart consigné dans ADR-001 ; le critère « portage par C-01 seul » n'est pas tenu
 
 ---

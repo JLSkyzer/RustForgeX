@@ -1,6 +1,7 @@
 package dev.rustforgex.instrument;
 
 import dev.rustforgex.bridge.NativeBridge;
+import dev.rustforgex.forge.ModSource;
 import dev.rustforgex.launch.RfxClassTransformer;
 
 /**
@@ -34,16 +35,18 @@ final class InstrumentationLink {
      * @param bridge pont vers le runtime natif
      * @param handle handle du runtime, déjà initialisé
      * @param clientSide {@code true} côté client
+     * @param mods inventaire du chargeur, pour attribuer les classes
      * @return le registre installé, pour ses compteurs
      */
-    static ProbeRegistry arm(NativeBridge bridge, long handle, boolean clientSide) {
+    static ProbeRegistry arm(
+            NativeBridge bridge, long handle, boolean clientSide, ModSource mods) {
         if (!RfxClassTransformer.installed()) {
             // La classe est chargeable, mais ModLauncher n'a jamais réclamé nos cibles :
             // le transformateur n'est pas enregistré. Armer réussirait sans rien
             // produire, et le mod annoncerait une instrumentation qui ne sonde rien.
             return null;
         }
-        ProbeRegistry registry = new ProbeRegistry(bridge, handle, new ModOwnerResolver(), clientSide);
+        ProbeRegistry registry = new ProbeRegistry(bridge, handle, new ModOwnerResolver(mods), clientSide);
         RfxClassTransformer.arm(registry);
         return registry;
     }

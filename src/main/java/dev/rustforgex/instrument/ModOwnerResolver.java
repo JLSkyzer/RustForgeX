@@ -1,12 +1,10 @@
 package dev.rustforgex.instrument;
 
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.forgespi.language.IModFileInfo;
-import net.minecraftforge.forgespi.language.IModInfo;
+import dev.rustforgex.forge.ModSource;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Attribution d'une classe au mod qui la fournit (DM-01, champ {@code owner_id}).
@@ -14,8 +12,8 @@ import java.util.Map;
  * <p>Composant : C-04. Cahier des charges : PARTIE 4.1. Invariant : INV-12.
  * Maturité : {@code STABLE}.
  *
- * <p>La correspondance est construite à partir de la liste des mods de Forge, jamais
- * d'une règle écrite à la main. C'est ce qui la garde compatible avec INV-12 : aucun
+ * <p>La correspondance est construite à partir de la liste des mods du chargeur
+ * ({@link ModSource}), jamais d'une règle écrite à la main. C'est ce qui la garde compatible avec INV-12 : aucun
  * nom de mod n'apparaît dans ce code, et {@code minecraft} comme {@code forge} sont
  * découverts par le même chemin que n'importe quel autre mod. Le résultat sert
  * uniquement d'étiquette dans le {@code WorkId} — aucune décision du moteur n'en
@@ -40,10 +38,18 @@ public final class ModOwnerResolver {
      */
     private volatile Map<String, String> packageToMod;
 
-    /** Construit un résolveur qui bâtira sa table au premier usage. */
-    public ModOwnerResolver() {
-        // La liste des mods n'existe pas encore à la construction : la table est
-        // bâtie paresseusement, au premier appel utile.
+    private final ModSource mods;
+
+    /**
+     * Construit un résolveur qui bâtira sa table au premier usage.
+     *
+     * <p>La liste des mods n'existe pas forcément à la construction : la table est bâtie
+     * paresseusement, au premier appel utile.
+     *
+     * @param mods l'inventaire du chargeur
+     */
+    public ModOwnerResolver(ModSource mods) {
+        this.mods = Objects.requireNonNull(mods, "mods");
     }
 
     /**
@@ -92,30 +98,22 @@ public final class ModOwnerResolver {
         // et le second écrasera le premier sans conséquence. Un verrou coûterait plus
         // que cette redondance improbable.
         table = build();
-        packageToMod = table;
+        // Un inventaire encore vide (le chargeur n'a pas dressé sa liste) n'est pas
+        // retenu : tout serait `unknown` pour le reste de la partie.
+        if (!table.isEmpty()) {
+            packageToMod = table;
+        }
         return table;
     }
 
-    /** Construit la table à partir de la liste des mods de Forge. */
-    private static Map<String, String> build() {
+    /** Construit la table à partir de l'inventaire. */
+    private Map<String, String> build() {
         Map<String, String> table = new HashMap<>();
-        ModList mods = ModList.get();
-        if (mods == null) {
-            // Appelé avant que Forge n'ait dressé sa liste : tout sera `unknown`, et
-            // la table sera rebâtie au prochain appel.
-            return Map.of();
-        }
-
-        for (IModFileInfo fileInfo : mods.getModFiles()) {
-            List<IModInfo> declared = fileInfo.getMods();
-            if (declared.isEmpty()) {
-                continue;
-            }
-            // Un fichier peut déclarer plusieurs mods ; le premier fait foi, faute
-            // d'un moyen de départager les paquets entre eux.
-            String modId = declared.get(0).getModId();
-            for (String packageName : fileInfo.getFile().getSecureJar().getPackages()) {
-                table.putIfAbsent(packageName, modId);
+        // Un fichier qui déclare plusieurs mods ne donne ses paquets qu'au premier ; un
+        // paquet revendiqué deux fois reste au premier, faute d'un moyen de départager.
+        for (ModSource.RawMod mod : mods.mods()) {
+            for (String packageName : mod.packages()) {
+                table.putIfAbsent(packageName, mod.modId());
             }
         }
         return Map.copyOf(table);

@@ -141,7 +141,8 @@ public final class RfxRuntime {
             boolean observeOnly,
             NativeBridge bridge,
             boolean clientSide,
-            Map<String, String> versions) {
+            Map<String, String> versions,
+            ModSource mods) {
         this.root = root;
         // Avant tout le reste : un incident peut survenir dès le premier tick, et le
         // relevé des métriques qu'il déclenche tolère un runtime incomplet.
@@ -198,7 +199,7 @@ public final class RfxRuntime {
             bridge.profilerStart(report.handle());
         }
         this.instrumentation =
-                Instrumentation.arm(live ? bridge : null, report.handle(), clientSide);
+                Instrumentation.arm(live ? bridge : null, report.handle(), clientSide, mods);
 
         // Sans cet appel, le bytecode injecté s'exécute et sort à sa première ligne :
         // `RfxProbes.enter` teste le puits avant tout, et un puits nul rend chaque
@@ -256,11 +257,13 @@ public final class RfxRuntime {
      * @param clientSide {@code true} côté client, {@code false} côté serveur dédié
      * @param forgeVersion version rapportée par Forge, pour FM-01
      * @param versions versions de l'installation, reprises dans les dumps d'incident
+     * @param mods inventaire du chargeur
      * @return l'instance démarrée
      */
     public static synchronized RfxRuntime start(
-            Path root, boolean clientSide, String forgeVersion, Map<String, String> versions) {
-        return start(root, loadConfiguration(root), clientSide, forgeVersion, versions);
+            Path root, boolean clientSide, String forgeVersion, Map<String, String> versions,
+            ModSource mods) {
+        return start(root, loadConfiguration(root), clientSide, forgeVersion, versions, mods);
     }
 
     /**
@@ -286,11 +289,12 @@ public final class RfxRuntime {
      * @param clientSide {@code true} côté client
      * @param forgeVersion version rapportée par Forge, pour FM-01
      * @param versions versions de l'installation, reprises dans les dumps d'incident
+     * @param mods inventaire du chargeur
      * @return l'instance démarrée
      */
     public static synchronized RfxRuntime start(
             Path root, Configuration configuration, boolean clientSide, String forgeVersion,
-            Map<String, String> versions) {
+            Map<String, String> versions, ModSource mods) {
         // FM-01 : une version de Forge hors plage n'empêche pas le jeu de tourner ;
         // elle interdit toute transformation (E-1001, mode observation seule).
         boolean observeOnly = !ForgeVersions.isSupported(forgeVersion);
@@ -310,7 +314,7 @@ public final class RfxRuntime {
 
         instance = new RfxRuntime(
                 root, configuration, report, observeOnly, NativeBridge.real(), clientSide,
-                versions);
+                versions, mods);
         return instance;
     }
 
