@@ -17,16 +17,13 @@ charges, PARTIE 23.
 Cibles natives visées : `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`,
 `aarch64-unknown-linux-gnu` (best effort).
 
-> Le workspace Rust (`crates/`, `Cargo.toml`, `rust-toolchain.toml`) n'existe pas
-> encore : il est créé au début du jalon M0. Les commandes `cargo` ci-dessous ne
-> s'appliquent qu'à partir de là.
-
 ## Organisation du build
 
-Gradle est le **point d'entrée unique**. La tâche `:buildNative` appellera `cargo` pour
-chaque cible activée ; les artefacts natifs seront copiés dans
-`src/main/resources/natives/<os>-<arch>/` avec leur fichier `.sha256`, puis empaquetés
-dans le JAR.
+Gradle est le **point d'entrée unique**. La tâche `buildNative` appelle `cargo` pour la
+plateforme de la machine qui construit ; le natif est copié dans
+`src/main/resources/natives/<os>-<arch>/` avec son fichier `.sha256`, puis empaqueté dans
+le JAR. Le build produit **deux** JAR dans `build/libs/` : le mod et son transformateur de
+lancement (voir [`INSTALLATION.md`](INSTALLATION.md)).
 
 ## Commandes
 
@@ -51,8 +48,11 @@ cargo fmt --check
 rustup target add x86_64-unknown-linux-gnu
 cargo check --target x86_64-unknown-linux-gnu
 
-# build complet du JAR (natif de la plateforme hôte inclus)
+# build complet des JAR (natif de la plateforme hôte inclus)
 ./gradlew build
+
+# contrôle du contenu des JAR et écriture de SHA256SUMS
+./gradlew artifactVerify
 ```
 
 Le premier build télécharge et décompile Minecraft : comptez plusieurs minutes et

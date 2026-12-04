@@ -20,20 +20,20 @@ se comporter exactement comme sans le mod.
 
 ## État de maturité
 
-> **M0 (Bootstrap) — composants livrés, jalon en cours de clôture.**
+> **Développement en cours : jalon M4 (exécution sûre).** M0 est clos ; M1, M2 et M3 sont
+> clos avec réserves.
 >
-> Le mod se charge dans Minecraft, extrait et vérifie sa bibliothèque native, mesure
-> la machine et expose `/rfx status`. **Il ne transforme rien** : c'est précisément ce
-> qu'attend ce jalon. Aucun benchmark n'a encore été exécuté, donc aucun gain n'est
-> annoncé.
+> Le mod se charge dans Minecraft, observe les méthodes du jeu et des mods, les analyse,
+> calcule des décisions et les explique (`/rfx why`). **Il ne change rien à la logique du
+> jeu** : aucune décision n'est appliquée, et aucun gain n'est annoncé.
 
 Progression détaillée : [`tasks/todo.md`](tasks/todo.md) · état pour un agent
 reprenant le projet : [`docs/AGENT.md`](docs/AGENT.md).
 
 ## Installation
 
-Non disponible : aucun JAR n'a encore été publié. La procédure sera décrite dans
-`INSTALLATION.md` à la première release (jalon M0).
+Aucune version n'a été publiée. Les JAR se construisent depuis les sources, puis
+s'installent selon [`INSTALLATION.md`](INSTALLATION.md).
 
 ## Construire depuis les sources
 
@@ -55,11 +55,13 @@ Prérequis et commandes complètes : [`BUILDING.md`](BUILDING.md).
 | [`SECURITY.md`](SECURITY.md) | modèle de menace, unsafe, SBOM |
 | [`BUILDING.md`](BUILDING.md) | prérequis, commandes, dépannage de build |
 | [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) | symptômes courants, causes, actions |
+| [`INSTALLATION.md`](INSTALLATION.md) | installer, vérifier, désinstaller |
+| [`COMPATIBILITY.md`](COMPATIBILITY.md) | comportement face aux autres mods, verdicts, limites |
+| [`BENCHMARKS.md`](BENCHMARKS.md) | métriques, méthode de mesure |
+| [`RELEASING.md`](RELEASING.md) | processus de release et ce qui lui manque |
 
-Les documents `INSTALLATION.md`, `COMPATIBILITY.md`, `BENCHMARKS.md`,
-`RELEASING.md` et `RUST_MOD_SDK.md` sont exigés par la PARTIE 27.1 du cahier des charges
-et seront rédigés au jalon où leur contenu devient réel — jamais avant, pour ne pas
-documenter des fonctionnalités inexistantes.
+`RUST_MOD_SDK.md`, exigé par la PARTIE 27.1 du cahier des charges, sera rédigé avec le SDK
+(jalon M8) : jamais avant, pour ne pas documenter des fonctionnalités inexistantes.
 
 ## Licence
 

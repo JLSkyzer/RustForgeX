@@ -13,7 +13,8 @@ C-27, C-45, C-03, C-02, C-37, C-01, C-38 (`/rfx status`), C-40 (build natif, CI,
 artifact-verify). 57 tests Java, 47 tests Rust. Vérifié en jeu : démarrage, sonde,
 arrêt propre, connexion client/serveur.
 
-Reste à faire à la première release : `INSTALLATION.md`, `RELEASING.md`.
+`INSTALLATION.md` et `RELEASING.md` écrits le 2026-12-04, avec `COMPATIBILITY.md` ;
+`README.md` et `BUILDING.md`, restés au M0, remis à jour.
 
 ---
 
