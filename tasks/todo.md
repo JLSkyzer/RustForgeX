@@ -1484,13 +1484,12 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         (poste partagé, charge non relevée) : 225 à 295 s pour 11,3 à 14,8 s de travail, dont
         10,2 à 11,7 s de processeur ; la durée suit le budget. Ni les 482 s ni une lecture
         inachevée ne se sont reproduits
-  - [ ] Hiérarchie gardée d'un lancement à l'autre (2026-12-04, ADR-100, `hierarchy.bin`) :
-        écrite et testée hors jeu. Essai 1 en jeu (2026-12-04, 20:48) : empreinte calculée
-        en 35 s, tous modules reconnus ; 168 222 classes lues, 457 s empreinte comprise
-        (23,2 s de travail, 14,3 s de processeur) ; `hierarchy.bin` écrit, 1,76 Mo ; aucune
-        erreur de RUSTFORGE-X au journal ; essai interrompu à 21:00 (arrêt de la session),
-        instance restaurée à 22:28. Reste l'essai 2 (reprise du cache et durée), puis
-        retirer `hierarchy.bin` de l'instance
+  - [x] Hiérarchie gardée d'un lancement à l'autre (2026-12-04, ADR-100, `hierarchy.bin`),
+        vue en jeu sur deux essais : lue et écrite en 457 s, puis reprise en 62 s dont 36 s
+        d'empreinte (1,7 s de processeur contre 14,3 s). Un couple d'essais
+  - [ ] Accroche de fin de tick à 16,2 ms au second de ces essais (surtout hors processeur,
+        analyse jamais détentrice du verrou) : cause non établie, à surveiller aux essais
+        suivants
   - [x] Gouverneur du profileur (essais du 2026-12-03) : session coupée sans extinction
         (ADR-083), `THROTTLED` échantillonne (ADR-084, vu en jeu), dépassement soutenu
         (ADR-085, décision de Killian, vu en jeu), `rfx.profiler.level` publié
