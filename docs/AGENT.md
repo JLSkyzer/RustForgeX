@@ -22,7 +22,8 @@ vérification dynamique du déterminisme de C-13 (ADR-086, T-223), celle des acc
 (ADR-090, T-205) et le cache de résultats de C-32 (ADR-087, T-381). Côté diagnostics, les
 panics du vidage et de l'enregistrement des sondes et le passage en `HALTED` sont consignés
 (ADR-091, T-411 reste partiel). Les applicateurs Java de monde
-sont écrits et appelés par personne (`commit/`, ADR-097). Reste
+(`commit/`, ADR-097) et les captures de blocs et d'entités (`snapshot/`, ADR-099) sont
+écrits et appelés par personne ; IF-05 et IF-06 ne sont pas branchées. Reste
 hors de portée sans Killian : la première transformation réelle
 (T-316), que Killian a choisi le 2026-12-04 de ne pas engager avant qu'une mesure désigne un
 noyau qui rapporte. Killian a choisi la **voie A** (noyaux écrits à la main, ADR-081) ; `crates/rfx-kernels`

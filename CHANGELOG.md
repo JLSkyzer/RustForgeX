@@ -22,7 +22,9 @@ transformé en rien.
 #### Ajouté
 
 - GameTests du dépôt (`src/gametest`), dans un monde plat effacé avant chaque passage
-  (`run-gametest/`) : applicateurs de C-22 et relevé de C-06.
+  (`run-gametest/`) : applicateurs de C-22, captures de C-19 et relevé de C-06.
+- C-19 côté Java : captures en lecture seule d'une boîte de blocs et d'un ensemble
+  d'entités, sans chargement de chunk (ADR-099) : appelées par personne.
 - C-06 étape 2 : `/rfx report` écrit la chaîne des gestionnaires de chaque événement vu
   (ordre, priorité, mod), en lecture seule (ADR-098).
 - C-22 côté Java : applicateurs de bloc, de tick programmé et de chunk à sauvegarder,

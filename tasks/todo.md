@@ -1393,8 +1393,12 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
   - [ ] T-316 : première transformation réelle d'une partie,
         **accord de Killian requis**
 - [x] C-19 Snapshot, côté Rust — T-280..T-284 (ADR-079) : budget par tick, refus sans attente,
-      aucun chunk forcé, péremption par `EpochTable`. 10 mutants sur 10 tués. Capture Java à faire
-      avec le premier applicateur
+      aucun chunk forcé, péremption par `EpochTable`. 10 mutants sur 10 tués
+  - [x] Capture Java (2026-12-04, ADR-099, `dev.rustforgex.snapshot`) : boîte de blocs et
+        ensemble d'entités, en lecture seule, aucun chunk chargé ; appelée par personne
+  - [ ] IF-05 (mémoire native, epoch, budget), `CHUNK_META`, `PARAMS_ONLY` et
+        `rfx.snapshot.*`, avec le premier déport ; acceptation « 2 000 entités sous 200 µs »
+        à mesurer
 - [x] C-13, vérification dynamique, côté Rust — T-223 (ADR-086, 2026-12-03) :
       `rfx_validate::determinism`, 32 exécutions identiques sur les mêmes entrées, divergence
       définitive par empreinte, faits statiques jamais relevés. Non alimentée : attend une

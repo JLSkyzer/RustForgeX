@@ -13,8 +13,8 @@ import net.minecraft.world.ticks.TickPriority;
  * Le monde d'un serveur, vu par les applicateurs.
  *
  * <p>Composant : C-22. Décision : ADR-097. Maturité : {@code EXPERIMENTAL}.
- * <strong>Compilé, jamais exécuté</strong> : l'exercer serait appliquer des commandes au
- * jeu, ce qui attend un accord explicite (ADR-073).
+ * <strong>Exécuté dans le seul monde jetable des GameTests</strong> : appliquer des
+ * commandes à une partie attend un accord explicite (ADR-073, ADR-097).
  */
 public final class ServerLevelPort implements WorldPort {
 
