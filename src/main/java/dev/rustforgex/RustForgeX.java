@@ -212,6 +212,11 @@ public class RustForgeX {
                         + "non rattachée à un mod ({}%).",
                 registry.requested(), registry.unattributed(),
                 String.format(java.util.Locale.ROOT, "%.1f", registry.unknownOwnerPct()));
+        if (registry.disabled() > 0L) {
+            LOGGER.info("RUSTFORGE-X : {} méthodes laissées sans sonde par overrides.disable, "
+                    + "elles ne sont pas observées ; le jeu n'en est pas affecté.",
+                    registry.disabled());
+        }
     }
 
     /** Garde d'accroche dont la désactivation est consignée dans {@code crash/}. */
