@@ -587,6 +587,47 @@ tasks.register('artifactVerify') {
                     "${presents.size()} entrees, ${natifs.size()} natif(s) empreint(s)).")
         }
 
+        // PARTIE 25.4 : la version du manifeste est celle du projet et, sur un tag, celle
+        // du tag.
+        ['jar', 'launchJar'].each { tache ->
+            var archive = tasks.named(tache, Jar).get().archiveFile.get().asFile
+            var version = new java.util.jar.JarFile(archive).withCloseable { jar ->
+                jar.manifest.mainAttributes.getValue('Implementation-Version')
+            }
+            if (version != mod_version) {
+                throw new GradleException("${archive.name} : version du manifeste ${version}, " +
+                        "version du projet ${mod_version}")
+            }
+        }
+        if (System.getenv('GITHUB_REF_TYPE') == 'tag'
+                && System.getenv('GITHUB_REF_NAME') != "v${mod_version}".toString()) {
+            throw new GradleException("Tag ${System.getenv('GITHUB_REF_NAME')} different de " +
+                    "la version du projet ${mod_version} (PARTIE 25.4)")
+        }
+
+        // PARTIE 25.4 : chaque bibliotheque embarquee dans la bibliotheque native figure
+        // dans NOTICE, pour les trois cibles livrees.
+        var notice = file('NOTICE').readLines('UTF-8')
+        var oubliees = new TreeSet<String>()
+        ['x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu']
+                .each { cible ->
+            var sortie = providers.exec {
+                commandLine 'cargo', 'tree', '--locked', '-p', 'rfx-ffi',
+                        '-e', 'normal,no-proc-macro', '--target', cible,
+                        '--prefix', 'none', '--format', '{p}'
+            }.standardOutput.asText.get()
+            sortie.readLines().findAll { !it.isBlank() }.each { ligne ->
+                var nom = ligne.tokenize(' ')[0]
+                if (!nom.startsWith('rfx-') && !notice.any { it.startsWith("  ${nom} ") }) {
+                    oubliees << nom
+                }
+            }
+        }
+        if (!oubliees.isEmpty()) {
+            throw new GradleException("Bibliotheques embarquees absentes de NOTICE " +
+                    "(PARTIE 25.4) : ${oubliees.join(', ')}")
+        }
+
         // PARTIE 25.2 : une release publie SHA256SUMS. Le produire a chaque
         // verification evite qu'il soit oublie, ou calcule a la main le jour du tag.
         var fichier = layout.buildDirectory.file('libs/SHA256SUMS').get().asFile

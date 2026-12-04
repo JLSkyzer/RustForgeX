@@ -13,6 +13,9 @@ transformé en rien.
 
 #### Modifié
 
+- C-40 : `artifactVerify` contrôle la version du manifeste (et le tag) et la présence dans
+  `NOTICE` de chaque bibliothèque embarquée ; `NOTICE` en omettait quatre
+  (`crossbeam-deque`, `crossbeam-epoch`, `crossbeam-utils`, `windows_x86_64_msvc`).
 - `[overrides] disable` coupe aussi l'observation : aucune sonde sur ce qu'il vise,
   métrique `rfx.instr.methods_disabled` (ADR-096).
 

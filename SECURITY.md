@@ -70,11 +70,12 @@ Le projet limite volontairement ses dépendances. À ce jalon :
 | `jni` | types et conventions d'appel JNI | MIT ou Apache-2.0 |
 | `xxhash-rust` | hachage des identifiants d'unités de travail ; somme de contrôle de `workload.db` (ADR-048) | BSL-1.0 |
 | `bumpalo` | arène des tâches de l'ordonnanceur ; seules ses allocations faillibles sont utilisées (ADR-047) | MIT ou Apache-2.0 |
-| `crossbeam-deque` | files à vol de travail de l'ordonnanceur (ADR-044) ; pas encore liée à la bibliothèque native | MIT ou Apache-2.0 |
+| `crossbeam-deque` | files à vol de travail de l'ordonnanceur (ADR-044)  ; entraîne `crossbeam-epoch` et `crossbeam-utils` | MIT ou Apache-2.0 |
 
 Ces dépendances en entraînent d'autres, transitives. La liste **complète** de ce que
 la bibliothèque native embarque, avec la licence de chaque composant, est tenue dans
-[`NOTICE`](NOTICE) ; elle se régénère par `cargo tree -p rfx-ffi -e normal`. Toutes
+[`NOTICE`](NOTICE) ; elle se régénère par `cargo tree -p rfx-ffi -e normal,no-proc-macro`, et
+`./gradlew artifactVerify` échoue si un composant n'y figure pas. Toutes
 sont sous licence permissive compatible avec Apache 2.0 (MIT, Apache-2.0, BSL-1.0,
 BSD-2-Clause, Unlicense). Cette table ne nommait que trois dépendances quand la
 bibliothèque en embarquait une vingtaine, dont `xxhash-rust`, absente.

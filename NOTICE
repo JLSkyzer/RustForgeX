@@ -18,7 +18,8 @@ nor endorsed by, Mojang Studios or Microsoft.
 ---
 
 Third-party software embedded in the native library (rfx_native), as reported by
-`cargo tree -p rfx-ffi -e normal`. Build-time procedural macros are not embedded and are
+`cargo tree -p rfx-ffi -e normal,no-proc-macro` for the three shipped targets and checked by
+`./gradlew artifactVerify`. Build-time procedural macros are not embedded and are
 not listed. Each component's license text is distributed with its source on crates.io.
 
   bumpalo          MIT OR Apache-2.0
@@ -29,6 +30,9 @@ not listed. Each component's license text is distributed with its source on crat
   ciborium-io      Apache-2.0
   ciborium-ll      Apache-2.0
   combine          MIT
+  crossbeam-deque  MIT OR Apache-2.0
+  crossbeam-epoch  MIT OR Apache-2.0
+  crossbeam-utils  MIT OR Apache-2.0
   half             MIT OR Apache-2.0
   jni              MIT / Apache-2.0
   jni-sys          MIT OR Apache-2.0
@@ -39,6 +43,7 @@ not listed. Each component's license text is distributed with its source on crat
   thiserror        MIT OR Apache-2.0
   windows-sys      MIT OR Apache-2.0
   windows-targets  MIT OR Apache-2.0
+  windows_x86_64_msvc  MIT OR Apache-2.0
   xxhash-rust      BSL-1.0
   zerocopy         BSD-2-Clause OR Apache-2.0 OR MIT
 

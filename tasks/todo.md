@@ -397,8 +397,9 @@ condition posée pour brancher le transformateur est levée.
 - [x] C-40 : `artifactVerify` contrôle désormais **les deux** artefacts — entrées
       autorisées, absence de classe de test, entrées obligatoires du JAR de lancement,
       empreintes des natifs — et écrit `SHA256SUMS` (PARTIE 25.2)
-- [~] Reste de C-40 : version du manifeste égale au tag, plage de taille attendue,
-      licences des dépendances dans NOTICE (PARTIE 25.4)
+- [~] Reste de C-40 : version du manifeste égale à celle du projet (et au tag) et
+      licences des dépendances embarquées dans NOTICE vérifiées par `artifactVerify`
+      (2026-12-04) ; plage de taille attendue (PARTIE 25.4) : à fixer à la première release
 
 ### Étape F — C-06 Event Observer — T-150..T-154
 
