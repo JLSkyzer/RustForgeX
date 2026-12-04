@@ -9,6 +9,8 @@ import dev.rustforgex.bridge.NativeBridge;
 import dev.rustforgex.instrument.ProbeSink;
 import dev.rustforgex.config.Configuration;
 import dev.rustforgex.diag.ErrorCode;
+import dev.rustforgex.diag.HaltWatch;
+import dev.rustforgex.diag.Incident;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,6 +20,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -174,6 +178,26 @@ class NativeIntegrationTest {
             long second = bridge.init(configuration.toNativeCbor());
             assertEquals(-ErrorCode.DOUBLE_INIT.number(), second,
                     "la double initialisation doit être refusée avec E-1004");
+
+            // --- T-411, R-523 : dix panics arrêtent le runtime, et HaltWatch le voit --
+            // Ce que HaltWatch suppose du binaire réel : l'état « HALTED », le compteur
+            // de panics, et un statut encore lisible après l'arrêt.
+            List<Incident> halts = new ArrayList<>();
+            HaltWatch watch = new HaltWatch(() -> {
+                try {
+                    return status(bridge, handle);
+                } catch (CborReader.InvalidCbor e) {
+                    throw new IllegalStateException(e);
+                }
+            }, Runnable::run, halts::add);
+            for (int panics = 2; panics <= 10; panics++) {
+                assertEquals(List.of(), halts, "pas d'arrêt avant la dixième panic");
+                assertEquals(-ErrorCode.PANIC_CAUGHT.number(), bridge.panicTest(handle));
+                watch.afterPanic();
+            }
+            assertEquals(1, halts.size(), "la dixième panic arrête le runtime");
+            assertEquals(Incident.Kind.RUNTIME_HALTED, halts.get(0).kind());
+            assertEquals(10, halts.get(0).occurrences());
         } finally {
             assertEquals(0, bridge.shutdown(handle), "l'arrêt doit réussir");
         }
