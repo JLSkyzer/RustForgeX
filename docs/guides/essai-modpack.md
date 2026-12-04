@@ -34,7 +34,8 @@ l'instance** et jouer sur un monde qu'on peut perdre.
    - `/rfx why` pour les **trois premières** lignes : **cliquer sur le nom** de l'unité
      dans `/rfx top` inscrit la commande complète dans la barre de saisie, il suffit de
      valider ;
-   - `/rfx report` : écrit un rapport dans `rustforgex\reports\`.
+   - `/rfx report` : écrit un rapport dans `rustforgex\reports\`, et à côté la liste des
+     gestionnaires d'événements (`rfx-events-*.json`).
 4. Continuer à jouer jusqu'à 45 minutes, puis **quitter proprement** : menu → Sauvegarder
    et quitter, puis Quitter le jeu. C'est à l'arrêt que la base des unités est écrite.
 
