@@ -34,7 +34,8 @@ reproduites sont une rafale unique au montage du chantier d'essai.
 Nuit du 2026-12-03 au 04 : le verrou du runtime est instrumenté
 (`rfx.tick.wait_overrun{holder=…}`, `rfx.lock.long_holds`, `rfx.lock.worst_hold_ns`) ; le choix
 des racines de l'analyse, qui le tenait au-delà du budget, ne trie plus toutes les unités et se
-mène par tranches.
+mène par tranches. Les dépassements dus au travail seul sont rangés selon le temps processeur du
+fil de jeu (`rfx.tick.work_overrun{where=on_cpu|off_cpu}`), non encore lu en jeu.
 
 Soirée du 2026-12-03 : `rfx.compat.conflicting_transformers` publié et vu en jeu ; étalonnage
 A/A lu en jeu sur trois essais automatisés (92 comparaisons, 3 faux gains) ; démarrage à chaud
