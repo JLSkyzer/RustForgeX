@@ -2,6 +2,7 @@ package dev.rustforgex.instrument;
 
 import dev.rustforgex.bridge.NativeBridge;
 import dev.rustforgex.forge.ModSource;
+import java.util.List;
 
 /**
  * C-04, côté jeu : armement du transformateur et suivi de son activité (ADR-017).
@@ -46,15 +47,17 @@ public final class Instrumentation {
      * @param handle handle du runtime
      * @param clientSide {@code true} côté client
      * @param mods inventaire du chargeur, pour attribuer les classes
+     * @param disabled sélecteurs de {@code overrides.disable}
      * @return l'état obtenu, jamais {@code null}
      */
     public static Instrumentation arm(
-            NativeBridge bridge, long handle, boolean clientSide, ModSource mods) {
+            NativeBridge bridge, long handle, boolean clientSide, ModSource mods,
+            List<String> disabled) {
         if (bridge == null) {
             return new Instrumentation(State.RUNTIME_INACTIVE, null);
         }
         try {
-            ProbeRegistry registry = InstrumentationLink.arm(bridge, handle, clientSide, mods);
+            ProbeRegistry registry = InstrumentationLink.arm(bridge, handle, clientSide, mods, disabled);
             if (registry == null) {
                 return new Instrumentation(State.PLUGIN_NOT_INSTALLED, null);
             }

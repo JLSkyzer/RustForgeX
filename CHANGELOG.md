@@ -11,6 +11,11 @@ Versionnement : cahier des charges, PARTIE 25.1.
 Le socle d'exécution sûre est écrit côté Rust **sans rien activer** (ADR-073). Le jeu n'est
 transformé en rien.
 
+#### Modifié
+
+- `[overrides] disable` coupe aussi l'observation : aucune sonde sur ce qu'il vise,
+  métrique `rfx.instr.methods_disabled` (ADR-096).
+
 #### Ajouté
 
 - C-38 hors ligne : `rfx-cli inspect`, `explain` et `bench-report`, en lecture seule

@@ -129,6 +129,7 @@ ticks non instrumentés. **Une mesure prime sur une estimation** (R-770).
 | `rfx.instr.methods_probed` | counter | — | Méthodes portant effectivement une sonde |
 | `rfx.instr.transform_failures` | counter | — | Transformations abandonnées, classe rendue intacte (FM-09) |
 | `rfx.instr.probes_requested` | counter | — | Identifiants de sonde demandés au natif |
+| `rfx.instr.methods_disabled` | counter | — | Méthodes laissées sans sonde par `overrides.disable` |
 
 `classes_missed` mérite une lecture : une classe ne se charge qu'une fois, et celles qui
 traversent le transformateur avant son armement ne repasseront jamais. La métrique dit

@@ -194,7 +194,8 @@ public final class RfxRuntime {
             bridge.profilerStart(report.handle());
         }
         this.instrumentation =
-                Instrumentation.arm(live ? bridge : null, report.handle(), clientSide, mods);
+                Instrumentation.arm(live ? bridge : null, report.handle(), clientSide, mods,
+                        configuration.getSelectors("overrides.disable"));
         if (instrumentation.registry() != null) {
             instrumentation.registry().onNativeError(panicsFrom("workloadRegister"));
         }
@@ -402,7 +403,8 @@ public final class RfxRuntime {
                         instr.armed(), instr.classesSeen(), instr.classesMissed(),
                         instr.methodsProbed(), instr.transformFailures(),
                         registry == null ? 0L : registry.requested(),
-                        registry == null ? 0L : registry.unattributed()),
+                        registry == null ? 0L : registry.unattributed(),
+                        registry == null ? 0L : registry.disabled()),
                 discovery == null ? null : new Telemetry.DiscoveryCounts(
                         discovery.modCount(), discovery.knownModules(),
                         discovery.knownPackages(), discovery.durationMs()),
@@ -515,6 +517,11 @@ public final class RfxRuntime {
             String owner = registry == null
                     ? ModOwnerResolver.UNKNOWN
                     : registry.ownerOfClass(sighting.className().replace('.', '/'));
+            if (registry != null
+                    && registry.disables(owner, sighting.className(), sighting.methodName())) {
+                // Une unité écartée par overrides.disable n'est pas montrée non plus.
+                continue;
+            }
             rows.add(new DiscoveryReport.Row(owner, sighting.label(), sighting.samples()));
         }
         return new DiscoveryReport.Census(

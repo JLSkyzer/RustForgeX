@@ -148,7 +148,7 @@ aucun, il compare ceux que vous écrivez ici à ceux des unités de travail.
 | Option | Défaut | Effet |
 |---|---|---|
 | `force_java` | `[]` | ces mods ou méthodes restent en Java tel quel (TL0) |
-| `disable` | `[]` | jamais transformés ; leur observation n'est **pas encore** coupée |
+| `disable` | `[]` | jamais sondés ni transformés ; absents du recensement des cadres sans unité |
 | `force_serial` | `[]` | jamais parallélisés (TL2 au plus) |
 
 Chaque valeur est un tableau sur une ligne. Un sélecteur vise un mod par son
@@ -165,8 +165,13 @@ restent appliqués : une restriction de sûreté ne disparaît pas à cause d'un
 frappe voisine. Une valeur qui n'est pas un tableau est rejetée en entier, et la liste
 reste vide. Redémarrage requis.
 
-Au jalon M3, aucune décision n'est appliquée au jeu : ces règles changent la décision
-calculée et expliquée par `/rfx why` (bloc `DECISION`, verdict de compatibilité de
+Une méthode visée par `disable` n'est pas déclarée au runtime natif : elle ne reçoit
+aucune sonde, n'a pas d'unité de travail, et n'apparaît donc ni dans les classements ni
+dans `/rfx why`. Elle est comptée par `rfx.instr.methods_disabled`. Une classe déjà
+transformée garde ses sondes jusqu'au redémarrage.
+
+Au jalon M3, aucune décision n'est appliquée au jeu : les deux autres règles changent la
+décision calculée et expliquée par `/rfx why` (bloc `DECISION`, verdict de compatibilité de
 source `User`).
 
 ### Les autres sections de la PARTIE 28.2

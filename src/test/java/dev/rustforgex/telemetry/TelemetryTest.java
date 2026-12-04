@@ -209,7 +209,7 @@ class TelemetryTest {
     @DisplayName("Les compteurs du mod complètent ceux du natif")
     void modCountersCompleteTheNativeOnes() {
         MetricSet set = Telemetry.collect(status(),
-                new Telemetry.InstrumentationCounts(true, 43_000, 32_712, 2_649, 0, 2_641, 0),
+                new Telemetry.InstrumentationCounts(true, 43_000, 32_712, 2_649, 0, 2_641, 0, 0),
                 new Telemetry.DiscoveryCounts(290, 288, 9_757, 16),
                 new Telemetry.EventCounts(64_494, 30, 1_006, 0));
 
@@ -225,7 +225,7 @@ class TelemetryTest {
     @DisplayName("Sans sonde demandée, le taux de non-attribution n'est pas publié")
     void withoutRequestedProbesTheUnattributedRatioIsNotPublished() {
         MetricSet set = Telemetry.collect(null,
-                new Telemetry.InstrumentationCounts(false, 0, 0, 0, 0, 0, 0),
+                new Telemetry.InstrumentationCounts(false, 0, 0, 0, 0, 0, 0, 0),
                 null, null);
 
         assertNull(set.get("rfx.discovery.unknown_owner_ratio"),
@@ -379,7 +379,7 @@ class TelemetryTest {
         complete.put("analysis", analysis(52_000L, 7L, 3L, 1_500_000L));
 
         MetricSet set = Telemetry.collect(complete,
-                new Telemetry.InstrumentationCounts(true, 1, 1, 1, 0, 1, 0),
+                new Telemetry.InstrumentationCounts(true, 1, 1, 1, 0, 1, 0, 0),
                 new Telemetry.DiscoveryCounts(1, 1, 1, 1),
                 new Telemetry.EventCounts(1, 1, 1, 0),
                 new Telemetry.SamplingCounts(1, 1, 1, 0, 1, 1, 0));

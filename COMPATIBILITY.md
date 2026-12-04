@@ -76,7 +76,7 @@ force_serial = []
 disable      = []
 ```
 
-Un redémarrage est nécessaire. `disable` n'interrompt **pas encore** l'observation. Détails :
+Un redémarrage est nécessaire. `disable` retire aussi l'observation : aucune sonde sur ce qu'il vise (ADR-096). Détails :
 [`CONFIGURATION.md`](CONFIGURATION.md).
 
 ## Quarantaine

@@ -2,6 +2,7 @@ package dev.rustforgex.instrument;
 
 import dev.rustforgex.bridge.Cbor;
 import dev.rustforgex.bridge.NativeBridge;
+import dev.rustforgex.config.Selectors;
 import dev.rustforgex.launch.ProbeIdSource;
 
 import java.util.Map;
@@ -43,6 +44,11 @@ public final class ProbeRegistry implements ProbeIdSource {
     private final long handle;
     private final ModOwnerResolver owners;
     private final String side;
+
+    /** Sélecteurs de {@code overrides.disable} : ces unités ne sont ni sondées ni vues. */
+    private final List<String> disabledSelectors;
+
+    private final AtomicLong disabled = new AtomicLong();
 
     /**
      * Correspondance trame de pile vers sonde, alimentée au fil des attributions.
@@ -105,9 +111,12 @@ public final class ProbeRegistry implements ProbeIdSource {
      * @param handle handle du runtime, déjà initialisé
      * @param owners résolveur du mod propriétaire
      * @param clientSide {@code true} côté client, {@code false} côté serveur dédié
+     * @param disabledSelectors sélecteurs de {@code overrides.disable}
      */
     public ProbeRegistry(
-            NativeBridge bridge, long handle, ModOwnerResolver owners, boolean clientSide) {
+            NativeBridge bridge, long handle, ModOwnerResolver owners, boolean clientSide,
+            List<String> disabledSelectors) {
+        this.disabledSelectors = List.copyOf(disabledSelectors);
         this.bridge = bridge;
         this.handle = handle;
         this.owners = owners;
@@ -132,6 +141,12 @@ public final class ProbeRegistry implements ProbeIdSource {
             String owner = owners.ownerOf(classInternalName);
             if (ModOwnerResolver.UNKNOWN.equals(owner)) {
                 unattributed.incrementAndGet();
+            }
+            if (disables(owner, classInternalName, methodName)) {
+                // Verdict DISABLE (PARTIE 5.31) : l'unité n'est pas déclarée au natif,
+                // la méthode reste telle quelle.
+                disabled.incrementAndGet();
+                return NO_PROBE;
             }
             descriptor.put("owner_id", owner);
             descriptor.put("class_internal_name", classInternalName);
@@ -163,6 +178,22 @@ public final class ProbeRegistry implements ProbeIdSource {
             failed.incrementAndGet();
             return NO_PROBE;
         }
+    }
+
+    /**
+     * @param owner identifiant du mod propriétaire
+     * @param className nom de la classe, pointé ou interne
+     * @param methodName nom de la méthode
+     * @return {@code true} si {@code overrides.disable} vise cette méthode
+     */
+    public boolean disables(String owner, String className, String methodName) {
+        return !disabledSelectors.isEmpty()
+                && Selectors.anyMatches(disabledSelectors, owner, className, methodName);
+    }
+
+    /** @return les méthodes laissées sans sonde par {@code overrides.disable} */
+    public long disabled() {
+        return disabled.get();
     }
 
     /**

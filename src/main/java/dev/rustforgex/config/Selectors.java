@@ -15,10 +15,45 @@ import java.util.Optional;
  * La grammaire est celle de {@code rfx_decision::Selector::parse}, que le natif applique
  * de nouveau.
  */
-final class Selectors {
+public final class Selectors {
 
     private Selectors() {
         throw new AssertionError("classe utilitaire, non instanciable");
+    }
+
+    /**
+     * Dit si un sélecteur vise une méthode, comme {@code Selector::matches} côté natif :
+     * le propriétaire seul, ou le propriétaire, la classe en noms pointés et la méthode.
+     * Un sélecteur mal formé ne vise rien.
+     *
+     * @param selectors les sélecteurs d'une liste de {@code [overrides]}
+     * @param owner identifiant du mod propriétaire
+     * @param className nom de la classe, pointé ou interne
+     * @param methodName nom de la méthode
+     * @return {@code true} si l'un d'eux la vise
+     */
+    public static boolean anyMatches(
+            List<String> selectors, String owner, String className, String methodName) {
+        for (String text : selectors) {
+            if (!valid(text)) {
+                continue;
+            }
+            String selector = text.trim();
+            int colon = selector.indexOf(':');
+            if (colon < 0) {
+                if (selector.equals(owner)) {
+                    return true;
+                }
+                continue;
+            }
+            int hash = selector.indexOf('#', colon);
+            if (selector.substring(0, colon).equals(owner)
+                    && selector.substring(hash + 1).equals(methodName)
+                    && selector.substring(colon + 1, hash).equals(className.replace('/', '.'))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

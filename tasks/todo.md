@@ -1240,8 +1240,9 @@ T-390..T-392, T-460..T-461.
   - [x] Section `[overrides]` (2026-10-30) : tableaux de sélecteurs lus par C-37
         (`OptionConfig.SELECTORS`, `Selectors`), transmis dans `RuntimeConfig`,
         appliqués par `explain` aux unités sondées dont le runtime garde l'identité.
-        Sélecteur mal formé écarté seul (divergence à R-590, ADR-067). `disable` ne
-        coupe pas encore l'observation. Documenté dans `CONFIGURATION.md`
+        Sélecteur mal formé écarté seul (divergence à R-590, ADR-067). `disable` coupe
+        la pose des sondes (2026-12-04, ADR-096, testé hors jeu). Documenté dans
+        `CONFIGURATION.md`
   - [~] Quarantaines : création sur incident, persistance dans `compatibility.db` écrites
         et testées hors jeu (2026-12-04, ADR-095, `rfx_cache::quarantine`, T-391 de bout en
         bout) ; reste le branchement au runtime (ouverture, `/rfx why`, `/rfx enable`,

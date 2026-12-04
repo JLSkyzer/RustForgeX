@@ -114,7 +114,7 @@ public final class Telemetry {
      */
     public record InstrumentationCounts(boolean armed, long classesSeen, long classesMissed,
             long methodsProbed, long transformFailures, long probesRequested,
-            long probesUnattributed) {
+            long probesUnattributed, long methodsDisabled) {
     }
 
     /**
@@ -703,6 +703,8 @@ public final class Telemetry {
                 "Transformations abandonnées sur erreur, classe rendue intacte (FM-09)."));
         set.add(Metric.counter("rfx.instr.probes_requested", counts.probesRequested(),
                 "Identifiants de sonde demandés au runtime natif."));
+        set.add(Metric.counter("rfx.instr.methods_disabled", counts.methodsDisabled(),
+                "Méthodes laissées sans sonde par overrides.disable."));
         set.addIfMeasured(counts.probesRequested() > 0, () -> Metric.ratio(
                 "rfx.discovery.unknown_owner_ratio",
                 counts.probesUnattributed() * 100.0 / counts.probesRequested(),
