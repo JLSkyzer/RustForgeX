@@ -364,6 +364,12 @@ jamais par une donnée d'exécution.
 | `rfx.hook.duration_ns{hook=…}` | gauge | ns | Durée moyenne d'une exécution chronométrée ; absente si `telemetry.enabled = false` |
 | `rfx.hook.disabled` | counter | — | Accroches désactivées après cinq échecs |
 
+## Micro-mesures
+
+`./gradlew jmh -Pjmh.args="ProbeCost"` mesure le coût par appel d'une sonde (T-131, ADR-092).
+Hors de `build` et de la CI. Dernier relevé et ses réserves :
+[`docs/verifications/micro-mesure-t131-2026-12-04.md`](docs/verifications/micro-mesure-t131-2026-12-04.md).
+
 ## Export
 
 - **En mémoire** : `/rfx status`, `/rfx mods`.

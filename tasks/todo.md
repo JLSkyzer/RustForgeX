@@ -69,7 +69,10 @@ interfaces IF-02 et IF-03 ; modèles DM-01, DM-02, DM-04 ; PARTIE 12 (budgets).
       ADR-019 a rendu la question sans objet — un `ITransformer` passe **toujours avant**
       Mixin. La PARTIE 5.4 demandait le dernier rang ; il est inatteignable. C'est un
       écart assumé, pas une tâche en attente
-- [~] Coûts par niveau mesurés sous leur seuil (T-131) — demande le harnais C-36
+- [~] Coûts par niveau mesurés sous leur seuil (T-131) — mesurés le 2026-12-04 par JMH
+      (ADR-092, `docs/verifications/micro-mesure-t131-2026-12-04.md`) : `COUNTER` et `DEEP`
+      sous leur seuil, **`TIMED` à 57 ns pour 40**, presque tout dû aux deux lectures
+      d'horloge ; un passage, poste partagé
 - [~] Retrait de sonde si régression JIT au-delà du seuil (R-313) — demande un
       détecteur de désoptimisation, qui n'existe pas
 
@@ -426,8 +429,8 @@ d'`eventbus 6.2.33` et non depuis une supposition.
       précis se révèle nécessaire. Traiter une priorité entière d'un coup : `register`
       ajoute en queue, donc un remplacement un par un violerait R-330
 - [~] Désenveloppement automatique si un mod inspecte le listener (FM-14)
-- [~] T-154 exige un surcoût **mesuré** sous 30 ns : suppose un harnais JMH, même dette
-      que T-131
+- [~] T-154 exige un surcoût **mesuré** sous 30 ns : JMH est là (ADR-092), mais le proxy
+      visé (étape 2 de la PARTIE 5.6) n'est pas écrit
 
 > Règle, pas tâche : ne pas employer `net.minecraftforge.unsafe` pour contourner
 > l'encapsulation d'`eventbus`. Si le module est fermé, on écrit l'ADR et on s'en tient
@@ -694,7 +697,7 @@ trouver.
 **Ce que le niveau A ne mesure pas**, et qu'il ne faut pas lui faire dire : le coût
 Java de `RfxProbes.enter/exit` sur le chemin chaud. Un chronométrage Java naïf mentirait
 (élimination de code mort), et JMH est une dépendance à peser séparément. T-131 reste
-donc ouvert.
+donc ouvert. *(2026-12-04 : mesuré par JMH, ADR-092 ; `TIMED` hors seuil.)*
 
 ### Definition of Done du jalon (CDC PARTIE 29.3)
 

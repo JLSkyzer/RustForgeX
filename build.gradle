@@ -164,6 +164,8 @@ sourceSets {
     // TargetScanner refuse d'instrumenter dev/rustforgex/, donc une charge placee dans
     // le JAR du mod ne serait jamais sondee et ne mesurerait rien.
     synth
+    // Micro-mesures JMH (ADR-092) : jamais empaquetees, jamais lancees par `build`.
+    jmh
 }
 
 // Le plugin de lancement est un module nomme : voir src/launch/java/module-info.java.
@@ -308,6 +310,23 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // JMH (ADR-092, accord de Killian) : micro-mesures seulement, hors de tout artefact.
+    jmhImplementation sourceSets.main.output
+    // Le pont simule des tests, pour mesurer les sondes sans la bibliotheque native.
+    jmhImplementation sourceSets.test.output
+    jmhImplementation 'org.openjdk.jmh:jmh-core:1.37'
+    jmhAnnotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
+}
+
+// `./gradlew jmh -Pjmh.args="ProbeCost -rf json"` : la ligne d'arguments de JMH.
+tasks.register('jmh', JavaExec) {
+    group = 'verification'
+    description = 'Micro-mesures JMH (T-131).'
+    classpath = sourceSets.jmh.runtimeClasspath
+    mainClass = 'org.openjdk.jmh.Main'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    args((findProperty('jmh.args') ?: '').toString().tokenize())
 }
 
 tasks.named('test', Test).configure {

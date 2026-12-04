@@ -81,7 +81,9 @@ bibliothèque en embarquait une vingtaine, dont `xxhash-rust`, absente.
 
 Côté Java, **aucune dépendance d'exécution** n'est ajoutée au JAR : l'encodage CBOR et
 la lecture du fichier de configuration sont écrits dans le projet, restreints au
-strict nécessaire. JUnit 5 est la seule dépendance, et seulement pour les tests.
+strict nécessaire. Les tests utilisent JUnit 5 et ASM ; les micro-mesures (`./gradlew jmh`, ADR-092) utilisent JMH
+1.37 (GPL v2 avec exception Classpath) et ses dépendances `jopt-simple` (MIT) et
+`commons-math3` (Apache 2.0). Aucune n'est embarquée dans un artefact.
 
 La sonde matérielle n'utilise aucune bibliothèque tierce : elle appelle directement le
 système, ce qui évite d'ajouter du code non audité au chemin de démarrage.
