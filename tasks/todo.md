@@ -48,7 +48,10 @@ interfaces IF-02 et IF-03 ; modèles DM-01, DM-02, DM-04 ; PARTIE 12 (budgets).
 - [x] Ring buffers de profilage possédés par le natif, taille fixe, écrasement borné
 - [x] Budget mémoire natif appliqué (`memory.max_native_mb`, R-533)
 - [x] Structures partagées alignées sur 64 octets (R-531)
-- [~] Aucune fuite sur un cycle long (T-370) — demande le test long T-700
+- [x] Aucune fuite sur 10^6 cycles de tâches (T-370, 2026-12-04,
+      `rfx-scheduler/tests/task_cycles_leak.rs`, octets vivants comptés par allocateur ; un
+      octet perdu par tâche injecté le fait échouer) ; la tenue sur un temps long reste à T-700.
+      Croissance et remise à zéro de l'arène : T-373 (`arena.rs`)
 
 ### Étape C — IF-03 : flux de profilage
 
@@ -717,6 +720,8 @@ donc ouvert. *(2026-12-04 : mesuré par JMH, ADR-092 ; `TIMED` hors seuil.)*
       | partiel (2) | T-140 (coût tenu sous `medium` et `heavy` synthétique, ADR-038 ; stabilité du classement 0,71-0,85 pour 0,9), **T-411**⁹ (dump des incidents existants ; rejeu par `rfx-cli` attendu avec le déport, ADR-033) |
       | absent (6) | T-133 (retransformation écartée par ADR-016), T-150..T-153 (proxy de C-06 non écrit), T-373 (arènes non implémentées) |
       | bloqué (4) | T-131 et T-154 (micro-mesure JMH à arbitrer), T-370 (test long T-700), T-410 (C-19..C-27 n'existent pas) |
+
+      Depuis cet inventaire (2026-12-04) : T-370 et T-373 couverts (voir étape B de M1).
 
       Réserves des « couverts » : ¹ chemin chaud Java sans compteur d'allocation ;
       ² passage en `DEGRADED` non testé ; ³ balayage statique sans `src/launch` ;

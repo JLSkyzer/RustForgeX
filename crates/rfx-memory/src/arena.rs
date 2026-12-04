@@ -207,6 +207,34 @@ mod tests {
         }
     }
 
+    /// T-373 : l'arene croit au-dela de sa capacite initiale sans passer son plafond, et
+    /// la remise a zero garde de quoi servir la meme demande sans rien redemander.
+    #[test]
+    fn t373_the_arena_grows_then_a_reset_keeps_the_grown_block() {
+        let mut arena = Arena::new(1 << 12, 1 << 20);
+        let initial = arena.allocated_bytes();
+        assert!(arena.try_alloc_slice_fill_copy(100_000, 1_u8).is_ok());
+        let grown = arena.allocated_bytes();
+        assert!(
+            grown > initial && grown >= 100_000,
+            "{initial} puis {grown}"
+        );
+        assert!(grown <= arena.limit());
+
+        arena.reset();
+        let kept = arena.allocated_bytes();
+        assert!(
+            kept <= grown && kept >= 100_000,
+            "{kept} gardes sur {grown}"
+        );
+        for _ in 0..1_000 {
+            assert!(arena.try_alloc_slice_fill_copy(100_000, 2_u8).is_ok());
+            assert_eq!(arena.allocated_bytes(), kept, "aucune nouvelle reservation");
+            arena.reset();
+        }
+        assert_eq!(arena.peak_bytes(), grown);
+    }
+
     #[test]
     fn without_reset_the_limit_is_reached() {
         let arena = Arena::new(1 << 16, 1 << 17);
