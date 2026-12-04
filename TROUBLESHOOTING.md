@@ -96,6 +96,31 @@ plateforme ne permet pas de mesurer, et l'affichage le dit explicitement plutôt
 présenter un zéro comme une mesure. Le cache L3 et les nœuds NUMA, par exemple, ne sont
 pas sondés sur toutes les plateformes.
 
+### `/rfx` est refusée ou inconnue
+
+Les commandes demandent le niveau de permission 3 : être opérateur sur un serveur, ou avoir
+les triches activées en solo (menu Échap → « Ouvrir au LAN » → autoriser les triches).
+
+### « Instrument. : inactive (…), aucune méthode sondée » dans `/rfx status`
+
+Le jeu tourne normalement ; RUSTFORGE-X n'observe aucune méthode. La raison est entre
+parenthèses :
+
+| État | Cause | Action |
+|---|---|---|
+| `PLUGIN_MISSING` | le JAR de lancement n'est pas dans `mods/` | y copier `rustforgex-launch-<version>.jar` ([`INSTALLATION.md`](INSTALLATION.md)) |
+| `PLUGIN_NOT_INSTALLED` | le JAR est présent mais ModLauncher n'a pas enregistré le transformateur | joindre `logs/debug.log` à un rapport |
+| `RUNTIME_INACTIVE` | le runtime natif n'est pas actif | voir la section sur `inactif (DEGRADED)` ci-dessous |
+
+### « Graphe d'appel abandonné (…) » ou aucune analyse
+
+Le jeu tourne normalement et la mesure continue ; seules l'analyse et les décisions
+manquent. Le message nomme la cause. La plus fréquente : un service de transformation que
+l'analyse ne connaît pas, apporté par un autre mod ([`COMPATIBILITY.md`](COMPATIBILITY.md)).
+
+La lecture des classes d'un gros modpack prend plusieurs minutes, faite en arrière-plan dans
+le budget `analysis.cpu_budget_pct` : une session courte peut finir avant elle.
+
 ### `RUSTFORGE-X inactif (DEGRADED)` dans les journaux
 
 Le mod n'a pas pu activer son runtime natif et s'est retiré. **Le jeu tourne
