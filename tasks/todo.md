@@ -1399,7 +1399,8 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         openworld`, hors jeu) : 48 % d'appels non résolus, 3 % du graphe conservé (ADR-077). Reste
         à mesurer sur des unités chaudes du modpack, et une fermeture partielle
   - [x] Chantier Create vérifié en jeu (2026-12-03) : moteurs et arbres des rangées z -36 et
-        -33 à la vitesse 16,0 (relecture du pilote). Rangées -27 à -9 à relire au prochain essai
+        -33 à la vitesse 16,0 (relecture du pilote). Rangées -27, -18 et -9 relues à la même
+        vitesse le 2026-12-04 (essai de 03:44 : 12 blocs cinétiques en rotation sur 12 lus)
   - [x] Armement anticipé : **reste désactivé** (décision de Killian, 2026-12-03, ADR-081)
         et choix **A** (noyaux écrits à la main) pris sur la mesure du monde ouvert
   - [~] Choisir la première fonction candidate de la voie A : **remplissage de bruit de la
@@ -1450,7 +1451,10 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         processeur, sur 9 dépassements en 17 051 ticks ; cause du calcul en plus inconnue
   - [ ] Lecture de la hiérarchie du graphe d'appel : 248 à 482 s, parfois non finie dans un
         essai ; essai de 20:59 : 256 s pour 12,8 s de travail (10,9 s de processeur), soit
-        le budget de 5 % ; reste à lire sur une machine chargée
+        le budget de 5 % ; reste à lire sur une machine chargée. Cinq essais des 12-04
+        (poste partagé, charge non relevée) : 225 à 295 s pour 11,3 à 14,8 s de travail, dont
+        10,2 à 11,7 s de processeur ; la durée suit le budget. Ni les 482 s ni une lecture
+        inachevée ne se sont reproduits
   - [x] Gouverneur du profileur (essais du 2026-12-03) : session coupée sans extinction
         (ADR-083), `THROTTLED` échantillonne (ADR-084, vu en jeu), dépassement soutenu
         (ADR-085, décision de Killian, vu en jeu), `rfx.profiler.level` publié
