@@ -52,7 +52,8 @@ imposée par son budget de 5 % d'un cœur sur les lectures où le temps processe
 
 2026-12-04 : cette hiérarchie est désormais gardée d'un lancement à l'autre sous le SHA-256 de
 chaque fichier chargé (ADR-100) ; vue en jeu, un couple d'essais : 457 s à l'écriture, 62 s à
-la reprise, dont 36 s d'empreinte.
+la reprise, dont 36 s d'empreinte. Ce cache publie `rfx.cache.hits`, `.misses`, `.corrupt` et
+`.bytes` (`{cache=hierarchy}`), pas encore lus en jeu.
 
 L'état détaillé, composant par composant, avec ses réserves et ses mesures, est tenu
 dans [`tasks/todo.md`](../tasks/todo.md) ; les décisions, dans
