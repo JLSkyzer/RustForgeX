@@ -114,3 +114,49 @@ Le fichier `overworld` contient des données de Minecraft : il ne se commite pas
 
 Aucun autre candidat de cet essai n'est à la fois pur, isolé et chaud : `NoiseChunk`,
 aquifères et bruit forment un évaluateur entier (ADR-082).
+
+## Où part le temps d'un remplissage, hors jeu (soir du 2026-12-04)
+
+`tools/kernel-reference/TimeNoiseFill.java` rejoue la boucle de remplissage du jeu sur un
+`NoiseChunk` de l'overworld vanilla (graine 42, cellules 4×8), sur le code réel du jeu, hors
+Minecraft : ni écriture dans le chunk, ni structures, ni mélange d'anciens chunks. Un passage de
+6 000 chunks après 300 de chauffe, un seul fil, Ryzen 7 5800X ; la charge du poste n'a pas été
+relevée.
+
+| Étape | Part | Médiane par chunk | p90 |
+|---|---|---|---|
+| total | 100 % | 16,01 ms | 21,78 ms |
+| construction du `NoiseChunk` | 5,7 % | 0,82 ms | 1,46 ms |
+| tranches de coins | 22,8 % | 3,64 ms | 4,95 ms |
+| caches de cellule | 14,3 % | 2,33 ms | 3,64 ms |
+| boucle bloc par bloc | 57,2 % | 9,15 ms | 12,47 ms |
+
+Un premier passage de 200 chunks donnait 22,0, 14,0 et 58,1 %. Échantillons Flight Recorder
+(réglage sans environnement ni liste des processus) du passage de 6 000 chunks, en tête de pile,
+6 538 échantillons : aquifères 38,5 % (dont `Aquifer$NoiseBasedAquifer#m_207104_` seul 37,8 %),
+bruit 24,4 %, interpolation 22,3 %, fonctions de densité 10,1 %. `java.util.ArrayList#forEach`
+est en tête de 8,9 % des échantillons.
+
+```
+java -cp <classpath> tools/kernel-reference/TimeNoiseFill.java 6000
+```
+
+## Les classes du remplissage sont patchées par des mixins dans le modpack
+
+Relevé des configurations de mixins des JAR du dossier `mods` de Skyzer Adventure V2, JAR
+imbriqués compris, côtés commun et serveur ; la cible est lue dans l'annotation `@Mixin`.
+
+| Classe du jeu | Mods qui la patchent |
+|---|---|
+| `NoiseChunk` | ModernFix (deux mixins) |
+| `NoiseBasedChunkGenerator` | zfastnoise (deux), ModernFix, CustomNPCs, Lithostitched (accès) |
+| `Beardifier` | YungsApi, Lithostitched |
+| `RandomState` | Lithostitched (accès) |
+| `DensityFunctions$HolderHolder`, `$Spline$Coordinate` | ModernFix |
+| `Aquifer`, `OreVeinifier`, `levelgen.synth` | aucun mixin relevé |
+
+**Conséquence** : dans ce modpack, la boucle de remplissage et son `NoiseChunk` ont un bytecode
+final inconnu de RUSTFORGE-X (R-552) ; un noyau qui remplacerait le remplissage y serait refusé
+par la règle de compatibilité. Les aquifères ne sont pas patchés, mais ils sont appelés bloc par
+bloc depuis cette boucle : un lot demanderait de la réécrire (R-700). La liste des mixins ne dit
+rien des transformateurs qui n'en sont pas.
