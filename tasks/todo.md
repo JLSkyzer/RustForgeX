@@ -1485,8 +1485,11 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         10,2 à 11,7 s de processeur ; la durée suit le budget. Ni les 482 s ni une lecture
         inachevée ne se sont reproduits
   - [ ] Hiérarchie gardée d'un lancement à l'autre (2026-12-04, ADR-100, `hierarchy.bin`) :
-        écrite et testée hors jeu ; reste l'essai en jeu (tous les modules reconnus ? durée
-        avec cache ?)
+        écrite et testée hors jeu. Essai 1 en jeu (2026-12-04, 20:48) : empreinte calculée
+        en 35 s, tous modules reconnus ; 168 222 classes lues, 457 s empreinte comprise
+        (23,2 s de travail, 14,3 s de processeur) ; `hierarchy.bin` écrit, 1,76 Mo. Reste
+        l'essai 2 (reprise du cache et durée), la relecture complète du journal de l'essai 1
+        (`essai-client/analyser_essai.py`), puis retirer `hierarchy.bin` de l'instance
   - [x] Gouverneur du profileur (essais du 2026-12-03) : session coupée sans extinction
         (ADR-083), `THROTTLED` échantillonne (ADR-084, vu en jeu), dépassement soutenu
         (ADR-085, décision de Killian, vu en jeu), `rfx.profiler.level` publié
