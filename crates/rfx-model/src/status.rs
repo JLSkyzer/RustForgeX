@@ -57,6 +57,12 @@ pub struct TickStatus {
     /// Depassements dus a la seule attente du verrou. Absent d'un blob ancien : zero.
     #[serde(default)]
     pub hook_exceeded_by_wait: u64,
+    /// Depassements du travail seul dont le fil a calcule au moins la moitie.
+    #[serde(default)]
+    pub work_overrun_on_cpu: u64,
+    /// Depassements du travail seul passes pour plus de moitie hors du processeur.
+    #[serde(default)]
+    pub work_overrun_off_cpu: u64,
     /// Les memes, selon ce qui tenait le verrou a l'arrivee du fil de jeu (`free` : rien).
     #[serde(default)]
     pub wait_exceeded_holders: std::collections::BTreeMap<String, u64>,

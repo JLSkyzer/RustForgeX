@@ -48,6 +48,8 @@ marquées « conditionnelle ».
 | `rfx.tick.hook_budget_exceeded{hook=phase}` | counter | — | Dépassements de `rfx_phase` (quatre appels par tick) |
 | `rfx.tick.hook_budget_exceeded{hook=end}` | counter | — | Dépassements de `rfx_tick_end` : un `tick_end` lent les concentre ici, une pause du ramasse-miettes les répartit au prorata des appels |
 | `rfx.tick.hook_budget_exceeded_by_wait` | counter | — | Dépassements que le travail seul n'aurait pas produits : l'attente du verrou les explique |
+| `rfx.tick.work_overrun{where=on_cpu}` | counter | — | Dépassements du travail seul dont le fil de jeu a calculé au moins la moitié (temps processeur du fil ; interruptions comprises) |
+| `rfx.tick.work_overrun{where=off_cpu}` | counter | — | Dépassements du travail seul passés pour plus de moitié hors du processeur : préemption, faute de page ou ramasse-miettes |
 | `rfx.tick.wait_overrun{holder=free}` | counter | — | Dépassements dus à l'attente, verrou libre à l'arrivée du fil de jeu : fil préempté ou ramasse-miettes |
 | `rfx.tick.wait_overrun{holder=tick}` | counter | — | Idem, verrou tenu par un autre appel du cycle de tick |
 | `rfx.tick.wait_overrun{holder=probes}` | counter | — | Idem, verrou tenu par les tampons ou niveaux de sonde |

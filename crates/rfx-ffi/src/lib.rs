@@ -143,7 +143,11 @@ pub extern "C" fn rfx_noop(handle: u64) -> i32 {
 pub extern "C" fn rfx_hw_probe(handle: u64) -> i32 {
     guard_with_handle(handle, || {
         let (hardware, coverage) = hw::probe();
-        match runtime::with(handle, |rt| rt.set_hardware(hardware, coverage)) {
+        let clock = hw::ThreadClock::calibrate();
+        match runtime::with(handle, |rt| {
+            rt.set_hardware(hardware, coverage);
+            rt.set_thread_clock(clock);
+        }) {
             Ok(()) => OK,
             Err(e) => e.ffi_code(),
         }
@@ -691,8 +695,9 @@ fn timed_tick_op(
     let outcome = runtime::with_as(handle, LockUse::Tick, |rt| {
         // Le verrou vient d'etre pris : ce qui s'est ecoule est son attente.
         let wait = started.elapsed();
+        let cpu = rt.cpu_position();
         let code = op(rt);
-        rt.record_hook(kind, started.elapsed(), wait, holder);
+        rt.record_hook(kind, started.elapsed(), wait, holder, cpu);
         code
     });
     match outcome {

@@ -224,6 +224,11 @@ pub struct TickMetrics {
     pub hook_exceeded_by_wait: u64,
     /// Les memes, selon ce qui tenait le verrou a l'arrivee ([`LockUse::ALL`]).
     pub wait_exceeded_holders: [u64; LockUse::ALL.len()],
+    /// Depassements du travail seul dont le fil a calcule au moins la moitie.
+    pub work_overrun_on_cpu: u64,
+    /// Depassements du travail seul passes pour plus de moitie hors du processeur :
+    /// fil preempte, faute de page ou ramasse-miettes.
+    pub work_overrun_off_cpu: u64,
     /// Unites relues par la cloture, sur tous les ticks.
     pub end_units_total: u64,
     /// Unites relues par les clotures qui ont depasse leur deadline.
@@ -391,21 +396,36 @@ impl TickWindow {
     /// du runtime), tenu a l'arrivee par `holder`. La duree jugee reste la duree entiere :
     /// c'est ce que paie le fil de jeu. Un depassement que le travail seul n'aurait pas
     /// produit est compte a part, avec ce detenteur.
+    ///
+    /// `on_cpu` donne le temps processeur du travail seul, ou `None` s'il n'est pas
+    /// mesurable ; il n'est demande que pour un depassement du a ce travail.
     pub fn record_waited_hook(
         &mut self,
         kind: HookKind,
         duration: Duration,
         wait: Duration,
         holder: LockUse,
+        on_cpu: impl FnOnce() -> Option<Duration>,
     ) -> bool {
         let held = self.record_hook(kind, duration);
-        if !held && duration.saturating_sub(wait) <= self.max_hook {
-            self.metrics.hook_exceeded_by_wait =
-                self.metrics.hook_exceeded_by_wait.saturating_add(1);
-            let count = &mut self.metrics.wait_exceeded_holders[holder as usize];
+        if held {
+            return true;
+        }
+        let own = duration.saturating_sub(wait);
+        let m = &mut self.metrics;
+        if own <= self.max_hook {
+            m.hook_exceeded_by_wait = m.hook_exceeded_by_wait.saturating_add(1);
+            let count = &mut m.wait_exceeded_holders[holder as usize];
+            *count = count.saturating_add(1);
+        } else if let Some(on_cpu) = on_cpu() {
+            let count = if on_cpu >= own / 2 {
+                &mut m.work_overrun_on_cpu
+            } else {
+                &mut m.work_overrun_off_cpu
+            };
             *count = count.saturating_add(1);
         }
-        held
+        false
     }
 
     /// Etat courant de la fenetre.
@@ -599,25 +619,45 @@ mod tests {
             HookKind::End,
             over,
             Duration::from_nanos(200),
-            LockUse::Probes
+            LockUse::Probes,
+            || unreachable!("attente seule")
         ));
         assert!(!w.record_waited_hook(
             HookKind::End,
             over,
             Duration::from_nanos(50),
-            LockUse::Analysis
+            LockUse::Analysis,
+            || None
         ));
         assert!(w.record_waited_hook(
             HookKind::End,
             Duration::from_nanos(100),
             Duration::from_nanos(90),
-            LockUse::Free
+            LockUse::Free,
+            || unreachable!("dans le budget")
         ));
         assert_eq!(w.metrics().hook_budget_exceeded, 2);
         assert_eq!(w.metrics().hook_exceeded_by_wait, 1);
         // Le detenteur n'est retenu que pour le depassement du a l'attente.
         let holders = w.metrics().wait_exceeded_holders;
         assert_eq!(holders.iter().sum::<u64>(), 1);
+    }
+
+    /// Un depassement du travail seul est range selon ce que le fil a calcule ; sans
+    /// horloge processeur, il n'est range nulle part.
+    #[test]
+    fn a_work_overrun_is_split_by_processor_time() {
+        let mut w = TickWindow::new(DEFAULT_MAX_HOOK_NS);
+        let max = Duration::from_nanos(DEFAULT_MAX_HOOK_NS);
+        let wait = Duration::from_nanos(100);
+        let duration = max * 4 + wait;
+        for on_cpu in [Some(max * 4), Some(max * 2), Some(max), None] {
+            w.record_waited_hook(HookKind::End, duration, wait, LockUse::Free, || on_cpu);
+        }
+        let m = w.metrics();
+        assert_eq!(m.hook_budget_exceeded, 4);
+        assert_eq!(m.work_overrun_on_cpu, 2);
+        assert_eq!(m.work_overrun_off_cpu, 1);
     }
 
     /// Un depassement est attribue a son accroche, et la pire duree a la sienne :

@@ -22,6 +22,7 @@ use crate::analysis::{Analysis, HotWorkload, StagedRoot, ROOTS_PER_REFILL};
 use crate::background::SchedulerExecutor;
 use crate::db::DbLink;
 use crate::error::ErrorCode;
+use crate::hw::ThreadClock;
 use crate::state::RuntimeState;
 use crate::tick::{LockUse, TickPhase, TickWindow};
 
@@ -66,6 +67,8 @@ pub struct Runtime {
     panics: u64,
     recent_panics: Vec<Instant>,
     tick_window: TickWindow,
+    /// Temps processeur du fil appelant ; `None` tant qu'il n'est pas etalonne.
+    thread_clock: Option<ThreadClock>,
     budget: MemoryBudget,
     probe_buffers: ProbeBufferPool,
     probe_records_consumed: u64,
@@ -166,6 +169,7 @@ impl Runtime {
             panics: 0,
             recent_panics: Vec::new(),
             tick_window: TickWindow::default(),
+            thread_clock: None,
             budget,
             probe_buffers: ProbeBufferPool::new(DEFAULT_BUFFER_BYTES, MAX_PROBED_THREADS),
             probe_records_consumed: 0,
@@ -650,9 +654,25 @@ impl Runtime {
         duration: std::time::Duration,
         wait: std::time::Duration,
         holder: LockUse,
+        cpu_from: Option<u64>,
     ) -> bool {
+        let clock = self.thread_clock;
         self.tick_window
-            .record_waited_hook(kind, duration, wait, holder)
+            .record_waited_hook(kind, duration, wait, holder, || {
+                let clock = clock?;
+                Some(clock.between(cpu_from?, clock.read()?))
+            })
+    }
+
+    /// Position du temps processeur du fil appelant, a rendre a [`Self::record_hook`].
+    #[must_use]
+    pub fn cpu_position(&self) -> Option<u64> {
+        self.thread_clock.and_then(ThreadClock::read)
+    }
+
+    /// Installe l'horloge processeur etalonnee, hors du verrou, a l'ouverture.
+    pub fn set_thread_clock(&mut self, clock: Option<ThreadClock>) {
+        self.thread_clock = clock;
     }
 
     /// Fenetre de tick courante, pour inspection.
@@ -895,6 +915,8 @@ impl Runtime {
                     hook_exceeded_phase: m.hook_exceeded_phase,
                     hook_exceeded_end: m.hook_exceeded_end,
                     hook_exceeded_by_wait: m.hook_exceeded_by_wait,
+                    work_overrun_on_cpu: m.work_overrun_on_cpu,
+                    work_overrun_off_cpu: m.work_overrun_off_cpu,
                     wait_exceeded_holders: by_use(|u| m.wait_exceeded_holders[u as usize]),
                     end_units_total: m.end_units_total,
                     end_overrun_units: m.end_overrun_units,

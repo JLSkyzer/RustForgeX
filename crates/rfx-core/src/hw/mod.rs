@@ -14,8 +14,11 @@
 
 use rfx_model::{CoreTopology, HardwareClass, ProbeCoverage, SimdCaps};
 
+pub use thread_clock::ThreadClock;
+
 #[cfg(target_os = "linux")]
 mod linux;
+mod thread_clock;
 #[cfg(target_os = "windows")]
 mod windows;
 

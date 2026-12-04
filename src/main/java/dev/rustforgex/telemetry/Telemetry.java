@@ -201,6 +201,15 @@ public final class Telemetry {
         set.add(Metric.counter("rfx.tick.hook_budget_exceeded_by_wait",
                 longOf(tick, "hook_exceeded_by_wait"),
                 "Dépassements dus à la seule attente du verrou avant le travail."));
+        // Pour les dépassements du travail seul : le fil calculait-il, ou attendait-il
+        // qu'on lui rende un cœur ? Absents d'un ancien statut.
+        for (String where : new String[] {"on_cpu", "off_cpu"}) {
+            String key = "work_overrun_" + where;
+            set.addIfMeasured(tick.get(key) instanceof Number, () -> Metric.counter(
+                    "rfx.tick.work_overrun{where=" + where + "}",
+                    longOf(tick, key),
+                    "Dépassements du travail seul, selon le temps processeur du fil de jeu."));
+        }
         // Qui tenait le verrou à l'arrivée du fil de jeu ; « free » désigne une attente
         // qui ne vient pas d'un autre appel (fil préempté, ramasse-miettes).
         if (tick.get("wait_exceeded_holders") instanceof Map<?, ?> holders) {

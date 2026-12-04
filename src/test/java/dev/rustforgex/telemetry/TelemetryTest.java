@@ -36,6 +36,8 @@ class TelemetryTest {
         tick.put("hook_exceeded_phase", 1L);
         tick.put("hook_exceeded_end", 2L);
         tick.put("hook_exceeded_by_wait", 1L);
+        tick.put("work_overrun_on_cpu", 2L);
+        tick.put("work_overrun_off_cpu", 0L);
         Map<String, Object> holders = new LinkedHashMap<>();
         for (String holder : new String[] {"free", "tick", "probes", "registration",
                 "analysis", "roots", "publication", "database", "report", "other"}) {
@@ -80,6 +82,8 @@ class TelemetryTest {
         assertEquals(2, set.get("rfx.tick.hook_budget_exceeded{hook=end}").value());
         assertEquals(1, set.get("rfx.tick.hook_budget_exceeded{hook=phase}").value());
         assertEquals(0, set.get("rfx.tick.hook_budget_exceeded{hook=begin}").value());
+        assertEquals(2, set.get("rfx.tick.work_overrun{where=on_cpu}").value());
+        assertEquals(0, set.get("rfx.tick.work_overrun{where=off_cpu}").value());
         assertEquals(1, set.get("rfx.tick.wait_overrun{holder=analysis}").value());
         assertEquals(0, set.get("rfx.tick.wait_overrun{holder=free}").value());
         assertEquals(1, set.get("rfx.lock.long_holds{holder=analysis}").value());
