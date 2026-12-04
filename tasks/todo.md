@@ -1436,7 +1436,8 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         racines triait toutes les unités sous ce verrou (p50 775 µs en synthétique sur 7 600),
         remplacé par une sélection partielle (114 µs). En jeu ensuite : encore 42 prises
         de plus de 500 µs par le choix des racines (pire 2,4 ms), 0 par le reste du relais ;
-        il est désormais mené par tranches. À relire en jeu. Restent longues : publication
+        il est désormais mené par tranches : 7 prises longues à l'essai suivant (perturbé par
+        des préemptions), contre 42. Restent longues : publication
         de l'analyse (1,2 ms) et statut `/rfx` (9,4 ms, à la demande)
   - [ ] Lecture de la hiérarchie du graphe d'appel : 248 à 482 s, parfois non finie dans un
         essai ; essai de 20:59 : 256 s pour 12,8 s de travail (10,9 s de processeur), soit

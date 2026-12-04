@@ -588,3 +588,21 @@ aucune erreur RUSTFORGE-X au journal.
 
 Suite : le choix des racines est mené par tranches de 1 024 unités, en rendant le verrou
 entre elles. Effet à observer.
+
+### Essai de 00:30 (2026-12-04) : racines par tranches
+
+Observation locale, mêmes paramètres, base rejetée (à froid), 17 051 ticks, sortie normale,
+aucune erreur RUSTFORGE-X au journal.
+
+- Prises > 500 µs par le choix des racines : **7**, contre 42 à chacun des deux essais
+  précédents ; pire 2,20 ms (2,39 avant).
+- Essai perturbé, à ne pas comparer sur le reste : la famille « autres appels », quasi vides,
+  monte à 5,08 ms (7 à 8 µs aux deux essais précédents), ce qui désigne des préemptions de
+  la machine, partagée avec d'autres projets. Les pires prises restantes ne se distinguent
+  donc pas ici d'une préemption.
+- Dépassements d'accroche : 14, dont 13 en fin de tick et 1 par l'attente (choix des
+  racines). Les 13 prises longues du tick sont ces clôtures elles-mêmes (pire 1,02 ms) ;
+  elles relisaient en moyenne 317 unités, pour 285 sur tous les ticks : pas de lien net
+  avec ce volume.
+- Publication de l'analyse : 15 prises longues (pire 5,25 ms). A/A : 33 comparaisons,
+  3 faux gains.

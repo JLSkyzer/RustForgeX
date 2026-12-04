@@ -31,6 +31,11 @@ ne l'éteint plus (ADR-083), `THROTTLED` échantillonne vraiment (ADR-084), et s
 dépassement soutenu réduit la profondeur (ADR-085, décision de Killian). Les pertes de sondes
 reproduites sont une rafale unique au montage du chantier d'essai.
 
+Nuit du 2026-12-03 au 04 : le verrou du runtime est instrumenté
+(`rfx.tick.wait_overrun{holder=…}`, `rfx.lock.long_holds`, `rfx.lock.worst_hold_ns`) ; le choix
+des racines de l'analyse, qui le tenait au-delà du budget, ne trie plus toutes les unités et se
+mène par tranches.
+
 Soirée du 2026-12-03 : `rfx.compat.conflicting_transformers` publié et vu en jeu ; étalonnage
 A/A lu en jeu sur trois essais automatisés (92 comparaisons, 3 faux gains) ; démarrage à chaud
 vu en jeu (T-384 : 69 descripteurs repris, une seule paire d'essais) ; relevé tick par tick
