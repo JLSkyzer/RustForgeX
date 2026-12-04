@@ -64,8 +64,10 @@ Scénarios :
 - `demarrage` : entrée en jeu et attente seulement ; pour vérifier que le jeu démarre.
 
 `--jfr` enregistre en plus la JVM du jeu avec Flight Recorder (`essai.jfr` dans le dossier de
-résultats, écrit seulement si le jeu se ferme normalement). Ce fichier contient l'environnement
-de la machine : il ne sort pas de l'instance et ne se commite pas.
+résultats, écrit seulement si le jeu se ferme normalement). Le réglage est `profile` du JDK du
+jeu, sans les événements qui décrivent la machine (variables d'environnement, propriétés et
+arguments de la JVM, liste des processus ; `sobre.jfc` à côté du résultat). Les enregistrements
+faits avant le 2026-12-04 les contiennent ; aucun ne sort de l'instance ni ne se commite.
 
 Les durées se règlent par `--chauffe`, `--profil` et `--max-min`. Une limite de temps dure
 ferme le jeu, et ne tue **que** le processus lancé par le script.

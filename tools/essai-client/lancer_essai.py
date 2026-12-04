@@ -454,6 +454,24 @@ def surveiller(processus, resultats: Path, max_s: int) -> str:
         time.sleep(5)
 
 
+# Evenements que le reglage `profile` du JDK active et qui sortent de la mesure : variables
+# d'environnement, proprietes et arguments du jeu (jeton compris), processus de la machine.
+EVENEMENTS_PERSONNELS = ('jdk.InitialEnvironmentVariable', 'jdk.InitialSystemProperty',
+                         'jdk.SystemProcess', 'jdk.JVMInformation')
+
+
+def ecrire_reglages_jfr(destination):
+    """Ecrit le reglage `profile` du JDK du jeu, prive de ce qui decrit la machine."""
+    texte = (JAVA.parents[1] / 'lib' / 'jfr' / 'profile.jfc').read_text(encoding='utf-8')
+    for nom in EVENEMENTS_PERSONNELS:
+        motif = r'(<event name="%s">\s*<setting name="enabled">)true' % re.escape(nom)
+        texte, remplacements = re.subn(motif, r'\g<1>false', texte)
+        if remplacements != 1:
+            raise SystemExit(f"reglage Flight Recorder inattendu : {nom} introuvable")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(texte, encoding='utf-8')
+
+
 def main() -> int:
     analyseur = argparse.ArgumentParser()
     analyseur.add_argument('scenario', nargs='?',
@@ -507,12 +525,12 @@ def main() -> int:
         cle, _, valeur = prop.partition('=')
         proprietes[cle] = valeur
     commande = construire_commande(args.scenario, proprietes)
+    reglages_jfr = resultats / 'sobre.jfc'
     if args.jfr:
         # L'enregistrement n'est ecrit qu'a la fermeture normale du jeu, pas si on le tue.
-        # Il contient l'environnement de la machine : il reste dans l'instance.
         commande[1:1] = ['-XX:FlightRecorderOptions=stackdepth=256',
-                         '-XX:StartFlightRecording=settings=profile,disk=true,dumponexit=true,'
-                         f"filename={resultats / 'essai.jfr'}"]
+                         f'-XX:StartFlightRecording=settings={reglages_jfr},disk=true,'
+                         f"dumponexit=true,filename={resultats / 'essai.jfr'}"]
     if args.dry_run:
         print(' \\\n  '.join(commande))
         return 0
@@ -520,6 +538,8 @@ def main() -> int:
     prendre_verrou(f"essai client {INSTANCE.name} (scenario {args.scenario}, ~{args.max_min} min max)",
                    args.attente_verrou_min * 60)
     sauvegarde = Sauvegarde(racine / 'sauvegarde' / horodatage)
+    if args.jfr:
+        ecrire_reglages_jfr(reglages_jfr)
     avant = crashs(INSTANCE)
     debut = time.time()
     verdict = 'non lance'
