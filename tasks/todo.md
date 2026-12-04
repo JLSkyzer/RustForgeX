@@ -1492,7 +1492,8 @@ l'état réel de chacun ; `ADR-010` (licence) était écrit.
   plus grande part de l'écart s'obtient en Java à plat ; **décision de Killian (2026-12-04)** :
   consigner sans rien changer, reprendre la dette `PlatformAdapter` (IF-10)
 - [ ] `PlatformAdapter` (IF-10) non matérialisé, et des imports Forge hors de `forge/`
-      (liste figée par `FoundationsTest`, `ModOwnerResolver` sorti le 2026-12-04) :
+      (liste figée par `FoundationsTest`, `ModOwnerResolver` sorti le 2026-12-04 ; **décision de
+      Killian** : s'arrêter là, écrire IF-10 quand un composant aura besoin de ses méthodes) :
       écart consigné dans ADR-001 ; le critère « portage par C-01 seul » n'est pas tenu
 
 ---
