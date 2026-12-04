@@ -52,6 +52,7 @@ porte sa justification dans le code même :
 |---|---|---|
 | `crates/rfx-ffi` | ce crate **est** la frontière : il reçoit des pointeurs de la JVM | chaque fonction documente ses préconditions ; toutes valident leurs arguments avant usage |
 | `crates/rfx-core/src/hw/windows.rs` | deux appels Win32 pour la topologie processeur et la mémoire | aucun pointeur ne survit à l'appel ; structures `#[repr(C)]` d'entiers ; un échec renvoie une sonde vide |
+| `crates/rfx-core/src/hw/thread_clock.rs` | temps processeur du fil appelant (`QueryThreadCycleTime` sous Windows, `clock_gettime` sous Linux 64 bits) | n'écrit que dans une variable locale ; un refus du système ne produit aucune mesure |
 
 Partout ailleurs, `unsafe` est interdit par configuration du crate
 (`unsafe_code = "deny"` ou `"forbid"`), donc refusé à la compilation.

@@ -1438,7 +1438,9 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         de plus de 500 µs par le choix des racines (pire 2,4 ms), 0 par le reste du relais ;
         il est désormais mené par tranches : 7 prises longues à l'essai suivant (perturbé par
         des préemptions), contre 42. Restent longues : publication
-        de l'analyse (1,2 ms) et statut `/rfx` (9,4 ms, à la demande)
+        de l'analyse (1,2 ms) et statut `/rfx` (9,4 ms, à la demande). Ajouté le 12-04 :
+        `rfx.tick.work_overrun{where=on_cpu|off_cpu}`, temps processeur du fil de jeu sur les
+        dépassements du travail seul ; à lire en jeu
   - [ ] Lecture de la hiérarchie du graphe d'appel : 248 à 482 s, parfois non finie dans un
         essai ; essai de 20:59 : 256 s pour 12,8 s de travail (10,9 s de processeur), soit
         le budget de 5 % ; reste à lire sur une machine chargée
