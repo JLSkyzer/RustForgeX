@@ -406,6 +406,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rfx-cli"
+version = "0.1.0"
+dependencies = [
+ "rfx-cache",
+ "rfx-core",
+ "rfx-model",
+ "serde_json",
+]
+
+[[package]]
 name = "rfx-core"
 version = "0.1.0"
 dependencies = [

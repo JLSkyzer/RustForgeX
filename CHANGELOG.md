@@ -13,6 +13,8 @@ transformé en rien.
 
 #### Ajouté
 
+- C-38 hors ligne : `rfx-cli inspect`, `explain` et `bench-report`, en lecture seule
+  (ADR-094, [guide](docs/guides/rfx-cli.md)).
 - C-21 tampons de commandes, C-23 détection de conflits, C-22 commit, C-19 snapshots
   (ADR-079), C-24 validation et C-26 retour arrière (ADR-074), C-25 exécution fantôme
   (ADR-080), vérification dynamique du déterminisme (ADR-086) et des accès (ADR-090),

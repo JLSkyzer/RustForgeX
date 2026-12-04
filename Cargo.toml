@@ -16,6 +16,7 @@ members = [
     "crates/rfx-core",
     "crates/rfx-ffi",
     "crates/rfx-bench",
+    "crates/rfx-cli",
 ]
 
 [workspace.package]

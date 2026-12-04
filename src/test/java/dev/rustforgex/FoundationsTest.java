@@ -243,12 +243,13 @@ class FoundationsTest {
 
     /**
      * Crates qui assemblent les composants, avec les seuls crates autorisés à en
-     * dépendre (ADR-088).
+     * dépendre (ADR-088 ; rfx-cli ajouté par ADR-094).
      */
     private static final Map<String, Set<String>> ASSEMBLY_USERS = Map.of(
-            "rfx-core", Set.of("rfx-ffi", "rfx-bench"),
+            "rfx-core", Set.of("rfx-ffi", "rfx-bench", "rfx-cli"),
             "rfx-ffi", Set.of(),
-            "rfx-bench", Set.of());
+            "rfx-bench", Set.of(),
+            "rfx-cli", Set.of());
 
     /** Dépendances internes déclarées par un crate, hors dépendances de test. */
     private static List<String> internalDependencies(Path manifest) throws IOException {

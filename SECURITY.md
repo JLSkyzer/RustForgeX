@@ -85,6 +85,9 @@ strict nécessaire. Les tests utilisent JUnit 5 et ASM ; les micro-mesures (`./g
 1.37 (GPL v2 avec exception Classpath) et ses dépendances `jopt-simple` (MIT) et
 `commons-math3` (Apache 2.0). Aucune n'est embarquée dans un artefact.
 
+L'outil hors ligne `rfx-cli` (ADR-094), qui n'entre dans aucun artefact du mod, lit les
+résultats de benchmarks avec `serde_json` (MIT ou Apache-2.0), comme `rfx-bench`.
+
 La sonde matérielle n'utilise aucune bibliothèque tierce : elle appelle directement le
 système, ce qui évite d'ajouter du code non audité au chemin de démarrage.
 

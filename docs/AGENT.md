@@ -81,7 +81,7 @@ RustForgeX/
                                   rfx-taskgraph, rfx-scheduler, rfx-cache, rfx-bytecode,
                                   rfx-analyzer, rfx-decision, rfx-exec, rfx-validate,
                                   rfx-kernels, rfx-core, rfx-ffi,
-                                  rfx-bench
+                                  rfx-bench, rfx-cli (hors ligne)
 ```
 
 > **Écart assumé au CDC** : la PARTIE 3.6 place les sources Java sous `java/src/`.
@@ -98,7 +98,7 @@ RustForgeX/
 | IF-01..IF-06 côté Java | `src/main/java/dev/rustforgex/bridge/` |
 | C-19 Snapshot (Java), C-22 Commit (Java) | `snapshot/`, `commit/` |
 | C-37 Configuration | `src/main/java/dev/rustforgex/config/` |
-| C-38 CLI et commandes | `src/main/java/dev/rustforgex/command/` |
+| C-38 CLI et commandes | `src/main/java/dev/rustforgex/command/` ; hors ligne : `crates/rfx-cli/` ([guide](guides/rfx-cli.md)) |
 | C-46 Dashboard UI | `src/main/java/dev/rustforgex/ui/` |
 | C-35 Diagnostics | `src/main/java/dev/rustforgex/diag/` |
 | C-27 runtime, C-31, C-34, C-17/18, C-16, DM-xx, ... | `crates/rfx-*` (cf. CDC PARTIE 3.6) |

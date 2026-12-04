@@ -520,7 +520,10 @@ d'`eventbus 6.2.33` et non depuis une supposition.
 - [x] Dump d'incident `crash/rfx-crash-<ts>.json` (T-411, ADR-033) — accroche désactivée
       et panic native E-3001 du cycle de tick ; un dump par échec et par partie, seize au
       plus, écrit hors du fil, atomique, anonymisé. Option `diagnostics.report_on_incident`
-- [~] T-411, reste : rejeu par `rfx-cli` et champs d'unité de travail (schéma 2, avec le
+- [x] C-38 hors ligne : `rfx-cli inspect | explain | bench-report` (2026-12-04, ADR-094),
+      essayé sur la base d'un essai du modpack et sur les résultats versionnés. Reste
+      `verify-jar` (dépendance ZIP/SHA-256 à décider par Killian)
+- [~] T-411, reste : rejeu d'un dump par `rfx-cli` et champs d'unité de travail (schéma 2, avec le
       déport). Passage en `HALTED` et panics du vidage et de l'enregistrement consignés
       (ADR-091, 2026-12-04) ; reste les points d'entrée qui rendent un tampon
 - [~] **`hook_budget_exceeded` vaut 123 sur 4 039 ticks** — première fois qu'il est non

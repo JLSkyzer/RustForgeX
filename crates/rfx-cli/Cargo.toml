@@ -1,0 +1,25 @@
+[package]
+name = "rfx-cli"
+description = "C-38 : outil hors ligne (lecture de workload.db, comparaison de resultats de benchmarks)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rfx-model = { workspace = true }
+rfx-cache = { workspace = true }
+# La fiche hors ligne rejoue le calcul du runtime (descripteurs, risque, decision).
+rfx-core = { workspace = true }
+# Lecture des resultats de benchmarks ; deja utilisee par rfx-bench. Outil hors ligne :
+# rien de tout cela n'entre dans la bibliotheque native.
+serde_json = "1"
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
