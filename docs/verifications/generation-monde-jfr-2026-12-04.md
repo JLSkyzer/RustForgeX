@@ -40,6 +40,24 @@ Parts **inclusives** (la pile traverse la classe) : `NoiseChunk` 46,9 % (dont le
 roulement, les parts sont des estimations ; elles portent sur le processeur des fils de
 génération, pas sur le tick, et ne disent rien du temps perçu par un joueur.
 
+### Second essai, sans `zfastnoise`
+
+Essai de 02:48 (jeu lancé à 03:13), même commande avec `--retirer "zfastnoise*.jar"` :
+47 124 échantillons Java, dont 12 535 de génération.
+
+| Part inclusive des échantillons de génération | avec `zfastnoise` | sans |
+|---|---|---|
+| `NoiseChunk` | 46,9 % | 47,7 % |
+| `Aquifer` | 19,2 % | 19,4 % |
+| bruit (`levelgen.synth`) | 15,2 % | 16,0 % |
+| paquet `biome` | 14,5 % | 13,6 % |
+| `Climate$RTree` | 9,3 % | 8,8 % |
+
+La répartition change peu (un essai de chaque : les écarts d'un point ne se lisent pas). Sans
+`zfastnoise`, la boucle qui demande les biomes d'une section est celle du jeu
+(`LevelChunkSection#m_280631_`, 9,9 des 13,6 points du paquet `biome`). Les nombres
+d'échantillons des deux essais ne mesurent pas une vitesse de génération.
+
 ## La recherche de biome (`Climate$RTree.search`)
 
 Candidate retenue pour la mesure : calcul entier pur (donc comparable au bit près), arbre figé
@@ -87,7 +105,9 @@ Le fichier `overworld` contient des données de Minecraft : il ne se commite pas
    par requête contredit R-700. Dans cette instance, la boucle qui demande les biomes d'une
    section appartient à un mod tiers (10,4 des 14,5 points de la famille biomes passent par
    elle) et un autre mod intercale sa propre sélection d'arbre : grouper demanderait de
-   réécrire des sites tiers, ce que le moteur ne peut viser par leur nom (INV-12).
+   réécrire des sites tiers, ce que le moteur ne peut viser par leur nom (INV-12). Là où aucun
+   mod ne remplace la boucle (second essai), le site à restructurer est celui du jeu, mais la
+   sélection d'arbre intercalée reste sur le chemin.
 4. Majorant grossier : la recherche pèse 9,3 % des échantillons de génération ; la diviser par
    deux rendrait **moins de 5 %** du processeur de génération. C'est un calcul à partir des
    mesures ci-dessus, pas un gain mesuré.
