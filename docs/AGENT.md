@@ -21,7 +21,8 @@ arrière, C-22 commit, C-19 snapshots (ADR-079), C-25 exécution fantôme (ADR-0
 vérification dynamique du déterminisme de C-13 (ADR-086, T-223) et le cache de résultats de
 C-32 (ADR-087, T-381). Restent
 hors de portée sans Killian : les applicateurs Java et la première transformation réelle
-(T-316). Killian a choisi la **voie A** (noyaux écrits à la main, ADR-081) ; `crates/rfx-kernels`
+(T-316), que Killian a choisi le 2026-12-04 de ne pas engager avant qu'une mesure désigne un
+noyau qui rapporte. Killian a choisi la **voie A** (noyaux écrits à la main, ADR-081) ; `crates/rfx-kernels`
 contient deux noyaux de bruit prouvés bit à bit contre le jeu, jamais appelés (ADR-082), et la
 mesure dit qu'une octave seule ne rapporte rien net. `instrumentation.early_arm` reste
 désactivé. Le banc d'essai dans un vrai modpack est `tools/essai-client/`.

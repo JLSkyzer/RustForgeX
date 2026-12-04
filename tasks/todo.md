@@ -1140,8 +1140,7 @@ demandent une mesure ; les autres sont des tests de justesse.
         sept familles, règles fixées avant la mesure ; zéro sous-approximation, zéro
         faux EXACT, 95 EXACT (63,3 %). Perte principale : éléments de tableau toujours
         `Unknown` (12 méthodes), sûr mais imprécis. Test de graphe tronqué ajouté
-  - [ ] Éléments de tableau : domaine de la source du tableau (PARTIE 5.11) au lieu de
-        `Unknown` — précision seulement, mesurée par le corpus
+  - [x] Éléments de tableau : laissés `Unknown`, écart volontaire (ADR-089, Killian)
   - [ ] Vérification dynamique (R-382, T-205) : avec la validation de M4
 - [x] C-10 Dependency Analyzer — T-191..T-193 (R-370, R-372, FM-19), ADR-056 : dépendances de données au niveau des domaines, toutes les unités décrites supposées
       du même tick ; `data_deps` remplies, `order_deps` absentes faute de C-06 ; 7 mutants sur 7 tués. T-190 attend des régions (C-11), T-194 la planification
@@ -1483,7 +1482,10 @@ Documents exigés par la PARTIE 27.1, à rédiger au jalon où leur contenu devi
 l'état réel de chacun ; `ADR-010` (licence) était écrit.
 
 - [x] T-005 écrit (2026-12-04) : couches vérifiées par crate (INV-13)
-- [ ] ADR-088 **proposé** : `rfx-core` tenu pour assembleur, à confirmer par Killian
+- [x] ADR-088 accepté par Killian (2026-12-04) : `rfx-core` tenu pour assembleur
+- Décisions de Killian du 2026-12-04 : éléments de tableau laissés `Unknown` (ADR-089) ;
+  rôles de fil (T-212, DM-02) pas maintenant ; T-316 pas encore, chercher d'abord par la
+  mesure un noyau qui rapporte
 - [ ] `PlatformAdapter` (IF-10) non matérialisé, et des imports Forge hors de `forge/` :
       écart consigné dans ADR-001 ; le critère « portage par C-01 seul » n'est pas tenu
 
