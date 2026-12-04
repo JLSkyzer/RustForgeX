@@ -1486,6 +1486,10 @@ l'état réel de chacun ; `ADR-010` (licence) était écrit.
 - Décisions de Killian du 2026-12-04 : éléments de tableau laissés `Unknown` (ADR-089) ;
   rôles de fil (T-212, DM-02) pas maintenant ; T-316 pas encore, chercher d'abord par la
   mesure un noyau qui rapporte
+- Recherche faite le 2026-12-04 (`docs/verifications/generation-monde-jfr-2026-12-04.md`) :
+  `Climate$RTree` 9,3 et 8,8 % des échantillons de génération (un essai avec, un sans
+  `zfastnoise`) ; noyau `climate_tree` prouvé et chronométré hors jeu, rien d'activé ; la
+  plus grande part de l'écart s'obtient en Java à plat ; suite à décider par Killian
 - [ ] `PlatformAdapter` (IF-10) non matérialisé, et des imports Forge hors de `forge/` :
       écart consigné dans ADR-001 ; le critère « portage par C-01 seul » n'est pas tenu
 
