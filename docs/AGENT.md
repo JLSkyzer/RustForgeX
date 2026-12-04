@@ -136,6 +136,9 @@ Le premier build télécharge et décompile Minecraft : comptez plusieurs minute
 utilise `run-data/` et écrit dans `src/generated/resources/`. Les run configurations
 IntelliJ équivalentes sont dans `.idea/runConfigurations/`.
 
+Micro-mesures JMH (hors de `build`, ADR-092) : `./gradlew jmh -Pjmh.args="ProbeCost"`, sur
+un poste aussi calme que possible.
+
 ---
 
 ## 4. Identifiants normatifs

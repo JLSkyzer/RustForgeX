@@ -19,6 +19,8 @@ transformé en rien.
   cache de résultats (ADR-087) : appelés par personne.
 - Deux noyaux de bruit écrits à la main, comparés bit à bit au jeu, jamais actifs
   (ADR-081, ADR-082).
+- Micro-mesure JMH du coût des sondes (T-131, ADR-092) : le niveau chronométré dépasse son
+  seuil sur le poste mesuré.
 - Métriques du verrou du runtime, des dépassements d'accroche et du temps de la clôture de
   tick par étape.
 - Dumps d'incident pour les panics du vidage et de l'enregistrement des sondes, et pour le
