@@ -1477,16 +1477,13 @@ Documents exigés par la PARTIE 27.1, à rédiger au jalon où leur contenu devi
 | `RUST_MOD_SDK.md` | M8 (avec C-39) |
 | `CHANGELOG.md`, `NOTICE` | M0 (première release) |
 
-## ADR obligatoires restant à rédiger (CDC PARTIE 27.3)
+## ADR obligatoires (CDC PARTIE 27.3)
 
-`ADR-001` Forge comme plateforme initiale · `ADR-002` Java reste l'état autoritatif ·
-`ADR-003` command buffer + commit ordonné · `ADR-004` JNI + DirectByteBuffer plutôt que
-Panama · `ADR-005` work stealing Chase-Lev · `ADR-006` domaines abstraits pour les
-read/write sets · `ADR-007` fingerprint complet comme clé de cache · `ADR-008` RF-IR
-restreint · `ADR-009` Cranelift en backend optionnel · `ADR-010` choix de licence ·
-`ADR-011` apprentissage inspectable uniquement · `ADR-012` aucune télémétrie réseau.
+`ADR-001` à `ADR-009`, `ADR-011` et `ADR-012` rédigés le 2026-12-04 d'après le cahier, avec
+l'état réel de chacun ; `ADR-010` (licence) était écrit.
 
-Les ADR issus de décisions de l'agent continuent à partir d'`ADR-015` (cf. ADR-014).
+- [ ] `PlatformAdapter` (IF-10) non matérialisé, et des imports Forge hors de `forge/` :
+      écart consigné dans ADR-001 ; le critère « portage par C-01 seul » n'est pas tenu
 
 ---
 
