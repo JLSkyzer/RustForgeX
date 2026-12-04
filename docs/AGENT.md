@@ -227,9 +227,8 @@ Un invariant qui gêne ne se contourne pas : c'est le code qui est faux (contrat
 - Un commit touchant du code cite au moins un identifiant normatif (contrat 4.5).
 - Une PR ne passe que si build, tests et lints passent (CDC PARTIE 24.3).
 
-**ADR** : `ADR-001` à `ADR-012` sont réservés aux décisions obligatoires listées en
-CDC PARTIE 27.3 et restent à rédiger. Les ADR de l'agent commencent à `ADR-013`
-(cf. **ADR-014**). Toute divergence volontaire au CDC exige un ADR daté (contrat 1.4).
+**ADR** : `ADR-001` à `ADR-012` sont les décisions obligatoires de la CDC PARTIE 27.3,
+rédigées. Les ADR de l'agent commencent à `ADR-013` (cf. **ADR-014**). Toute divergence volontaire au CDC exige un ADR daté (contrat 1.4).
 
 ## 10. Ce qu'il ne faut jamais faire
 

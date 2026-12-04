@@ -6,6 +6,40 @@ Versionnement : cahier des charges, PARTIE 25.1.
 
 ## [Non publié]
 
+### Jalon M4 — Exécution sûre (en cours)
+
+Le socle d'exécution sûre est écrit côté Rust **sans rien activer** (ADR-073). Le jeu n'est
+transformé en rien.
+
+#### Ajouté
+
+- C-21 tampons de commandes, C-23 détection de conflits, C-22 commit, C-19 snapshots
+  (ADR-079), C-24 validation et C-26 retour arrière (ADR-074), C-25 exécution fantôme
+  (ADR-080), vérification dynamique du déterminisme (ADR-086), cache de résultats
+  (ADR-087) : appelés par personne.
+- Deux noyaux de bruit écrits à la main, comparés bit à bit au jeu, jamais actifs
+  (ADR-081, ADR-082).
+- Métriques du verrou du runtime et des dépassements d'accroche.
+
+#### Modifié
+
+- Analyse d'appels en monde ouvert au lieu d'un refus quand des classes peuvent naître à
+  l'exécution (ADR-077).
+- Profileur : chaleur reclassée par fenêtre (ADR-075, ADR-078), clôture de tick limitée aux
+  unités actives (ADR-076), gouverneur corrigé (ADR-083 à ADR-085).
+
+### Jalon M3 — Décision (clos le 2026-11-05, avec réserves, ADR-072)
+
+- C-14 risque, C-33 compatibilité et `[overrides]`, C-15 décision (calculée, jamais
+  appliquée), C-43 explication par codes de raison, chaîne de mesure d'un gain (ADR-066 à
+  ADR-071).
+
+### Jalon M2 — Analyse et ordonnancement (clos le 2026-10-30, avec réserves, ADR-065)
+
+- C-07 graphe d'appels, C-08 descripteurs, C-09 et C-48 base persistante, C-10 à C-13
+  analyses, C-16 graphe de tâches, C-17 et C-18 ordonnanceur, `/rfx why` et
+  `/rfx workload` (ADR-043 à ADR-064).
+
 ### Jalon M1 — Observation (clos le 2026-10-16, avec réserves)
 
 Clos par décision (ADR-042) sans avoir atteint toute sa Definition of Done : T-140 sous

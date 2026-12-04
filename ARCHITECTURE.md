@@ -15,37 +15,67 @@ arbitrages de ce document.
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
+│  ModLauncher                                             │
+│    JAR de lancement : dev.rustforgex.launch   C-04       │
+│    (ITransformer, pose les sondes au chargement, ADR-019)│
+├──────────────────────────────────────────────────────────┤
 │  Forge / Minecraft                                       │
 └──────────────────────────┬───────────────────────────────┘
-                           │  événements de cycle de vie, commandes
+                           │  événements, ticks, commandes
 ┌──────────────────────────▼───────────────────────────────┐
 │  Java — dev.rustforgex                                   │
-│    forge/      C-01  ancrage Forge, gardes, versions     │
-│    bootstrap/  C-02  séquence de démarrage               │
-│                C-03  extraction et chargement du natif   │
-│                C-45  calibration du coût de frontière    │
-│    config/     C-37  configuration validée               │
-│    command/    C-38  /rfx status                         │
-│    diag/       C-35  codes d'erreur                      │
-│    bridge/     IF-01 déclaration de l'ABI, CBOR          │
+│    forge/       C-01 C-06 C-41  ancrage, événements, mods│
+│    bootstrap/   C-02 C-03 C-45  démarrage, natif         │
+│    instrument/  C-04 C-05       sondes, échantillonnage  │
+│    analysis/    C-07            classes et bytecode      │
+│    db/          C-09            liaison à la base        │
+│    sched/       C-17            relevé de charge externe │
+│    config/      C-37            configuration            │
+│    command/     C-38 C-43       /rfx                     │
+│    telemetry/   C-34            métriques et rapports    │
+│    diag/        C-35            codes d'erreur, incidents│
+│    bridge/      IF-01           déclaration de l'ABI     │
+│    bench/       C-36            mesures et essais        │
 └──────────────────────────┬───────────────────────────────┘
                            │  JNI + DirectByteBuffer (ADR-004)
 ┌──────────────────────────▼───────────────────────────────┐
 │  Rust — crates/                                          │
-│    rfx-ffi      IF-01 points d'entrée, capture des panics│
-│    rfx-core     C-27  état global, erreurs, tick         │
-│                 C-45  sonde matérielle                   │
-│    rfx-profiler C-05  agrégation, chaleur, profondeur    │
-│    rfx-memory   C-31  budget natif, tampons de profilage │
-│    rfx-model    DM-xx modèle canonique, CBOR             │
+│    rfx-ffi        IF-01  points d'entrée, panics         │
+│    rfx-core       C-27 C-45  runtime, tick, sonde        │
+│    rfx-profiler   C-05   agrégation, chaleur             │
+│    rfx-cache      C-09 C-32 C-48  base, persistance      │
+│    rfx-analyzer   C-07 C-08 C-10 à C-13  analyse         │
+│    rfx-bytecode          lecture des .class              │
+│    rfx-decision   C-14 C-15 C-33 C-43  décisions         │
+│    rfx-taskgraph  C-16   graphe de tâches                │
+│    rfx-scheduler  C-17 C-18  vol de travail              │
+│    rfx-memory     C-31   budget natif, tampons           │
+│    rfx-model      DM-xx  modèle canonique, CBOR          │
+│                                                          │
+│    Écrits, appelés par personne (M4) :                   │
+│    rfx-exec       C-19 C-21 C-22 C-23 C-25               │
+│    rfx-validate   C-24 C-26, déterminisme (C-13)         │
+│    rfx-kernels    noyaux écrits à la main (ADR-081)      │
+│    rfx-bench      C-36   hors de la bibliothèque         │
 └──────────────────────────────────────────────────────────┘
 ```
 
-Le sens des dépendances est strict et vérifié : `rfx-ffi` → `rfx-core` →
-`rfx-profiler` → `rfx-memory` → `rfx-model`, jamais l'inverse (INV-13). `rfx-core` ne
-connaît ni Java, ni la JVM, ni Forge : toute la frontière est contenue dans `rfx-ffi`.
-`rfx-profiler` ne connaît pas `rfx-core` : c'est `rfx-core` qui l'appelle, journalise
-`E-1201` quand la profondeur descend, et transmet la table des niveaux à Java.
+Le sens des dépendances est strict (INV-13) : `rfx-ffi` → `rfx-core` → composants →
+`rfx-model`, jamais l'inverse. `rfx-core` ne connaît ni Java, ni la JVM : toute la
+frontière est contenue dans `rfx-ffi`. `rfx-exec`, `rfx-validate` et `rfx-kernels` ne sont
+liés par aucun autre composant du produit.
+
+## Flux
+
+```text
+chargement d'une classe ──▶ sonde posée (JAR de lancement)
+exécution ──▶ tampons de sonde par fil ──▶ vidés à la clôture du tick ──▶ profileur
+profileur ──▶ unités les plus coûteuses ──▶ analyse (fil à part, bytecode à la demande)
+analyse ──▶ descripteur ──▶ risque, compatibilité ──▶ décision ──▶ /rfx why
+descripteurs ──▶ workload.db (écrite hors du tick, relue au lancement)
+```
+
+**La chaîne s'arrête à la décision** : aucune n'est appliquée au jeu.
 
 ## Frontière Java ↔ natif
 
@@ -130,23 +160,16 @@ caches partageables sans jamais identifier une machine.
 
 ## Ce qui n'existe pas encore
 
-Le jalon M0 ne pose **aucun hook de tick**. Le livrable exige que le jeu tourne
-exactement comme sans le mod : s'accrocher au tick pour n'y rien faire coûterait du
-temps à chaque tick sans rien apporter. Le cycle `rfx_tick_begin` / `rfx_phase` /
-`rfx_tick_end` (IF-02) sera branché avec l'instrumentation et le profileur, au jalon
-M1, quand il aura quelque chose à observer.
+- les applicateurs Java et toute transformation du jeu : la première attend l'accord de
+  Killian (T-316) ;
+- RF-IR et le backend compilé (ADR-008, ADR-009), l'apprentissage (C-44), le SDK (C-39),
+  le tableau de bord (C-46) ;
+- l'interface `PlatformAdapter` (IF-10, ADR-001).
 
-De même, aucun ordonnanceur, aucun moteur de décision, aucun cache et aucune
-transformation n'existent. La carte complète des composants C-01 à C-53 et l'ordre de
-leur arrivée sont dans `docs/AGENT.md` et dans la PARTIE 30 du cahier des charges.
+L'état composant par composant est tenu dans `tasks/todo.md`.
 
 ## Décisions d'architecture
 
-Les décisions structurantes sont dans `docs/decisions/`. Celles qui portent ce jalon :
-
-- **ADR-013** — sources Java à la racine plutôt que sous `java/`
-- **ADR-014** — les ADR de l'agent sont numérotés à partir de 013
-- **ADR-015** — points d'entrée ABI et clé de configuration ajoutés au jalon M0
-
-Les ADR-001 à ADR-012, dont le contenu est arrêté par le cahier des charges, restent à
-rédiger au jalon où leur décision devient effective.
+Les décisions structurantes sont dans `docs/decisions/`, une par fichier : `ADR-001` à
+`ADR-012` sont celles du cahier des charges, les suivantes sont prises en cours de
+réalisation.
