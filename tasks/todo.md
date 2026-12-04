@@ -1482,6 +1482,8 @@ Documents exigés par la PARTIE 27.1, à rédiger au jalon où leur contenu devi
 `ADR-001` à `ADR-009`, `ADR-011` et `ADR-012` rédigés le 2026-12-04 d'après le cahier, avec
 l'état réel de chacun ; `ADR-010` (licence) était écrit.
 
+- [x] T-005 écrit (2026-12-04) : couches vérifiées par crate (INV-13)
+- [ ] ADR-088 **proposé** : `rfx-core` tenu pour assembleur, à confirmer par Killian
 - [ ] `PlatformAdapter` (IF-10) non matérialisé, et des imports Forge hors de `forge/` :
       écart consigné dans ADR-001 ; le critère « portage par C-01 seul » n'est pas tenu
 

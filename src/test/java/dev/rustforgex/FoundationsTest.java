@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -218,6 +219,94 @@ class FoundationsTest {
                 "R-560 et INV-15 : RUSTFORGE-X n'ouvre aucune connexion réseau."
                         + System.lineSeparator() + "  "
                         + String.join(System.lineSeparator() + "  ", violations));
+    }
+
+    /**
+     * Couche de chaque crate, d'après les composants qu'il porte (PARTIE 3.1 et 3.2).
+     * Un crate qui en porte de plusieurs couches prend la plus haute de ceux qui
+     * dépendent d'autres crates ; {@code rfx-model} et {@code rfx-bytecode}, simples
+     * formats lus par tous, sont au socle.
+     */
+    private static final Map<String, Integer> CRATE_LAYERS = Map.ofEntries(
+            Map.entry("rfx-model", 0),
+            Map.entry("rfx-bytecode", 0),
+            Map.entry("rfx-memory", 1),
+            Map.entry("rfx-cache", 1),
+            Map.entry("rfx-kernels", 1),
+            Map.entry("rfx-taskgraph", 2),
+            Map.entry("rfx-scheduler", 2),
+            Map.entry("rfx-exec", 2),
+            Map.entry("rfx-profiler", 3),
+            Map.entry("rfx-analyzer", 3),
+            Map.entry("rfx-decision", 4),
+            Map.entry("rfx-validate", 4));
+
+    /**
+     * Crates qui assemblent les composants, avec les seuls crates autorisés à en
+     * dépendre (ADR-088).
+     */
+    private static final Map<String, Set<String>> ASSEMBLY_USERS = Map.of(
+            "rfx-core", Set.of("rfx-ffi", "rfx-bench"),
+            "rfx-ffi", Set.of(),
+            "rfx-bench", Set.of());
+
+    /** Dépendances internes déclarées par un crate, hors dépendances de test. */
+    private static List<String> internalDependencies(Path manifest) throws IOException {
+        List<String> found = new ArrayList<>();
+        boolean production = false;
+        for (String line : Files.readAllLines(manifest, StandardCharsets.UTF_8)) {
+            String t = line.trim();
+            if (t.startsWith("[")) {
+                production = t.endsWith("dependencies]") && !t.contains("dev-dependencies");
+                // La forme longue « [dependencies.rfx-x] » déclare aussi une dépendance.
+                Matcher table = Pattern.compile("(?<!dev-)dependencies\\.(rfx-[a-z]+)]$").matcher(t);
+                if (table.find()) {
+                    found.add(table.group(1));
+                }
+            } else if (production && t.startsWith("rfx-")) {
+                found.add(t.split("[ =.]", 2)[0]);
+            }
+        }
+        return found;
+    }
+
+    @Test
+    @DisplayName("T-005 : aucun crate ne dépend d'une couche supérieure à la sienne (INV-13)")
+    void noCrateDependsOnAHigherLayer() throws IOException {
+        Path crates = root().resolve("crates");
+        Assumptions.assumeTrue(Files.isDirectory(crates), "workspace Rust introuvable");
+
+        List<String> violations = new ArrayList<>();
+        int checked = 0;
+        List<Path> directories;
+        try (Stream<Path> stream = Files.list(crates)) {
+            directories = stream.filter(Files::isDirectory).sorted().toList();
+        }
+        for (Path directory : directories) {
+            String name = directory.getFileName().toString();
+            if (!CRATE_LAYERS.containsKey(name) && !ASSEMBLY_USERS.containsKey(name)) {
+                violations.add(name + " n'a pas de couche déclarée");
+                continue;
+            }
+            for (String dependency : internalDependencies(directory.resolve("Cargo.toml"))) {
+                checked++;
+                Set<String> users = ASSEMBLY_USERS.get(dependency);
+                if (users != null) {
+                    if (!users.contains(name)) {
+                        violations.add(name + " dépend de l'assembleur " + dependency);
+                    }
+                } else if (!CRATE_LAYERS.containsKey(dependency)) {
+                    violations.add(name + " dépend de " + dependency + ", sans couche déclarée");
+                } else if (!ASSEMBLY_USERS.containsKey(name)
+                        && CRATE_LAYERS.get(dependency) > CRATE_LAYERS.get(name)) {
+                    violations.add(name + " (L" + CRATE_LAYERS.get(name) + ") dépend de "
+                            + dependency + " (L" + CRATE_LAYERS.get(dependency) + ")");
+                }
+            }
+        }
+        assertTrue(checked > 10, "presque aucune dépendance lue : ce test ne vérifie plus rien");
+        assertTrue(violations.isEmpty(),
+                "INV-13 :\n  " + String.join("\n  ", violations));
     }
 
     @Test
