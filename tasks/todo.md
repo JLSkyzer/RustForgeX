@@ -517,8 +517,8 @@ d'`eventbus 6.2.33` et non depuis une supposition.
       et panic native E-3001 du cycle de tick ; un dump par échec et par partie, seize au
       plus, écrit hors du fil, atomique, anonymisé. Option `diagnostics.report_on_incident`
 - [~] T-411, reste : rejeu par `rfx-cli` et champs d'unité de travail (schéma 2, avec le
-      déport) ; passage en `HALTED` non observé au moment où il a lieu ; panics hors du
-      cycle de tick non remises (ADR-033)
+      déport). Passage en `HALTED` et panics du vidage et de l'enregistrement consignés
+      (ADR-091, 2026-12-04) ; reste les points d'entrée qui rendent un tampon
 - [~] **`hook_budget_exceeded` vaut 123 sur 4 039 ticks** — première fois qu'il est non
       nul. Budget : 500 µs par accroche (`DEFAULT_MAX_HOOK_NS`), soit ~1 % des appels.
       Deux explications tiennent, et le compteur actuel **ne permet pas de trancher** :

@@ -39,6 +39,7 @@ public final class ProbeRegistry implements ProbeIdSource {
     private static final String SIDE_SERVER = "Server";
 
     private final NativeBridge bridge;
+    private volatile java.util.function.IntConsumer nativeErrors = code -> { };
     private final long handle;
     private final ModOwnerResolver owners;
     private final String side;
@@ -113,6 +114,16 @@ public final class ProbeRegistry implements ProbeIdSource {
         this.side = clientSide ? SIDE_CLIENT : SIDE_SERVER;
     }
 
+    /**
+     * Destinataire des codes d'erreur de l'enregistrement ; sans destinataire, ils sont
+     * seulement comptés.
+     *
+     * @param listener reçoit chaque code d'erreur de l'annexe A.2
+     */
+    public void onNativeError(java.util.function.IntConsumer listener) {
+        this.nativeErrors = listener;
+    }
+
     @Override
     public int probeIdFor(String classInternalName, String methodName, String methodDescriptor) {
         requested.incrementAndGet();
@@ -145,6 +156,7 @@ public final class ProbeRegistry implements ProbeIdSource {
                 refused.incrementAndGet();
             } else {
                 failed.incrementAndGet();
+                nativeErrors.accept(probeId);
             }
             return NO_PROBE;
         } catch (RuntimeException | LinkageError e) {

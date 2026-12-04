@@ -12,6 +12,7 @@ import dev.rustforgex.forge.EventObserver;
 import dev.rustforgex.diag.ErrorCode;
 import dev.rustforgex.diag.Incident;
 import dev.rustforgex.diag.IncidentRecorder;
+import dev.rustforgex.diag.HaltWatch;
 import dev.rustforgex.forge.ForgeVersions;
 import dev.rustforgex.forge.HookGuard;
 import dev.rustforgex.forge.ModDiscovery;
@@ -41,6 +42,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.function.IntConsumer;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -125,6 +127,7 @@ public final class RfxRuntime {
 
     /** Consignation des incidents dans {@code crash/} (C-35, T-411). */
     private final IncidentRecorder incidents;
+    private final HaltWatch haltWatch;
 
     /**
      * Gardes des accroches de C-01, pour leurs métriques.
@@ -149,6 +152,7 @@ public final class RfxRuntime {
         this.incidents = new IncidentRecorder(root.resolve("crash"), versions, this::metrics,
                 Anonymizer.ofSystem(root), REPORT_WRITER,
                 configuration.getBoolean("diagnostics.report_on_incident"));
+        this.haltWatch = new HaltWatch(this::nativeStatus, REPORT_WRITER, this::recordIncident);
         this.configuration = configuration;
         this.report = report;
         this.observeOnly = observeOnly;
@@ -165,20 +169,15 @@ public final class RfxRuntime {
         if (tickCycle != null) {
             // Seule E-3001 est un incident : les autres refus du cycle de tick sont des
             // transitions refusées, comptées par `rejectedCalls` et sans trace à garder.
-            tickCycle.onNativeError(code -> {
-                if (ErrorCode.fromNativeCode(code) == ErrorCode.PANIC_CAUGHT) {
-                    recordIncident(Incident.nativePanic("tick"));
-                }
-            });
+            tickCycle.onNativeError(panicsFrom("tick"));
+        }
+        if (probeSink != null) {
+            probeSink.onNativeError(panicsFrom("probeBufferFlush"));
         }
 
         this.loadReporter = live
                 ? new ExternalLoadReporter(new ExternalLoadSensor(), bridge, report.handle(),
-                        code -> {
-                            if (ErrorCode.fromNativeCode(code) == ErrorCode.PANIC_CAUGHT) {
-                                recordIncident(Incident.nativePanic("schedReportExternalLoad"));
-                            }
-                        })
+                        panicsFrom("schedReportExternalLoad"))
                 : null;
         if (loadReporter != null) {
             loadReporter.start();
@@ -186,11 +185,7 @@ public final class RfxRuntime {
 
         this.dbLink = live && configuration.getBoolean("cache.enabled")
                 ? new WorkloadDbLink(bridge, report.handle(), root.resolve("cache"), versions,
-                        code -> {
-                            if (ErrorCode.fromNativeCode(code) == ErrorCode.PANIC_CAUGHT) {
-                                recordIncident(Incident.nativePanic("dbSync"));
-                            }
-                        })
+                        panicsFrom("dbSync"))
                 : null;
 
         // C-05 avant C-04 : le profiler plafonne la profondeur des sondes, et une
@@ -200,6 +195,9 @@ public final class RfxRuntime {
         }
         this.instrumentation =
                 Instrumentation.arm(live ? bridge : null, report.handle(), clientSide, mods);
+        if (instrumentation.registry() != null) {
+            instrumentation.registry().onNativeError(panicsFrom("workloadRegister"));
+        }
 
         // Sans cet appel, le bytecode injecté s'exécute et sort à sa première ligne :
         // `RfxProbes.enter` teste le puits avant tout, et un puits nul rend chaque
@@ -235,11 +233,7 @@ public final class RfxRuntime {
                 ? new CallGraphLink(bridge, report.handle(),
                         () -> ModuleLayerLibrary.of(gameLayer),
                         (int) configuration.getLong("analysis.cpu_budget_pct"),
-                        code -> {
-                            if (ErrorCode.fromNativeCode(code) == ErrorCode.PANIC_CAUGHT) {
-                                recordIncident(Incident.nativePanic("analysisStep"));
-                            }
-                        })
+                        panicsFrom("analysisStep"))
                 : null;
 
         // C-06, étape 1 : observer le bus sans y toucher. Aucun auditeur tiers n'est
@@ -755,6 +749,18 @@ public final class RfxRuntime {
     }
 
     /**
+     * Destinataire des codes d'erreur d'un point d'entrée natif : seule une panic
+     * (E-3001) est un incident, les autres refus sont comptés par leur appelant.
+     */
+    private IntConsumer panicsFrom(String entry) {
+        return code -> {
+            if (ErrorCode.fromNativeCode(code) == ErrorCode.PANIC_CAUGHT) {
+                recordIncident(Incident.nativePanic(entry));
+            }
+        };
+    }
+
+    /**
      * Consigne un incident dans {@code crash/} (C-35, T-411).
      *
      * <p>Ne lève jamais et ne bloque pas : le relevé des métriques a lieu ici, l'écriture
@@ -763,6 +769,9 @@ public final class RfxRuntime {
      * @param incident l'incident
      */
     public void recordIncident(Incident incident) {
+        if (incident.kind() == Incident.Kind.NATIVE_PANIC) {
+            haltWatch.afterPanic();
+        }
         incidents.record(incident).whenComplete((file, error) -> {
             if (error != null) {
                 LOGGER.warn("RUSTFORGE-X : incident {} non consigné ({}). Le jeu n'est pas "

@@ -190,6 +190,7 @@ public final class ProbeSink {
     private final AtomicLong recycledThreads = new AtomicLong();
 
     private final NativeBridge bridge;
+    private volatile java.util.function.IntConsumer nativeErrors = code -> { };
     private final long handle;
 
     /**
@@ -515,6 +516,25 @@ public final class ProbeSink {
     }
 
     /**
+     * Destinataire des codes d'erreur du vidage ; sans destinataire, ils sont ignorés.
+     * Appelé depuis le fil qui vide, parfois au milieu d'une sonde.
+     *
+     * @param listener reçoit chaque code négatif
+     */
+    public void onNativeError(java.util.function.IntConsumer listener) {
+        this.nativeErrors = listener;
+    }
+
+    /** Remet un code d'erreur sans jamais lever : l'appelant est un chemin de sonde. */
+    private void reportError(int code) {
+        try {
+            nativeErrors.accept(code);
+        } catch (RuntimeException | LinkageError e) {
+            // Un destinataire fautif ne doit pas atteindre la méthode sondée.
+        }
+    }
+
+    /**
      * Remet au natif ce que le tampon du thread courant contient.
      *
      * @return le nombre d'octets remis
@@ -531,7 +551,10 @@ public final class ProbeSink {
         // gonflant la longueur annoncee : c'est ainsi qu'il les compte perdus (R-709).
         int announced = used + (int) Math.min(current.dropped * RECORD_SIZE, Integer.MAX_VALUE - used);
 
-        bridge.probeBufferFlush(handle, current.threadId, announced);
+        int code = bridge.probeBufferFlush(handle, current.threadId, announced);
+        if (code < 0) {
+            reportError(code);
+        }
         current.flushCount++;
         flushes.incrementAndGet();
 

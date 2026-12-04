@@ -29,6 +29,8 @@ class ProbeSinkTest {
         final Map<Integer, ByteBuffer> buffers = new HashMap<>();
         final List<int[]> flushes = new ArrayList<>();
         int bufferBytes = 1024;
+        /** Valeur rendue par le vidage. */
+        int flushResult;
         int maxThreads = 8;
 
         /** Traversées de frontière pour obtenir un tampon, refusées comprises. */
@@ -47,7 +49,7 @@ class ProbeSinkTest {
         @Override
         public int probeBufferFlush(long handle, int threadId, int used) {
             flushes.add(new int[] {threadId, used});
-            return 0;
+            return flushResult;
         }
 
 
@@ -604,5 +606,44 @@ class ProbeSinkTest {
                 .filter(usage -> name.equals(usage.name()))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    @Test
+    @DisplayName("T-411 : une panic au vidage remet son code, un vidage réussi ne remet rien")
+    void aPanicOnFlushHandsItsCodeOn() {
+        FakeBridge bridge = new FakeBridge();
+        ProbeSink sink = new ProbeSink(bridge, HANDLE);
+        List<Integer> codes = new ArrayList<>();
+        sink.onNativeError(codes::add);
+        sink.announceProbeCapacity(64);
+
+        sink.count(1);
+        sink.flush();
+        assertEquals(List.of(), codes);
+
+        bridge.flushResult = -3001;
+        sink.count(1);
+        sink.flush();
+        assertEquals(List.of(-3001), codes);
+    }
+
+    @Test
+    @DisplayName("un destinataire d'erreurs qui échoue ne casse pas le vidage")
+    void aFailingErrorListenerDoesNotBreakTheFlush() {
+        FakeBridge bridge = new FakeBridge();
+        bridge.flushResult = -3001;
+        ProbeSink sink = new ProbeSink(bridge, HANDLE);
+        sink.onNativeError(code -> {
+            throw new IllegalStateException("destinataire fautif");
+        });
+        sink.announceProbeCapacity(64);
+
+        sink.count(1);
+        sink.flush();
+        sink.count(1);
+        sink.flush();
+
+        assertEquals(2, bridge.flushes.size(), "le tampon est vidé à chaque fois");
+        assertEquals(2, sink.recordsWritten());
     }
 }

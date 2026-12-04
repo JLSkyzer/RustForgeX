@@ -29,7 +29,9 @@ public record Incident(
         /** Une accroche Forge désactivée après {@code HookGuard.DISABLE_THRESHOLD} échecs. */
         HOOK_DISABLED,
         /** Une panic Rust capturée à la frontière FFI, rapportée par son code. */
-        NATIVE_PANIC
+        NATIVE_PANIC,
+        /** Le runtime natif passé en {@code HALTED} : le jeu continue en Java pur. */
+        RUNTIME_HALTED
     }
 
     /** Valide les champs obligatoires. */
@@ -60,6 +62,18 @@ public record Incident(
     public static Incident nativePanic(String entry) {
         return new Incident(
                 Kind.NATIVE_PANIC, entry, 1, null, ErrorCode.PANIC_CAUGHT, Instant.now());
+    }
+
+    /**
+     * Runtime natif arrêté après des panics répétées (R-523).
+     *
+     * @param panics panics comptées par le runtime depuis le démarrage
+     * @return l'incident, daté de maintenant
+     */
+    public static Incident runtimeHalted(int panics) {
+        return new Incident(
+                Kind.RUNTIME_HALTED, "runtime", panics, null, ErrorCode.PANIC_CAUGHT,
+                Instant.now());
     }
 
     /** @return la clé de dédoublonnage : un même échec n'est consigné qu'une fois */
