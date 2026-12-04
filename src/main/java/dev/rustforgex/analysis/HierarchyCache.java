@@ -16,7 +16,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -38,6 +37,21 @@ final class HierarchyCache {
     record Scan(List<Batch> batches, long unreadable, long definers, List<String> definerNames,
             Set<String> mixinTargets) { }
 
+    /** Ce qu'une consultation a trouvé. */
+    enum Outcome {
+        /** Le fichier est intact et porte la bonne empreinte. */
+        HIT,
+        /** Rien à lire : pas de fichier, ou le système n'a pas voulu le donner. */
+        ABSENT,
+        /** Un fichier intact, mais d'un autre contenu ou d'un autre format. */
+        STALE,
+        /** Un fichier abîmé, ou que nous n'avons pas pu écrire ainsi (R-542). */
+        CORRUPT
+    }
+
+    /** Le résultat d'une consultation ; {@code scan} n'existe que pour {@link Outcome#HIT}. */
+    record Lookup(Outcome outcome, Scan scan) { }
+
     /** Taille de fichier lue au plus (R-362). */
     static final long MAX_FILE_BYTES = 64L << 20;
 
@@ -53,44 +67,63 @@ final class HierarchyCache {
         throw new AssertionError("classe utilitaire, non instanciable");
     }
 
-    static Optional<Scan> read(Path file, byte[] key) {
+    static Lookup read(Path file, byte[] key) {
         return read(file, key, MAX_FILE_BYTES);
     }
 
-    static Optional<Scan> read(Path file, byte[] key, long maxBytes) {
+    static Lookup read(Path file, byte[] key, long maxBytes) {
+        byte[] all;
         try {
-            if (!Files.isRegularFile(file) || Files.size(file) > maxBytes) {
-                return Optional.empty();
+            if (!Files.isRegularFile(file)) {
+                return miss(Outcome.ABSENT);
             }
-            byte[] all = Files.readAllBytes(file);
+            if (Files.size(file) > maxBytes) {
+                return miss(Outcome.CORRUPT);
+            }
+            all = Files.readAllBytes(file);
+        } catch (IOException | RuntimeException e) {
+            // Rien ne prouve que le fichier soit mauvais : il n'est pas effacé.
+            return miss(Outcome.ABSENT);
+        }
+        try {
             if (all.length < HEADER + HASH) {
-                return Optional.empty();
+                return miss(Outcome.CORRUPT);
             }
             int end = all.length - HASH;
             MessageDigest digest = sha256();
             digest.update(all, 0, end);
             if (!MessageDigest.isEqual(digest.digest(), Arrays.copyOfRange(all, end, all.length))) {
-                return Optional.empty();
+                return miss(Outcome.CORRUPT);
             }
             ByteBuffer header = ByteBuffer.wrap(all, 0, HEADER);
-            if (header.getInt() != MAGIC || header.getInt() != VERSION) {
-                return Optional.empty();
+            if (header.getInt() != MAGIC) {
+                return miss(Outcome.CORRUPT);
+            }
+            if (header.getInt() != VERSION) {
+                return miss(Outcome.STALE);
             }
             byte[] stored = new byte[HASH];
             header.get(stored);
-            if (!MessageDigest.isEqual(stored, key) || header.getInt() != end - HEADER) {
-                return Optional.empty();
+            if (!MessageDigest.isEqual(stored, key)) {
+                return miss(Outcome.STALE);
+            }
+            if (header.getInt() != end - HEADER) {
+                return miss(Outcome.CORRUPT);
             }
             try (GZIPInputStream gzip = new GZIPInputStream(
                     new ByteArrayInputStream(all, HEADER, end - HEADER))) {
                 byte[] payload = gzip.readNBytes(MAX_PAYLOAD_BYTES + 1);
                 return payload.length > MAX_PAYLOAD_BYTES
-                        ? Optional.empty()
-                        : Optional.of(decode(payload));
+                        ? miss(Outcome.CORRUPT)
+                        : new Lookup(Outcome.HIT, decode(payload));
             }
         } catch (IOException | RuntimeException e) {
-            return Optional.empty();
+            return miss(Outcome.CORRUPT);
         }
+    }
+
+    private static Lookup miss(Outcome outcome) {
+        return new Lookup(outcome, null);
     }
 
     /** Écrit à côté puis renomme : un lecteur ne voit jamais un fichier à moitié (R-361). */

@@ -1348,8 +1348,9 @@ T-390..T-392, T-460..T-461.
         automatisé de 22:10, même JAR : 69 descripteurs repris, 295 → 69 ms d'analyse, une
         paire d'essais). Ancienne note : demandent une vraie partie avec des
         unités chaudes, deux lancements de suite
-  - [ ] `rfx.cache.*` (hits, misses, evictions, bytes, corrupt) avec le premier cache
-        interrogé en lecture
+  - [~] `rfx.cache.*` : publié pour le cache de la hiérarchie (2026-12-04, hits, misses,
+        corrupt, bytes ; 13 défauts volontaires détectés sur 13), à lire en jeu au prochain
+        essai. `evictions` et les caches du natif attendent un producteur
 
 ---
 

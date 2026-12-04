@@ -314,6 +314,8 @@ class CallGraphLinkTest {
         assertTrue(scanning.declareHierarchy(library, first));
         assertFalse(scanning.fromCache());
         assertEquals(1, library.walks);
+        assertCache(scanning, 0, 1, 0);
+        assertEquals(java.nio.file.Files.size(cache), scanning.cacheBytes());
 
         RecordingBridge replayed = new RecordingBridge();
         Set<String> second = new HashSet<>(Set.of("p/Final"));
@@ -322,6 +324,8 @@ class CallGraphLinkTest {
 
         assertEquals(1, library.walks, "aucune classe relue");
         assertTrue(replaying.fromCache());
+        assertCache(replaying, 1, 0, 0);
+        assertEquals(java.nio.file.Files.size(cache), replaying.cacheBytes());
         assertTrue(replaying.hierarchyReady());
         assertEquals(scanned.batches, replayed.batches, "mêmes lots, marqueur compris");
         assertEquals(first, second);
@@ -348,6 +352,7 @@ class CallGraphLinkTest {
         assertTrue(changed.declareHierarchy(library, new HashSet<>()));
         assertFalse(changed.fromCache());
         assertEquals(2, library.walks);
+        assertCache(changed, 0, 1, 0);
 
         CallGraphLink next = caching(new RecordingBridge(), library, cache, new ArrayList<>());
         assertTrue(next.declareHierarchy(library, new HashSet<>()));
@@ -366,6 +371,8 @@ class CallGraphLinkTest {
 
         assertTrue(link.declareHierarchy(library, new HashSet<>()));
         assertFalse(java.nio.file.Files.exists(cache));
+        assertCache(link, 0, 0, 0);
+        assertEquals(0, link.cacheBytes());
     }
 
     @Test
@@ -403,6 +410,30 @@ class CallGraphLinkTest {
         assertFalse(link.declareHierarchy(library, new HashSet<>()));
         assertFalse(link.hierarchyReady());
         assertEquals(List.of(-1000), errors);
+        assertFalse(java.nio.file.Files.exists(cache));
+        assertCache(link, 0, 1, 0);
+    }
+
+    private static void assertCache(CallGraphLink link, long hits, long misses, long corrupt) {
+        assertEquals(hits, link.cacheHits(), "succès");
+        assertEquals(misses, link.cacheMisses(), "échecs");
+        assertEquals(corrupt, link.cacheCorrupt(), "abîmés");
+    }
+
+    @Test
+    @DisplayName("R-542 : un cache abîmé est compté, effacé, et tout est relu")
+    void aCorruptCacheIsPurged(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        java.nio.file.Files.write(cache, new byte[] {1, 2, 3});
+        // La lecture échoue : rien ne remplacera le fichier, seule la purge l'enlève.
+        byte[] mixin = TestClasses.mixin("m/M", List.of("p/C1"), List.of());
+        MemoryLibrary library = keyed().add("m/M", Arrays.copyOf(mixin, mixin.length - 12));
+        CallGraphLink link = caching(new RecordingBridge(), library, cache, new ArrayList<>());
+
+        assertFalse(link.declareHierarchy(library, new HashSet<>()));
+
+        assertEquals(1, library.walks);
+        assertCache(link, 0, 1, 1);
         assertFalse(java.nio.file.Files.exists(cache));
     }
 

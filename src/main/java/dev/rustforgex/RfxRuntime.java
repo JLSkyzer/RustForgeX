@@ -420,10 +420,21 @@ public final class RfxRuntime {
                         events.dispatched(), events.knownTypes(),
                         events.timed(), events.abandoned()),
                 samplingCounts(),
-                hookCounts());
+                hookCounts(),
+                cacheCounts());
     }
 
     /** @return les compteurs des gardes rattachées, dans leur ordre de rattachement */
+    /** Le seul cache tenu côté Java : la hiérarchie des classes (ADR-100). */
+    private List<Telemetry.CacheCounts> cacheCounts() {
+        if (callGraphLink == null) {
+            return List.of();
+        }
+        return List.of(new Telemetry.CacheCounts("hierarchy", callGraphLink.cacheHits(),
+                callGraphLink.cacheMisses(), callGraphLink.cacheCorrupt(),
+                callGraphLink.cacheBytes()));
+    }
+
     private List<Telemetry.HookCounts> hookCounts() {
         List<Telemetry.HookCounts> counts = new java.util.ArrayList<>();
         for (HookGuard guard : hooks) {

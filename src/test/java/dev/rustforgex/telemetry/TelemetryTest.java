@@ -298,6 +298,23 @@ class TelemetryTest {
         assertNull(set.get("rfx.hook.disabled"));
     }
 
+    @Test
+    @DisplayName("Un cache consulté est publié ; un cache jamais consulté ne l'est pas (R-660)")
+    void consultedCachesAreExported() {
+        MetricSet set = Telemetry.collect(null, null, null, null, null, List.of(), List.of(
+                new Telemetry.CacheCounts("hierarchy", 1, 2, 3, 4096),
+                new Telemetry.CacheCounts("vide", 0, 1, 0, 0),
+                new Telemetry.CacheCounts("muet", 0, 0, 0, 7)));
+
+        assertEquals(1, set.get("rfx.cache.hits{cache=hierarchy}").value());
+        assertEquals(2, set.get("rfx.cache.misses{cache=hierarchy}").value());
+        assertEquals(3, set.get("rfx.cache.corrupt{cache=hierarchy}").value());
+        assertEquals(4096, set.get("rfx.cache.bytes{cache=hierarchy}").value());
+        assertEquals(1, set.get("rfx.cache.misses{cache=vide}").value());
+        assertNull(set.get("rfx.cache.bytes{cache=vide}"), "rien sur disque, rien de mesuré");
+        assertNull(set.get("rfx.cache.hits{cache=muet}"), "jamais consulté");
+    }
+
     /**
      * T-412 : R-571 interdit qu'un chemin utilisateur complet apparaisse dans un rapport
      * exportable. Un rapport est fait pour être envoyé ; il ne doit pas dire où habite

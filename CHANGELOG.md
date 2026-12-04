@@ -21,6 +21,8 @@ transformé en rien.
 
 #### Ajouté
 
+- C-32 : `rfx.cache.hits`, `.misses`, `.corrupt` et `.bytes` pour le cache de la hiérarchie
+  (`{cache=hierarchy}`) ; un fichier abîmé est signalé au journal puis effacé (R-542).
 - C-07 : la hiérarchie des classes est gardée dans `rustforgex/cache/hierarchy.bin` et
   reprise tant que le SHA-256 de chaque fichier chargé est inchangé (ADR-100). Les fichiers
   d'une union de securejarhandler sont lus dans un champ privé ; au moindre module non

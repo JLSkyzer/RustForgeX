@@ -85,6 +85,30 @@ public final class Telemetry {
             EventCounts events,
             SamplingCounts sampling,
             List<HookCounts> hooks) {
+        return collect(nativeStatus, instrumentation, discovery, events, sampling, hooks,
+                List.of());
+    }
+
+    /**
+     * Relève les métriques, accroches et caches compris.
+     *
+     * @param nativeStatus statut natif décodé, ou {@code null} s'il est indisponible
+     * @param instrumentation vue de C-04, ou {@code null}
+     * @param discovery inventaire de C-41, ou {@code null}
+     * @param events table de distribution de C-06, ou {@code null}
+     * @param sampling compteurs de C-05, ou {@code null} si l'échantillonneur dort
+     * @param hooks compteurs des gardes d'accroche de C-01, jamais {@code null}
+     * @param caches compteurs des caches tenus côté Java (C-32), jamais {@code null}
+     * @return le recueil, jamais {@code null}
+     */
+    public static MetricSet collect(
+            Map<String, Object> nativeStatus,
+            InstrumentationCounts instrumentation,
+            DiscoveryCounts discovery,
+            EventCounts events,
+            SamplingCounts sampling,
+            List<HookCounts> hooks,
+            List<CacheCounts> caches) {
         MetricSet set = new MetricSet();
         appendTick(set, mapOf(nativeStatus, "tick"));
         appendProbes(set, mapOf(nativeStatus, "probes"));
@@ -98,7 +122,41 @@ public final class Telemetry {
         appendEvents(set, events);
         appendSampling(set, sampling);
         appendHooks(set, hooks);
+        appendCaches(set, caches);
         return set;
+    }
+
+    /**
+     * Compteurs d'un cache tenu côté Java (C-32).
+     *
+     * <p>Le nom devient une étiquette de série : il est fixé par le code, jamais par une
+     * donnée d'exécution (T-402).
+     *
+     * @param cache nom du cache
+     * @param hits consultations qui ont servi
+     * @param misses consultations qui n'ont rien donné
+     * @param corrupt contenus trouvés abîmés (R-542)
+     * @param bytes taille sur disque de ce qui sert ou vient d'être écrit, ou 0
+     */
+    public record CacheCounts(String cache, long hits, long misses, long corrupt, long bytes) {
+    }
+
+    /** Rien tant qu'un cache n'a pas été consulté. */
+    private static void appendCaches(MetricSet set, List<CacheCounts> caches) {
+        for (CacheCounts counts : caches) {
+            if (counts.hits() + counts.misses() == 0) {
+                continue;
+            }
+            String label = "{cache=" + counts.cache() + "}";
+            set.add(Metric.counter("rfx.cache.hits" + label, counts.hits(),
+                    "Consultations d'un cache qui ont servi."));
+            set.add(Metric.counter("rfx.cache.misses" + label, counts.misses(),
+                    "Consultations d'un cache qui n'ont rien donné."));
+            set.add(Metric.counter("rfx.cache.corrupt" + label, counts.corrupt(),
+                    "Contenus de cache trouvés abîmés, effacés (R-542)."));
+            set.addIfMeasured(counts.bytes() > 0, () -> Metric.gauge("rfx.cache.bytes" + label,
+                    counts.bytes(), "octets", "Taille sur disque de ce que le cache tient."));
+        }
     }
 
     /**

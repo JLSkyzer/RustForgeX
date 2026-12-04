@@ -99,6 +99,12 @@ public final class CallGraphLink {
     private volatile boolean hierarchyReady;
     /** {@code true} si la hiérarchie vient du cache (ADR-100). */
     private volatile boolean fromCache;
+    /** Consultations du cache de la hiérarchie (`rfx.cache.*`) ; au plus une par lancement. */
+    private volatile long cacheHits;
+    private volatile long cacheMisses;
+    private volatile long cacheCorrupt;
+    /** Taille du fichier qui sert ou qui vient d'être écrit ; 0 : aucun. */
+    private volatile long cacheBytes;
     private volatile long declared;
     private volatile long unreadable;
     private volatile long unreadableMixins;
@@ -330,8 +336,7 @@ public final class CallGraphLink {
     boolean declareHierarchy(ClassLibrary library, Set<String> excluded)
             throws IOException, InterruptedException {
         byte[] key = contentKey(library);
-        HierarchyCache.Scan cached =
-                key == null ? null : HierarchyCache.read(cacheFile, key).orElse(null);
+        HierarchyCache.Scan cached = key == null ? null : lookup(key);
         Set<String> mixinTargets;
         HierarchyCache.Scan scanned = null;
         if (cached != null) {
@@ -427,6 +432,7 @@ public final class CallGraphLink {
                 reject(code);
                 refusedByNative();
                 forget();
+                cacheMisses++;
                 return false;
             }
             declared += batch.classes();
@@ -437,14 +443,44 @@ public final class CallGraphLink {
         definers = scan.definers();
         definerNames.addAll(scan.definerNames());
         fromCache = true;
+        cacheHits++;
+        cacheBytes = size();
         LOGGER.info("Graphe d'appel : hiérarchie reprise du cache, aucune archive n'a changé ; "
                 + "les classes ne sont pas relues.");
         return true;
     }
 
+    /**
+     * @return la hiérarchie gardée sous cette empreinte, ou {@code null}. Un fichier abîmé
+     *     est compté et effacé (R-542) ; un succès n'est compté qu'une fois retransmis
+     */
+    private HierarchyCache.Scan lookup(byte[] key) {
+        HierarchyCache.Lookup found = HierarchyCache.read(cacheFile, key);
+        if (found.outcome() == HierarchyCache.Outcome.HIT) {
+            return found.scan();
+        }
+        cacheMisses++;
+        if (found.outcome() == HierarchyCache.Outcome.CORRUPT) {
+            cacheCorrupt++;
+            LOGGER.warn("Graphe d'appel : le cache de la hiérarchie est abîmé ; il est effacé "
+                    + "et les classes sont relues. Le jeu tourne normalement.");
+            forget();
+        }
+        return null;
+    }
+
+    private long size() {
+        try {
+            return Files.size(cacheFile);
+        } catch (IOException e) {
+            return 0L;
+        }
+    }
+
     private void keep(byte[] key, HierarchyCache.Scan scan) {
         try {
             HierarchyCache.write(cacheFile, key, scan);
+            cacheBytes = size();
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Graphe d'appel : la hiérarchie n'a pas pu être gardée ({}). Elle "
                     + "sera relue au prochain lancement ; le jeu tourne normalement.",
@@ -640,6 +676,26 @@ public final class CallGraphLink {
     /** @return {@code true} si la hiérarchie vient du cache (ADR-100) */
     public boolean fromCache() {
         return fromCache;
+    }
+
+    /** @return les consultations du cache de la hiérarchie qui ont servi */
+    public long cacheHits() {
+        return cacheHits;
+    }
+
+    /** @return les consultations du cache de la hiérarchie qui n'ont rien donné */
+    public long cacheMisses() {
+        return cacheMisses;
+    }
+
+    /** @return les fichiers de cache trouvés abîmés */
+    public long cacheCorrupt() {
+        return cacheCorrupt;
+    }
+
+    /** @return la taille du fichier de cache qui sert ou vient d'être écrit, ou 0 */
+    public long cacheBytes() {
+        return cacheBytes;
     }
 
     /** @return les classes déclarées dans la hiérarchie */
