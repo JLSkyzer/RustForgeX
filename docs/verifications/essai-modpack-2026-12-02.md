@@ -606,3 +606,23 @@ aucune erreur RUSTFORGE-X au journal.
   avec ce volume.
 - Publication de l'analyse : 15 prises longues (pire 5,25 ms). A/A : 33 comparaisons,
   3 faux gains.
+
+### Essai de 01:10 (2026-12-04) : calcul ou préemption
+
+Observation locale, mêmes paramètres, 17 051 ticks, sortie normale, aucune erreur
+RUSTFORGE-X au journal. Un seul essai.
+
+- Dépassements d'accroche : 9 (7 en fin de tick, 2 sur les phases), dont 2 dus à l'attente
+  (choix des racines). Pire accroche : 1,68 ms.
+- **Des 7 dépassements du travail seul, 5 avec le fil de jeu au processeur au moins la moitié
+  du temps, 2 passés pour plus de moitié hors du processeur.** La plupart sont donc du temps
+  d'exécution, non une préemption ; les interruptions et les défauts de cache y sont compris.
+- Clôtures en dépassement : 310 unités relues en moyenne, pour 286 sur tous les ticks ; une
+  seule revue complète. Le volume d'unités n'explique pas ces durées ; la cause du surcoût
+  de calcul reste inconnue.
+- Prises > 500 µs : publication 16 (pire 1,32 ms), statut et `/rfx` 9 (12,1 ms, à la
+  demande), choix des racines 7 (1,09 ms), tick 7, base 5 (6,57 ms), enregistrement 4,
+  sondes 3, relais d'analyse 0.
+- Enregistrements de sonde perdus : 44 704 (fil serveur 3 703, fil de rendu 41 001).
+- A/A : 31 comparaisons, 2 faux gains. Sur neuf essais des 2026-12-03 et 04 : 287
+  comparaisons, 15 faux gains (5,2 %).

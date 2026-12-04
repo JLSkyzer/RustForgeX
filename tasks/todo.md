@@ -1440,7 +1440,8 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         des préemptions), contre 42. Restent longues : publication
         de l'analyse (1,2 ms) et statut `/rfx` (9,4 ms, à la demande). Ajouté le 12-04 :
         `rfx.tick.work_overrun{where=on_cpu|off_cpu}`, temps processeur du fil de jeu sur les
-        dépassements du travail seul ; à lire en jeu
+        dépassements du travail seul. Lu en jeu (01:10, un essai) : 5 au processeur, 2 hors du
+        processeur, sur 9 dépassements en 17 051 ticks ; cause du calcul en plus inconnue
   - [ ] Lecture de la hiérarchie du graphe d'appel : 248 à 482 s, parfois non finie dans un
         essai ; essai de 20:59 : 256 s pour 12,8 s de travail (10,9 s de processeur), soit
         le budget de 5 % ; reste à lire sur une machine chargée
