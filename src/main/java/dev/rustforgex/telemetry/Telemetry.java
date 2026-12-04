@@ -250,12 +250,35 @@ public final class Telemetry {
         set.add(Metric.counter("rfx.tick.end_overrun_full_reviews",
                 longOf(tick, "end_overrun_full_reviews"),
                 "Clôtures en dépassement qui ont revu le niveau de toutes les unités."));
+        addEndSteps(set, tick, "rfx.tick.end_ns",
+                new String[] {"end_ns_total", "end_consolidate_ns_total", "end_adapt_ns_total"},
+                "Temps passé dans la clôture de tick, sur tous les ticks.");
+        addEndSteps(set, tick, "rfx.tick.end_overrun_ns",
+                new String[] {"end_overrun_ns", "end_overrun_consolidate_ns",
+                        "end_overrun_adapt_ns"},
+                "Temps passé dans les clôtures ayant dépassé leur budget.");
         // Avant la première accroche mesurée, il n'y a pas de pire durée : rien n'est
         // publié plutôt qu'un zéro qui aurait l'air mesuré.
         boolean measured = tick.get("worst_hook") instanceof String hook && !hook.isEmpty();
         set.addIfMeasured(measured, () -> Metric.gauge(
                 "rfx.tick.worst_hook_ns", longOf(tick, "worst_hook_ns"), "ns",
                 "Pire durée d'une accroche du cycle de tick depuis le démarrage."));
+    }
+
+    private static final String[] END_STEPS = {"total", "consolidate", "adapt"};
+
+    /**
+     * Temps de la clôture de tick par étape ; {@code keys} suit l'ordre de {@link #END_STEPS}.
+     * Le total comprend l'attente du verrou. Absent d'un ancien statut.
+     */
+    private static void addEndSteps(MetricSet set, Map<String, Object> tick, String name,
+            String[] keys, String description) {
+        for (int i = 0; i < END_STEPS.length; i++) {
+            String key = keys[i];
+            String label = name + "{step=" + END_STEPS[i] + "}";
+            set.addIfMeasured(tick.get(key) instanceof Number,
+                    () -> Metric.counter(label, longOf(tick, key), description));
+        }
     }
 
     private static void appendProbes(MetricSet set, Map<String, Object> probes) {

@@ -23,4 +23,4 @@ pub mod tick;
 pub use error::{ErrorCode, Severity, OK};
 pub use runtime::{Runtime, ABI_VERSION};
 pub use state::RuntimeState;
-pub use tick::{HookKind, LockUse, TickMetrics, TickPhase, TickWindow, WindowState};
+pub use tick::{EndWork, HookKind, LockUse, TickMetrics, TickPhase, TickWindow, WindowState};

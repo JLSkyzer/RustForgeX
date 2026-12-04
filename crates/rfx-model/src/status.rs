@@ -81,6 +81,24 @@ pub struct TickStatus {
     /// Depassements de cloture pendant lesquels toutes les unites ont ete revues.
     #[serde(default)]
     pub end_overrun_full_reviews: u64,
+    /// Duree cumulee de `rfx_tick_end`, attente comprise, sur tous les ticks.
+    #[serde(default)]
+    pub end_ns_total: u64,
+    /// Part de la consolidation des mesures dans les clotures, sur tous les ticks.
+    #[serde(default)]
+    pub end_consolidate_ns_total: u64,
+    /// Part de l'ajustement des niveaux de sonde, sur tous les ticks.
+    #[serde(default)]
+    pub end_adapt_ns_total: u64,
+    /// Duree cumulee des clotures qui ont depasse leur deadline.
+    #[serde(default)]
+    pub end_overrun_ns: u64,
+    /// Part de la consolidation dans ces clotures en depassement.
+    #[serde(default)]
+    pub end_overrun_consolidate_ns: u64,
+    /// Part de l'ajustement des niveaux dans ces clotures en depassement.
+    #[serde(default)]
+    pub end_overrun_adapt_ns: u64,
     /// Pire duree d'accroche observee, en nanosecondes. Absent d'un blob ancien : zero.
     #[serde(default)]
     pub worst_hook_ns: u64,

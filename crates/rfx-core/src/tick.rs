@@ -235,6 +235,18 @@ pub struct TickMetrics {
     pub end_overrun_units: u64,
     /// Depassements de cloture pendant lesquels toutes les unites ont ete revues.
     pub end_overrun_full_reviews: u64,
+    /// Duree cumulee de `rfx_tick_end`, attente comprise, sur tous les ticks.
+    pub end_ns_total: u64,
+    /// Part de la consolidation des mesures dans les clotures, sur tous les ticks.
+    pub end_consolidate_ns_total: u64,
+    /// Part de l'ajustement des niveaux de sonde, sur tous les ticks.
+    pub end_adapt_ns_total: u64,
+    /// Duree cumulee des clotures qui ont depasse leur deadline.
+    pub end_overrun_ns: u64,
+    /// Part de la consolidation dans ces clotures en depassement.
+    pub end_overrun_consolidate_ns: u64,
+    /// Part de l'ajustement des niveaux dans ces clotures en depassement.
+    pub end_overrun_adapt_ns: u64,
     /// Pire duree d'accroche observee depuis le demarrage, en nanosecondes.
     pub worst_hook_ns: u64,
     /// Accroche qui a produit la pire duree ; `None` avant la premiere mesure.
@@ -258,7 +270,25 @@ pub struct TickWindow {
     max_hook: Duration,
     metrics: TickMetrics,
     /// Travail de la cloture en cours, en attente du jugement de sa duree.
-    end_work: Option<(u32, bool)>,
+    end_work: Option<EndWork>,
+}
+
+/// Duree en nanosecondes, bornee a `u64`.
+fn duration_ns(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// Ce qu'une cloture de tick a fait, annonce avant que sa duree soit jugee.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EndWork {
+    /// Unites relues par la consolidation.
+    pub units: u32,
+    /// Un nouveau plafond a fait revoir le niveau de toutes les unites.
+    pub all_reviewed: bool,
+    /// Duree de la consolidation des mesures.
+    pub consolidate: Duration,
+    /// Duree de l'ajustement des niveaux de sonde.
+    pub adapt: Duration,
 }
 
 impl Default for TickWindow {
@@ -363,16 +393,29 @@ impl TickWindow {
             self.metrics.worst_hook_ns = nanos;
             self.metrics.worst_hook = Some(kind);
         }
+        let consolidate = end_work.map_or(0, |w| duration_ns(w.consolidate));
+        let adapt = end_work.map_or(0, |w| duration_ns(w.adapt));
+        if kind == HookKind::End {
+            let m = &mut self.metrics;
+            m.end_ns_total = m.end_ns_total.saturating_add(nanos);
+            m.end_consolidate_ns_total = m.end_consolidate_ns_total.saturating_add(consolidate);
+            m.end_adapt_ns_total = m.end_adapt_ns_total.saturating_add(adapt);
+        }
         if duration <= self.max_hook {
             return true;
         }
         let m = &mut self.metrics;
         m.hook_budget_exceeded = m.hook_budget_exceeded.saturating_add(1);
-        if let Some((units, all_reviewed)) = end_work {
-            m.end_overrun_units = m.end_overrun_units.saturating_add(u64::from(units));
+        if kind == HookKind::End {
+            m.end_overrun_ns = m.end_overrun_ns.saturating_add(nanos);
+            m.end_overrun_consolidate_ns = m.end_overrun_consolidate_ns.saturating_add(consolidate);
+            m.end_overrun_adapt_ns = m.end_overrun_adapt_ns.saturating_add(adapt);
+        }
+        if let Some(work) = end_work {
+            m.end_overrun_units = m.end_overrun_units.saturating_add(u64::from(work.units));
             m.end_overrun_full_reviews = m
                 .end_overrun_full_reviews
-                .saturating_add(u64::from(all_reviewed));
+                .saturating_add(u64::from(work.all_reviewed));
         }
         let by_kind = match kind {
             HookKind::Begin => &mut m.hook_exceeded_begin,
@@ -384,12 +427,12 @@ impl TickWindow {
     }
 
     /// Annonce le travail de la cloture en cours, avant que sa duree soit jugee.
-    pub fn note_end_work(&mut self, units: u32, all_reviewed: bool) {
+    pub fn note_end_work(&mut self, work: EndWork) {
         self.metrics.end_units_total = self
             .metrics
             .end_units_total
-            .saturating_add(u64::from(units));
-        self.end_work = Some((units, all_reviewed));
+            .saturating_add(u64::from(work.units));
+        self.end_work = Some(work);
     }
 
     /// [`Self::record_hook`] pour une accroche qui a d'abord attendu `wait` (le verrou
@@ -593,20 +636,34 @@ mod tests {
         let over = Duration::from_nanos(DEFAULT_MAX_HOOK_NS + 1);
         let held = Duration::from_nanos(1);
 
-        w.note_end_work(10, false);
+        let work = |units, all_reviewed, consolidate, adapt| EndWork {
+            units,
+            all_reviewed,
+            consolidate: Duration::from_nanos(consolidate),
+            adapt: Duration::from_nanos(adapt),
+        };
+        w.note_end_work(work(10, false, 2, 3));
         assert!(w.record_hook(HookKind::End, held));
-        w.note_end_work(300, true);
+        w.note_end_work(work(300, true, 500, 70));
         assert!(!w.record_hook(HookKind::End, over));
         // Sans travail annonce (aucun tick ouvert) : rien n'est repris du precedent.
         assert!(!w.record_hook(HookKind::End, over));
         // Une autre accroche ne consomme pas le releve de la fin.
-        w.note_end_work(7, false);
+        w.note_end_work(work(7, false, 11, 13));
         assert!(!w.record_hook(HookKind::Begin, over));
 
         let m = w.metrics();
         assert_eq!(m.end_units_total, 317);
         assert_eq!(m.end_overrun_units, 300);
         assert_eq!(m.end_overrun_full_reviews, 1);
+        let over_ns = DEFAULT_MAX_HOOK_NS + 1;
+        // Trois fins : une dans le budget, deux au-dela.
+        assert_eq!(m.end_ns_total, 1 + 2 * over_ns);
+        assert_eq!(m.end_consolidate_ns_total, 502);
+        assert_eq!(m.end_adapt_ns_total, 73);
+        assert_eq!(m.end_overrun_ns, 2 * over_ns);
+        assert_eq!(m.end_overrun_consolidate_ns, 500);
+        assert_eq!(m.end_overrun_adapt_ns, 70);
     }
 
     /// Un depassement que seule l'attente avant le travail explique est compte a part ;

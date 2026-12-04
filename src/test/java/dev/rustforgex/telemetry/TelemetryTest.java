@@ -53,6 +53,12 @@ class TelemetryTest {
         tick.put("end_units_total", 900L);
         tick.put("end_overrun_units", 300L);
         tick.put("end_overrun_full_reviews", 1L);
+        tick.put("end_ns_total", 5_000L);
+        tick.put("end_consolidate_ns_total", 3_000L);
+        tick.put("end_adapt_ns_total", 1_000L);
+        tick.put("end_overrun_ns", 900L);
+        tick.put("end_overrun_consolidate_ns", 600L);
+        tick.put("end_overrun_adapt_ns", 200L);
         tick.put("worst_hook_ns", 812_000L);
         tick.put("worst_hook", "end");
 
@@ -94,6 +100,12 @@ class TelemetryTest {
         assertEquals(900, set.get("rfx.tick.end_units").value());
         assertEquals(300, set.get("rfx.tick.end_overrun_units").value());
         assertEquals(1, set.get("rfx.tick.end_overrun_full_reviews").value());
+        assertEquals(5_000, set.get("rfx.tick.end_ns{step=total}").value());
+        assertEquals(3_000, set.get("rfx.tick.end_ns{step=consolidate}").value());
+        assertEquals(1_000, set.get("rfx.tick.end_ns{step=adapt}").value());
+        assertEquals(900, set.get("rfx.tick.end_overrun_ns{step=total}").value());
+        assertEquals(600, set.get("rfx.tick.end_overrun_ns{step=consolidate}").value());
+        assertEquals(200, set.get("rfx.tick.end_overrun_ns{step=adapt}").value());
         assertEquals("ns", set.get("rfx.tick.worst_hook_ns").unit());
         assertEquals(6.5, set.get("rfx.profiler.mspt_pct").value(), 1e-9);
         assertEquals("%", set.get("rfx.profiler.mspt_pct").unit());

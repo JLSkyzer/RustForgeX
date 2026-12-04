@@ -24,7 +24,7 @@ use crate::db::DbLink;
 use crate::error::ErrorCode;
 use crate::hw::ThreadClock;
 use crate::state::RuntimeState;
-use crate::tick::{LockUse, TickPhase, TickWindow};
+use crate::tick::{EndWork, LockUse, TickPhase, TickWindow};
 
 /// Unites vues par tranche du choix des racines, sous le verrou.
 const ROOTS_SLICE: usize = 1_024;
@@ -636,8 +636,12 @@ impl Runtime {
             tick_ns: self.tick_window.metrics().last_window_ns,
             period_ns: self.last_period_ns,
         });
-        self.tick_window
-            .note_end_work(report.units_consolidated, report.all_units_reviewed);
+        self.tick_window.note_end_work(EndWork {
+            units: report.units_consolidated,
+            all_reviewed: report.all_units_reviewed,
+            consolidate: Duration::from_nanos(report.consolidate_ns),
+            adapt: Duration::from_nanos(report.adapt_ns),
+        });
         if report.over_budget {
             self.profiler_over_budget = self.profiler_over_budget.saturating_add(1);
         }
@@ -921,6 +925,12 @@ impl Runtime {
                     end_units_total: m.end_units_total,
                     end_overrun_units: m.end_overrun_units,
                     end_overrun_full_reviews: m.end_overrun_full_reviews,
+                    end_ns_total: m.end_ns_total,
+                    end_consolidate_ns_total: m.end_consolidate_ns_total,
+                    end_adapt_ns_total: m.end_adapt_ns_total,
+                    end_overrun_ns: m.end_overrun_ns,
+                    end_overrun_consolidate_ns: m.end_overrun_consolidate_ns,
+                    end_overrun_adapt_ns: m.end_overrun_adapt_ns,
                     worst_hook_ns: m.worst_hook_ns,
                     worst_hook: m
                         .worst_hook

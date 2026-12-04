@@ -37,6 +37,8 @@ pub mod overhead;
 pub mod store;
 pub mod trace;
 
+use std::time::Instant;
+
 use rfx_memory::probe_buffer::{ProbeRecord, RecordKind};
 use rfx_model::{Heat, ProfilerStatus};
 
@@ -119,6 +121,11 @@ impl Default for ProfilerConfig {
     }
 }
 
+/// Nanosecondes ecoulees depuis `from`.
+fn elapsed_ns(from: Instant) -> u64 {
+    u64::try_from(from.elapsed().as_nanos()).unwrap_or(u64::MAX)
+}
+
 /// Ce que la cloture d'un tick a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TickReport {
@@ -138,6 +145,10 @@ pub struct TickReport {
     pub units_consolidated: u32,
     /// `true` si un nouveau plafond a fait revoir le niveau de toutes les unites.
     pub all_units_reviewed: bool,
+    /// Temps passe a consolider les mesures du tick, en nanosecondes ; zero pendant une pause.
+    pub consolidate_ns: u64,
+    /// Temps passe a ajuster les niveaux de sonde, en nanosecondes.
+    pub adapt_ns: u64,
 }
 
 /// Code de la table des niveaux (ADR-016, ADR-084) : aucune sonde ne mesure, mais
@@ -393,8 +404,11 @@ impl Profiler {
         // une depense que la comparaison attribuerait ensuite au jeu, et refroidirait
         // vingt ticks durant des unites de travail qui n'ont rien cesse de faire.
         let paused = self.baseline.is_paused();
+        let mut consolidate_ns = 0;
         if !paused {
+            let from = Instant::now();
             self.consolidate(tick);
+            consolidate_ns = elapsed_ns(from);
         }
 
         // Avant le verdict : une session arrivee a son terme s'est bien deroulee, et la
@@ -437,12 +451,16 @@ impl Profiler {
 
         // La profondeur des sondes se recalcule apres l'eventuel changement d'etat :
         // le plafond global vient d'etre revu, et il prime sur la chaleur.
+        let from = Instant::now();
         let all_units_reviewed = self.adapt_probe_levels();
+        let adapt_ns = elapsed_ns(from);
         let units_consolidated = if paused { 0 } else { self.processed.len() };
 
         TickReport {
             units_consolidated: u32::try_from(units_consolidated).unwrap_or(u32::MAX),
             all_units_reviewed,
+            consolidate_ns,
+            adapt_ns,
             level: self.level,
             level_changed,
             over_budget: verdict == OverheadVerdict::OverBudget,
@@ -2025,6 +2043,8 @@ mod tests {
         let first = profiler.end_tick(cheap_tick());
         assert_eq!(first.units_consolidated, 500);
         assert!(first.all_units_reviewed, "premier plafond");
+        assert!(first.consolidate_ns > 0, "500 unites consolidees");
+        assert!(first.adapt_ns > 0, "500 niveaux revus");
         profiler.ingest(&record(probes[0], RecordKind::Enter, 3));
         let second = profiler.end_tick(cheap_tick());
         assert!(second.units_consolidated >= 1 && second.units_consolidated < 50);

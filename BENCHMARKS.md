@@ -81,6 +81,12 @@ marquées « conditionnelle ».
 | `rfx.tick.end_units` | counter | unités | Unités relues par la consolidation à la clôture, cumulées sur tous les ticks ; à rapporter à `rfx.tick.count` |
 | `rfx.tick.end_overrun_units` | counter | unités | Même cumul sur les seules clôtures en dépassement ; à rapporter à `hook_budget_exceeded{hook=end}` : une moyenne proche de la moyenne générale désigne une cause étrangère à ce volume (préemption, ramasse-miettes) |
 | `rfx.tick.end_overrun_full_reviews` | counter | — | Clôtures en dépassement pendant lesquelles un nouveau plafond a fait revoir le niveau de toutes les unités |
+| `rfx.tick.end_ns{step=total}` | counter | ns | Durée cumulée de la clôture de tick, attente du verrou comprise, sur tous les ticks |
+| `rfx.tick.end_ns{step=consolidate}` | counter | ns | Part de la consolidation des mesures ; le reste (total moins les deux étapes) est l'attente et la fin de fenêtre |
+| `rfx.tick.end_ns{step=adapt}` | counter | ns | Part de l'ajustement des niveaux de sonde |
+| `rfx.tick.end_overrun_ns{step=total}` | counter | ns | Même durée sur les seules clôtures en dépassement |
+| `rfx.tick.end_overrun_ns{step=consolidate}` | counter | ns | Part de la consolidation dans ces clôtures : à comparer à sa part sur tous les ticks |
+| `rfx.tick.end_overrun_ns{step=adapt}` | counter | ns | Part de l'ajustement des niveaux dans ces clôtures |
 | `rfx.tick.worst_hook_ns` | gauge | ns | Pire durée d'une accroche depuis le démarrage ; absente avant la première mesure |
 
 ### `rfx.probes` — transport des enregistrements (C-31, IF-03)
