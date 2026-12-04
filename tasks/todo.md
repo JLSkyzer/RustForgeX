@@ -72,7 +72,8 @@ interfaces IF-02 et IF-03 ; modèles DM-01, DM-02, DM-04 ; PARTIE 12 (budgets).
 - [~] Coûts par niveau mesurés sous leur seuil (T-131) — mesurés le 2026-12-04 par JMH
       (ADR-092, `docs/verifications/micro-mesure-t131-2026-12-04.md`) : `COUNTER` et `DEEP`
       sous leur seuil, **`TIMED` à 57 ns pour 40**, presque tout dû aux deux lectures
-      d'horloge ; un passage, poste partagé
+      d'horloge ; un passage, poste partagé. Écart consigné, rien de changé (ADR-093,
+      décision de Killian)
 - [~] Retrait de sonde si régression JIT au-delà du seuil (R-313) — demande un
       détecteur de désoptimisation, qui n'existe pas
 

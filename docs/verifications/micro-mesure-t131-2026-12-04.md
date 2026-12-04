@@ -37,5 +37,6 @@ Observation locale du 2026-12-04, **un seul passage** de la campagne.
 - `DEEP` ne fait aujourd'hui rien de plus que `TIMED` : ni pile de contexte ni compteur
   d'allocation n'y sont écrits. Son seuil tenu ne dit rien de la fiche complète.
 - La marge de `COUNTER` est du même ordre que la réserve de mesure d'un poste chargé.
-- Le seuil du cahier n'est pas modifié.
+- Le seuil du cahier n'est pas modifié ; l'écart est consigné par ADR-093 (décision de
+  Killian).
 - T-154 n'est pas mesuré : le proxy qu'il vise n'existe pas (ADR-092).
