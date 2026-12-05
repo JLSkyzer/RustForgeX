@@ -8,6 +8,9 @@ Usage :
     python lancer_essai.py --dry-run essai          (affiche la commande, ne lance rien)
     python lancer_essai.py --restaurer              (annule les changements d'un essai interrompu)
 
+Un essai ne demarre pas tant qu'une sauvegarde attend d'etre restauree, ni quand un jeu est
+deja ouvert sur l'instance ; `--restaurer` refuse aussi de passer sous un jeu ou un verrou pris.
+
 Ce que fait un essai, dans l'ordre :
   1. prend le verrou de lancement Minecraft (CLAUDE.md global, section 11) ;
   2. sauvegarde ce qu'il va toucher et le consigne dans `rfx-essai/sauvegarde/<horodatage>/` ;
@@ -19,12 +22,14 @@ Ce que fait un essai, dans l'ordre :
   7. restaure l'etat d'avant (options.txt, mods deplaces, pilote retire), collecte les
      resultats dans `rfx-essai/resultats/<horodatage>/`, libere le verrou.
 
-La restauration et la liberation du verrou se font meme en cas d'erreur.
+La restauration et la liberation du verrou se font meme en cas d'erreur. Seule exception : si le
+jeu lance ne peut pas etre arrete, rien n'est restaure sous lui et le verrou reste pris.
 """
 import argparse
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -50,6 +55,11 @@ JARS_RFX = ('rustforgex-1.0-SNAPSHOT.jar', 'rustforgex-launch-1.0-SNAPSHOT.jar')
 MONDE_SOURCE = 'Test'
 MONDE_ESSAI = 'rfx-essai'
 PROJET = 'RUSTFORGE-X'
+# Distingue ce processus d'une autre session du meme projet, au verrou comme dans la file.
+MARQUE_JETON = '[jeton '
+JETON = f'{MARQUE_JETON}{os.getpid()}-{secrets.token_hex(3)}]'
+ATTENTE_S = 30
+DELAI_RELECTURE_S = 2
 
 JVM = ['-Xms2G', '-Xmx8G', '-Xss1M', '-XX:+UseG1GC', '-XX:+ParallelRefProcEnabled',
        '-XX:MaxGCPauseMillis=200', '-XX:+UnlockExperimentalVMOptions',
@@ -84,52 +94,104 @@ def lire(chemin: Path) -> str:
         return ''
 
 
+def est_a_nous(ligne: str) -> bool:
+    """La ligne porte le jeton de ce processus : une autre session du meme projet en a un autre."""
+    return JETON in ligne
+
+
+def inscription_utilisable(ligne: str) -> bool:
+    """Notre inscription, ou une inscription du projet faite a la main (sans jeton)."""
+    return est_a_nous(ligne) or (ligne.startswith(PROJET) and MARQUE_JETON not in ligne)
+
+
+def lignes_file() -> list:
+    return [ligne for ligne in lire(FILE).splitlines() if ligne.strip()]
+
+
 def prendre_verrou(libelle: str, attente_max_s: int) -> None:
     """Prend le verrou quand il est vide et que l'on est en tete de la file."""
     debut = time.time()
-    inscrit = False
     while True:
         plein = lire(VERROU)
-        file = [ligne for ligne in lire(FILE).splitlines() if ligne.strip()]
-        en_tete = not file or file[0].startswith(PROJET)
-        if not plein and en_tete:
+        file = lignes_file()
+        if not plein and (not file or inscription_utilisable(file[0])):
             # L'heure est celle de la PRISE, pas de l'inscription : les autres sessions s'en
-            # servent pour estimer ma fin. Re-test « fichier vide » juste avant d'ecrire.
-            ma_ligne = f"{PROJET} — {libelle} — {datetime.now():%H:%M}"
-            if lire(VERROU):
-                continue
-            VERROU.write_text(ma_ligne + '\n', encoding='utf-8')
-            retirer_de_la_file()
-            log(f"verrou pris : {ma_ligne}")
-            return
-        if not inscrit and not any(ligne.startswith(PROJET) for ligne in file):
+            # servent pour estimer ma fin. Re-test « fichier vide » juste avant d'ecrire, puis
+            # relecture : deux sessions qui ecrivent ensemble n'en gardent qu'une.
+            ma_ligne = f"{PROJET} — {libelle} — {datetime.now():%H:%M} — {JETON}"
+            if not lire(VERROU):
+                VERROU.write_text(ma_ligne + '\n', encoding='utf-8')
+                time.sleep(DELAI_RELECTURE_S)
+                if est_a_nous(lire(VERROU)):
+                    retirer_de_la_file()
+                    log(f"verrou pris : {ma_ligne}")
+                    return
+        elif not any(inscription_utilisable(ligne) for ligne in file):
             with FILE.open('a', encoding='utf-8') as f:
-                f.write(f"{PROJET} — {libelle} — {datetime.now():%H:%M}" + '\n')
-            inscrit = True
+                f.write(f"{PROJET} — {libelle} — {datetime.now():%H:%M} — {JETON}" + '\n')
             log(f"verrou pris par « {plein[:90]} » : inscrit dans la file")
         if time.time() - debut > attente_max_s:
             retirer_de_la_file()
             raise SystemExit(f"verrou toujours pris apres {attente_max_s} s : {plein}")
-        time.sleep(30)
+        time.sleep(ATTENTE_S)
 
 
 def retirer_de_la_file() -> None:
-    restantes = [ligne for ligne in lire(FILE).splitlines()
-                 if ligne.strip() and not ligne.startswith(PROJET)]
-    FILE.write_text(''.join(ligne + '\n' for ligne in restantes), encoding='utf-8')
+    """Retire notre inscription, et elle seule : la notre, sinon celle faite a la main."""
+    lignes = lignes_file()
+    for convient in (est_a_nous, inscription_utilisable):
+        trouvee = next((i for i, ligne in enumerate(lignes) if convient(ligne)), None)
+        if trouvee is not None:
+            del lignes[trouvee]
+            FILE.write_text(''.join(ligne + '\n' for ligne in lignes), encoding='utf-8')
+            return
 
 
 def noter_pid(pid: int) -> None:
     ligne = lire(VERROU)
-    if ligne.startswith(PROJET):
+    if est_a_nous(ligne):
         VERROU.write_text(f"{ligne} — pid {pid}\n", encoding='utf-8')
 
 
 def liberer_verrou() -> None:
     """Vide le verrou, seulement s'il est a nous."""
-    if lire(VERROU).startswith(PROJET):
+    if est_a_nous(lire(VERROU)):
         VERROU.write_text('', encoding='utf-8')
         log('verrou libere')
+
+
+# ---------------------------------------------------------------- jeu deja ouvert
+
+def processus_java() -> list:
+    """Les JVM de la machine : (pid, ligne de commande)."""
+    requete = ("Get-CimInstance Win32_Process -Filter \"Name='java.exe' or Name='javaw.exe'\" | "
+               'ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }')
+    sortie = subprocess.run(['powershell', '-NoProfile', '-Command', requete],
+                            capture_output=True, text=True, errors='replace', timeout=60,
+                            check=True)
+    resultat = []
+    for ligne in sortie.stdout.splitlines():
+        pid, separateur, commande = ligne.partition('\t')
+        if separateur and pid.strip().isdigit():
+            resultat.append((int(pid), commande))
+    return resultat
+
+
+def jeux_ouverts() -> list:
+    """Les PID des JVM qui nomment l'instance. Une erreur de lecture remonte : sans reponse,
+    rien ne dit que l'instance est libre."""
+    cherche = str(INSTANCE).replace('/', '\\').lower()
+    return [pid for pid, commande in processus_java()
+            if cherche in commande.replace('/', '\\').lower()]
+
+
+def exiger_instance_fermee() -> None:
+    try:
+        ouverts = jeux_ouverts()
+    except (OSError, subprocess.SubprocessError) as e:
+        raise SystemExit(f"impossible de savoir si un jeu est ouvert sur l'instance : {e}")
+    if ouverts:
+        raise SystemExit(f"un jeu est ouvert sur l'instance (pid {ouverts}) : rien n'est touche")
 
 
 # ---------------------------------------------------------------- sauvegarde
@@ -158,29 +220,93 @@ class Sauvegarde:
 
     def deplacer(self, source: Path, cible: Path) -> None:
         cible.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(source), str(cible))
+        if cible.exists():
+            raise SystemExit(f"destination deja occupee, rien n'est ecrase : {cible}")
+        # Consigne avant de deplacer : un arret entre les deux ne laisse rien d'inconnu.
         self.actions.append({'type': 'deplace', 'origine': str(source), 'actuel': str(cible)})
         self._ecrire()
+        shutil.move(str(source), str(cible))
 
     def ajouter(self, chemin: Path) -> None:
+        """A appeler AVANT de creer le fichier."""
         self.actions.append({'type': 'ajoute', 'chemin': str(chemin)})
         self._ecrire()
 
-    def restaurer(self) -> None:
+    @staticmethod
+    def _defaire(action: dict) -> None:
+        if action['type'] == 'copie':
+            shutil.copy2(action['sauvegarde'], action['source'])
+        elif action['type'] == 'deplace':
+            actuel, origine = Path(action['actuel']), Path(action['origine'])
+            if actuel.exists():
+                shutil.move(str(actuel), str(origine))
+            elif not origine.exists():
+                raise OSError(f"introuvable a ses deux emplacements : {origine}")
+        elif action['type'] == 'ajoute':
+            Path(action['chemin']).unlink(missing_ok=True)
+        else:
+            raise OSError(f"action inconnue : {action['type']}")
+
+    @staticmethod
+    def _cible(action: dict) -> str:
+        return action.get('source') or action.get('origine') or action.get('chemin') or ''
+
+    def restaurer(self) -> bool:
+        """Defait les actions, de la derniere a la premiere. Celles qui echouent restent au
+        journal, avec les actions plus anciennes sur le meme fichier : les rejouer apres coup
+        dans le desordre detruirait ce qui a ete remis. Rend `True` si tout est defait."""
+        restantes = []
+        bloques = set()
         for action in reversed(self.actions):
+            cible = self._cible(action)
+            if cible in bloques:
+                restantes.append(action)
+                continue
             try:
-                if action['type'] == 'copie':
-                    shutil.copy2(action['sauvegarde'], action['source'])
-                elif action['type'] == 'deplace':
-                    if Path(action['actuel']).exists():
-                        shutil.move(action['actuel'], action['origine'])
-                elif action['type'] == 'ajoute':
-                    Path(action['chemin']).unlink(missing_ok=True)
+                self._defaire(action)
             except OSError as e:
                 log(f"restauration impossible pour {action} : {e}")
-        self.actions = []
+                restantes.append(action)
+                bloques.add(cible)
+        self.actions = list(reversed(restantes))
         self._ecrire()
+        if self.actions:
+            log(f"RESTAURATION INCOMPLETE : {len(self.actions)} action(s) en attente dans "
+                f"{self.fichier} ; fermer ce qui bloque puis relancer --restaurer")
+            return False
         log('instance restauree')
+        return True
+
+
+def sauvegardes_en_attente() -> list:
+    """Les sauvegardes qui ont encore des actions a defaire, de la plus ancienne a la plus
+    recente. Un journal illisible compte comme en attente."""
+    en_attente = []
+    for journal in sorted((INSTANCE / 'rfx-essai' / 'sauvegarde').glob('*/actions.json')):
+        try:
+            if json.loads(journal.read_text(encoding='utf-8')):
+                en_attente.append(journal.parent)
+        except (OSError, ValueError):
+            en_attente.append(journal.parent)
+    return en_attente
+
+
+def tout_restaurer() -> int:
+    """`--restaurer` : de la plus recente a la plus ancienne, et arret au premier echec."""
+    verrou = lire(VERROU)
+    if verrou:
+        raise SystemExit(f"verrou pris, un essai tourne peut-etre : {verrou}\n"
+                         "S'il est abandonne, le vider a la main puis relancer --restaurer.")
+    exiger_instance_fermee()
+    for dossier in reversed(sauvegardes_en_attente()):
+        try:
+            complete = Sauvegarde(dossier).restaurer()
+        except (OSError, ValueError) as e:
+            log(f"journal illisible : {dossier} ({e})")
+            complete = False
+        if not complete:
+            return 1
+    return 0
 
 
 # ---------------------------------------------------------------- commande
@@ -319,7 +445,7 @@ def preparer(sauvegarde: Sauvegarde, args) -> None:
         raise SystemExit("pas de monde rfx-essai : lancer `essai` d'abord")
 
     # Crash Assistant : sans lui RUSTFORGE-X abandonne son analyse (ADR-059).
-    retires = INSTANCE / 'rfx-essai' / 'retires'
+    retires = INSTANCE / 'rfx-essai' / 'retires' / sauvegarde.dossier.name
     for jar in sorted((INSTANCE / 'mods').glob('CrashAssistant*.jar')):
         sauvegarde.deplacer(jar, retires / jar.name)
         log(f"mis de cote le temps de l'essai : {jar.name}")
@@ -336,7 +462,7 @@ def preparer(sauvegarde: Sauvegarde, args) -> None:
     # Premier essai : demarrage a froid, sans base d'unites.
     base = INSTANCE / 'rustforgex' / 'cache' / 'workload.db'
     if args.froid and base.exists():
-        sauvegarde.deplacer(base, INSTANCE / 'rfx-essai' / 'retires' / 'workload.db')
+        sauvegarde.deplacer(base, retires / 'workload.db')
         log('base des unites mise de cote : demarrage a froid')
 
     # Demarrage a chaud : la base d'unites d'un essai precedent, installee le temps de
@@ -345,9 +471,9 @@ def preparer(sauvegarde: Sauvegarde, args) -> None:
         base_chaude = Path(args.base_chaude) if args.base_chaude else derniere_base()
         base = INSTANCE / 'rustforgex' / 'cache' / 'workload.db'
         if base.exists():
-            sauvegarde.deplacer(base, INSTANCE / 'rfx-essai' / 'retires' / 'workload.db')
-        shutil.copy2(base_chaude, base)
+            sauvegarde.deplacer(base, retires / 'workload-avant-base-chaude.db')
         sauvegarde.ajouter(base)
+        shutil.copy2(base_chaude, base)
         log(f"base d'unites installee : {base_chaude}")
 
     # Le RUSTFORGE-X courant du depot, a la place de celui de l'instance, le temps de l'essai.
@@ -364,8 +490,8 @@ def preparer(sauvegarde: Sauvegarde, args) -> None:
     if not PILOTE.exists():
         raise SystemExit(f"pilote absent : {PILOTE} (cd tools/essai-client/pilote ; gradlew build)")
     destination = INSTANCE / 'mods' / PILOTE.name
-    shutil.copy2(PILOTE, destination)
     sauvegarde.ajouter(destination)
+    shutil.copy2(PILOTE, destination)
 
 
 def derniere_base() -> Path:
@@ -431,6 +557,27 @@ def vider_les_piles(pid: int, resultats: Path) -> None:
     log(f"piles relevees avant l'arret force (code {sortie.returncode})")
 
 
+def tuer_apres_releve(processus, resultats: Path) -> None:
+    try:
+        vider_les_piles(processus.pid, resultats)
+    except OSError as e:
+        log(f"piles non relevees : {e}")
+    finally:
+        processus.kill()
+
+
+def arreter(processus) -> bool:
+    """S'assure que le jeu que nous avons lance est termine. `False` s'il ne l'est pas."""
+    if processus is None or processus.poll() is not None:
+        return True
+    try:
+        processus.kill()
+        processus.wait(timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log(f"le jeu lance (pid {processus.pid}) ne s'arrete pas : {e}")
+    return processus.poll() is not None
+
+
 def surveiller(processus, resultats: Path, max_s: int) -> str:
     debut = time.time()
     termine = resultats / 'termine.json'
@@ -444,12 +591,10 @@ def surveiller(processus, resultats: Path, max_s: int) -> str:
             vu_termine = maintenant
         # Le jeu doit se fermer seul peu apres son bilan ; sinon il est bloque.
         if vu_termine and maintenant - vu_termine > 180:
-            vider_les_piles(processus.pid, resultats)
-            processus.kill()
+            tuer_apres_releve(processus, resultats)
             return 'jeu bloque a la fermeture, tue'
         if maintenant - debut > max_s:
-            vider_les_piles(processus.pid, resultats)
-            processus.kill()
+            tuer_apres_releve(processus, resultats)
             return f"limite de {max_s // 60} min depassee, jeu tue"
         time.sleep(5)
 
@@ -501,9 +646,7 @@ def main() -> int:
 
     racine = INSTANCE / 'rfx-essai'
     if args.restaurer:
-        for dossier in sorted((racine / 'sauvegarde').glob('*')):
-            Sauvegarde(dossier).restaurer()
-        return 0
+        return tout_restaurer()
     if not args.scenario:
         analyseur.error('un scenario est requis')
 
@@ -537,13 +680,28 @@ def main() -> int:
 
     prendre_verrou(f"essai client {INSTANCE.name} (scenario {args.scenario}, ~{args.max_min} min max)",
                    args.attente_verrou_min * 60)
-    sauvegarde = Sauvegarde(racine / 'sauvegarde' / horodatage)
-    if args.jfr:
-        ecrire_reglages_jfr(reglages_jfr)
-    avant = crashs(INSTANCE)
+    return derouler(args, commande, resultats, horodatage, reglages_jfr)
+
+
+def derouler(args, commande: list, resultats: Path, horodatage: str, reglages_jfr: Path) -> int:
+    """L'essai, verrou deja pris. Il le libere, sauf si le jeu lance refuse de s'arreter."""
+    sauvegarde = None
+    processus = None
+    avant = set()
     debut = time.time()
     verdict = 'non lance'
+    resume = {'rapports': [], 'crashs': [], 'journaux': []}
+    restauree = True
     try:
+        exiger_instance_fermee()
+        en_attente = sauvegardes_en_attente()
+        if en_attente:
+            raise SystemExit(f"{len(en_attente)} sauvegarde(s) non restauree(s) : lancer "
+                             f"--restaurer d'abord ({en_attente[-1]})")
+        sauvegarde = Sauvegarde(INSTANCE / 'rfx-essai' / 'sauvegarde' / horodatage)
+        if args.jfr:
+            ecrire_reglages_jfr(reglages_jfr)
+        avant = crashs(INSTANCE)
         resultats.mkdir(parents=True, exist_ok=True)
         preparer(sauvegarde, args)
         (resultats / 'commande.txt').write_text('\n'.join(commande), encoding='utf-8')
@@ -555,23 +713,35 @@ def main() -> int:
             verdict = surveiller(processus, resultats, args.max_min * 60)
         log(verdict)
     finally:
-        resume = collecter(resultats, avant, debut)
-        sauvegarde.restaurer()
-        # Le verrou protege les lancements de Minecraft : l'encodage n'en est pas un.
-        liberer_verrou()
-        try:
-            resume['film'] = encoder_film(resultats)
-        except (SystemExit, subprocess.SubprocessError) as e:
-            resume['film'] = None
-            log(f"film non encode : {e}")
-        resume.update({'scenario': args.scenario, 'verdict': verdict,
-                       'duree_s': round(time.time() - debut)})
-        (resultats / 'resume.json').write_text(json.dumps(resume, indent=2, ensure_ascii=False),
-                                               encoding='utf-8')
-        liberer_verrou()
+        if not arreter(processus):
+            log("RIEN n'est restaure sous un jeu en marche, et le verrou reste pris : "
+                'arreter le jeu, vider le verrou, puis --restaurer')
+            restauree = False
+        else:
+            try:
+                if processus is not None:
+                    try:
+                        resume = collecter(resultats, avant, debut)
+                    except OSError as e:
+                        log(f"collecte incomplete : {e}")
+                if sauvegarde is not None:
+                    restauree = sauvegarde.restaurer()
+            finally:
+                # Le verrou protege les lancements de Minecraft : l'encodage n'en est pas un.
+                liberer_verrou()
+
+    try:
+        resume['film'] = encoder_film(resultats)
+    except (SystemExit, OSError, subprocess.SubprocessError) as e:
+        resume['film'] = None
+        log(f"film non encode : {e}")
+    resume.update({'scenario': args.scenario, 'verdict': verdict,
+                   'duree_s': round(time.time() - debut), 'restauree': restauree})
+    (resultats / 'resume.json').write_text(json.dumps(resume, indent=2, ensure_ascii=False),
+                                           encoding='utf-8')
     log(f"resultats : {resultats}")
     print(json.dumps(resume, ensure_ascii=False))
-    return 0
+    return 0 if restauree else 1
 
 
 if __name__ == '__main__':

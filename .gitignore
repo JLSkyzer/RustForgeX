@@ -48,6 +48,15 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
+# --- Donnees d'essai en jeu : un enregistrement Flight Recorder ou une base d'unites decrit la
+# machine et le modpack de celui qui joue ; jamais dans le depot (public) ---
+*.jfr
+*.db
+*.db.bak
+*.mp4
+rfx-essai/
+.env
+
 # --- Divers ---
 *.log
 *.hprof

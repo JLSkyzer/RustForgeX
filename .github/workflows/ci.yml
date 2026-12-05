@@ -80,6 +80,8 @@ jobs:
 
       - name: Tests Rust
         run: cargo test --workspace
+      - name: Tests des outils d'essai
+        run: python -m unittest discover -s tools/essai-client -p "test_*.py"
 
       # Les benchmarks ne sont pas exécutés en CI : leurs chiffres n'auraient aucun sens
       # sur une machine partagée, et R-581 refuse une mesure sans dispersion crédible.

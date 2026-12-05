@@ -44,19 +44,45 @@ def signe(zf: zipfile.ZipFile) -> bool:
                for n in zf.namelist())
 
 
+def meme_version(original: Path, courant: Path, configs: set) -> bool:
+    """`courant` est `original`, aux configurations retouchees pres : memes entrees, et memes
+    contenus partout ailleurs. Sinon le mod a ete mis a jour sous le meme nom."""
+    try:
+        with zipfile.ZipFile(original) as a, zipfile.ZipFile(courant) as b:
+            def table(zf):
+                return {i.filename: None if i.filename in configs else (i.CRC, i.file_size)
+                        for i in zf.infolist()}
+            return table(a) == table(b)
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def ecarter(original: Path) -> Path:
+    """Garde un original perime sous un nom libre, sans rien ecraser."""
+    rang = 1
+    while True:
+        cible = original.with_name(f'{original.name}.ancien-{rang}')
+        if not cible.exists():
+            original.rename(cible)
+            return cible
+        rang += 1
+
+
 def patcher(instance: Path, jar: str, config: str, retires: list) -> str:
     cible = instance / 'mods' / jar
     if not cible.exists():
         return f"absent : {cible}"
     journal = lire_journal(instance)
-    deja = next((e for e in journal if e['jar'] == jar), None)
+    entrees = [e for e in journal if e['jar'] == jar]
     original = dossier_essai(instance) / jar
-    source = original if deja else cible
-    with zipfile.ZipFile(source) as zf:
+    configs = {e['config'] for e in entrees}
+    a_jour = bool(entrees) and original.exists() and meme_version(original, cible, configs)
+    # Toujours partir du JAR en place : il porte deja les retraits precedents, et c'est la
+    # version que le joueur a.
+    with zipfile.ZipFile(cible) as zf:
         if signe(zf):
             return f"refuse : {jar} est signe"
-        brut = zf.read(config).decode('utf-8-sig')
-        donnees = json.loads(brut)
+        donnees = json.loads(zf.read(config).decode('utf-8-sig'))
         enleves = []
         for cle in ('mixins', 'client', 'server'):
             liste = donnees.get(cle)
@@ -69,39 +95,65 @@ def patcher(instance: Path, jar: str, config: str, retires: list) -> str:
         if not enleves:
             return f"rien a retirer dans {config} de {jar}"
         nouveau = json.dumps(donnees, indent=2, ensure_ascii=False).encode('utf-8')
-        if not deja:
+        if not a_jour:
             dossier_essai(instance).mkdir(parents=True, exist_ok=True)
+            if original.exists():
+                print(f"original d'une autre version garde : {ecarter(original)}")
             shutil.copy2(cible, original)
+            journal = [e for e in journal if e['jar'] != jar]
         patche = cible.with_suffix('.rfx-patch.tmp')
         with zipfile.ZipFile(patche, 'w') as sortie:
             for info in zf.infolist():
                 contenu = nouveau if info.filename == config else zf.read(info.filename)
                 sortie.writestr(info, contenu, compress_type=info.compress_type)
+    # Le journal d'abord : un arret avant le remplacement laisse un JAR intact et restaurable.
+    ancienne = next((e for e in journal if e['jar'] == jar and e['config'] == config), None)
+    cumul = list(ancienne['retires']) if ancienne else []
+    cumul += [n for _, n in enleves if n not in cumul]
+    journal = [e for e in journal if e is not ancienne]
+    ecrire_journal(instance, journal + [{'jar': jar, 'config': config, 'retires': cumul}])
     patche.replace(cible)
-    entree = {'jar': jar, 'config': config, 'retires': retires}
-    journal = [e for e in journal if e['jar'] != jar] + [entree]
-    ecrire_journal(instance, journal)
     return f"patche : {jar} / {config} : {', '.join(n for _, n in enleves)}"
 
 
-def restaurer(instance: Path) -> None:
-    for entree in lire_journal(instance):
-        original = dossier_essai(instance) / entree['jar']
-        if original.exists():
-            shutil.copy2(original, instance / 'mods' / entree['jar'])
-            print(f"restaure : {entree['jar']}")
-    chemin = dossier_essai(instance) / JOURNAL
-    if chemin.exists():
-        chemin.unlink()
+def restaurer(instance: Path) -> bool:
+    """Remet les originaux. Rend `False` s'il reste un patch qui n'a pas pu etre defait."""
+    journal = lire_journal(instance)
+    restantes = []
+    for jar in dict.fromkeys(e['jar'] for e in journal):
+        entrees = [e for e in journal if e['jar'] == jar]
+        original = dossier_essai(instance) / jar
+        cible = instance / 'mods' / jar
+        if not original.exists():
+            print(f"original absent, rien n'est remis : {original}")
+        elif not cible.exists():
+            # Le recopier creerait un doublon avec la version qui l'a remplace.
+            print(f"{jar} n'est plus dans mods/ : original garde dans {original}")
+        elif not meme_version(original, cible, {e['config'] for e in entrees}):
+            print(f"{jar} a change depuis le patch : laisse tel quel, ancien original {original}")
+            continue
+        else:
+            try:
+                shutil.copy2(original, cible)
+                print(f"restaure : {jar}")
+                continue
+            except OSError as e:
+                print(f"restauration impossible de {jar} : {e}")
+        restantes.extend(entrees)
+    if restantes:
+        ecrire_journal(instance, restantes)
+        return False
+    (dossier_essai(instance) / JOURNAL).unlink(missing_ok=True)
+    return True
 
 
-def main() -> None:
+def main() -> int:
     instance = Path(sys.argv[1])
     if len(sys.argv) >= 3 and sys.argv[2] == '--restaurer':
-        restaurer(instance)
-        return
+        return 0 if restaurer(instance) else 1
     print(patcher(instance, sys.argv[2], sys.argv[3], sys.argv[4:]))
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

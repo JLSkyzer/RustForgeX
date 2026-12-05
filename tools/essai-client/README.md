@@ -81,17 +81,31 @@ Tout est consigné dans `<instance>/rfx-essai/sauvegarde/<horodatage>/actions.js
 à la fin de l'essai, **même en cas d'erreur** (bloc `finally`) ; `--restaurer` défait ceux
 d'un essai tué de force.
 
+Gardes, depuis le 2026-12-05 :
+
+- une action qui ne se défait pas **reste au journal** (avec les plus anciennes sur le même
+  fichier), l'essai rend un code d'échec et `resume.json` porte `restauree: false` ;
+- aucun essai ne démarre tant qu'une sauvegarde est en attente, ni quand un jeu est déjà ouvert
+  sur l'instance (lecture des lignes de commande Java ; sans réponse, refus) ;
+- `--restaurer` refuse de passer sous un verrou pris ou un jeu ouvert, défait de la plus récente
+  à la plus ancienne et s'arrête au premier échec. Après un script tué de force, le verrou reste
+  écrit : vérifier qu'aucun jeu ne tourne, le vider à la main, puis `--restaurer` ;
+- si le jeu lancé ne peut pas être arrêté, rien n'est restauré sous lui et le verrou reste pris.
+
+Tests, sans instance ni jeu : `python -m unittest discover -s tools/essai-client -p "test_*.py"`.
+
 | Changement | Défait par |
 |---|---|
 | `options.txt` copié avant, remis après (le jeu le réécrit à la fermeture) | `restaurer` |
-| `CrashAssistant*.jar` déplacé dans `rfx-essai/retires/` (RUSTFORGE-X refuse d'analyser avec lui, ADR-059) | `restaurer` |
+| `CrashAssistant*.jar` déplacé dans `rfx-essai/retires/<horodatage>/` (RUSTFORGE-X refuse d'analyser avec lui, ADR-059) | `restaurer` |
 | `rustforgex/cache/workload.db` déplacé avec `--froid` (démarrage à froid) | `restaurer` |
 | le pilote copié dans `mods/`, retiré ensuite | `restaurer` |
 | le monde `saves/rfx-essai`, copie de `saves/Test` | à supprimer à la main ; l'original n'est **jamais** ouvert |
 
 Les JAR patchés par `patch_mixin.py` ne sont **pas** défaits à la fin d'un essai : un
 correctif de compatibilité est fait pour rester. Leurs originaux sont dans
-`rfx-essai/originaux/`, et `patch_mixin.py <instance> --restaurer` les remet.
+`rfx-essai/originaux/`, et `patch_mixin.py <instance> --restaurer` les remet, sauf un mod mis à
+jour ou renommé depuis le patch : il est laissé tel quel et son ancien original est désigné.
 
 ## Le chantier
 
@@ -113,7 +127,9 @@ refusée apparaît dans le journal du pilote (« ERREUR DE COMMANDE ») et dans 
 Plusieurs sessions d'agents lancent Minecraft sur cette machine, et deux lancements à la fois
 la figent. `lancer_essai.py` suit la procédure de `~/.claude/CLAUDE.md` (section 11) : il lit
 `~/.claude/lancement-minecraft.txt`, s'inscrit dans la file d'attente s'il est pris, n'attend
-pas au premier plan de l'agent, et le vide à la fin, réussite ou échec.
+pas au premier plan de l'agent, et le vide à la fin, réussite ou échec. Sa ligne porte un jeton
+propre au processus : une autre session de ce projet n'est pas confondue avec lui. Une inscription
+faite à la main dans la file (ligne commençant par `RUSTFORGE-X`, sans jeton) est reprise.
 
 ## Écarts à une partie normale
 
