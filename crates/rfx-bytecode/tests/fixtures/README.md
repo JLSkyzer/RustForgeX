@@ -67,7 +67,9 @@ tableau, `doubled` est désignée par une référence de méthode de sa propre c
 
 `audit` rassemble les régressions des constats d'audit de l'analyseur, hors des autres
 répertoires pour que leurs décomptes ne bougent pas (`rfx-analyzer/tests/audit.rs`) :
-`Containers`, une référence rangée dans un conteneur local puis relue et publiée.
+`Containers`, une référence rangée dans un conteneur local puis relue et publiée ;
+`Bound`, des références de méthode liées (`this::m`, handles `REF_invokeVirtual` et
+`REF_invokeInterface`).
 
 `corpus` est le corpus annoté de C-11 (T-204, ADR-071) : 150 méthodes en sept familles,
 chacune portant sa vérité (`@W.<Domaine>`, les domaines qu'elle écrit réellement). Les

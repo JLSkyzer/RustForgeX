@@ -7,7 +7,9 @@
 //! - cibles resolues : union de leurs resumes ;
 //! - lambda (`LambdaMetafactory`) : la creation n'a pas d'effet, les valeurs capturees
 //!   s'echappent dans l'objet cree ; le corps de la lambda s'executera plus tard, par un
-//!   appel d'interface, qui sera lui-meme non resolu ;
+//!   appel d'interface, qui sera lui-meme non resolu. Pour une reference de methode
+//!   virtuelle liee, que C-07 resout comme un appel virtuel, les effets des cibles sont
+//!   en plus comptes a la creation, par prudence ; les captures s'echappent de meme ;
 //! - concatenation de chaines (`StringConcatFactory`) dont tous les arguments sont
 //!   primitifs ou `String` : aucun effet, aucun `toString` arbitraire n'est appele ;
 //! - `java/lang/Object.<init>()V` : aucun effet ;
@@ -94,6 +96,32 @@ enum Plan {
     Fixed(Summary),
     /// Union des resumes de ces methodes du graphe, pour `usize` arguments.
     Targets(Vec<usize>, usize),
+    /// Reference de methode virtuelle liee (handle `invokeVirtual` ou
+    /// `invokeInterface`) : les effets de ses cibles, et les captures s'echappent dans
+    /// l'objet cree, comme pour toute lambda.
+    Bound(Vec<usize>, usize),
+}
+
+/// Union des resumes de ces cibles, pour `args` arguments.
+fn joined(summaries: &[Summary], targets: &[usize], args: usize) -> Summary {
+    let mut joined = Summary::bottom(args);
+    for &to in targets {
+        joined.join(&summaries[to]);
+    }
+    joined
+}
+
+/// Effet de la creation d'une reference de methode liee : celui des cibles, par
+/// prudence, avec le sort des captures et la valeur rendue d'une creation de lambda.
+fn bound(targets: Summary, args: usize) -> Summary {
+    let created = lambda(args);
+    let mut summary = targets;
+    summary.escaping_params = created.escaping_params;
+    summary.loaded_params = created.loaded_params;
+    summary.returns_params = created.returns_params;
+    summary.returns_fresh = created.returns_fresh;
+    summary.returns_shared = created.returns_shared;
+    summary
 }
 
 /// Parametres logiques d'une methode, receveur compris s'il peut y en avoir un.
@@ -151,6 +179,8 @@ fn inert(args: usize) -> Summary {
 fn lambda(args: usize) -> Summary {
     let mut summary = inert(args);
     summary.escaping_params = vec![true; args];
+    // L'objet cree garde les captures : leur contenu peut en ressortir plus tard.
+    summary.loaded_params = vec![true; args];
     summary
 }
 
@@ -283,7 +313,13 @@ pub fn workload_effects_from(
                             for &to in &ids {
                                 callers[to].push(id);
                             }
-                            Plan::Targets(ids, args)
+                            // C-07 ne resout un `invokedynamic` que pour
+                            // `LambdaMetafactory` : le site cree une reference liee.
+                            if matches!(call.target, CallTarget::Dynamic { .. }) {
+                                Plan::Bound(ids, args)
+                            } else {
+                                Plan::Targets(ids, args)
+                            }
                         }
                     }
                 }
@@ -329,13 +365,8 @@ pub fn workload_effects_from(
             .map(|(offset, plan)| {
                 let summary = match plan {
                     Plan::Fixed(summary) => summary.clone(),
-                    Plan::Targets(targets, args) => {
-                        let mut joined = Summary::bottom(*args);
-                        for &to in targets {
-                            joined.join(&summaries[to]);
-                        }
-                        joined
-                    }
+                    Plan::Targets(targets, args) => joined(&summaries, targets, *args),
+                    Plan::Bound(targets, args) => bound(joined(&summaries, targets, *args), *args),
                 };
                 (*offset, summary)
             })

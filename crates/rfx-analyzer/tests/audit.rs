@@ -81,6 +81,27 @@ fn the_intraprocedural_phase_sees_the_read_back_too() {
 }
 
 #[test]
+fn a_bound_method_reference_makes_its_captured_receiver_escape() {
+    // La capture s'echappe dans l'objet cree : l'ecriture qui suit est partagee, et un
+    // champ d'une classe sans ancre est du domaine `Unknown`.
+    let missed: Vec<&str> = [
+        "boundVirtual",
+        "boundPrivate",
+        "boundInterface",
+        "boundThenDropped",
+    ]
+    .into_iter()
+    .filter(|name| {
+        !effects("Bound", name, "()V")
+            .writes
+            .domains
+            .contains(Domain::Unknown)
+    })
+    .collect();
+    assert!(missed.is_empty(), "capture tenue pour locale : {missed:?}");
+}
+
+#[test]
 fn contents_never_read_back_stay_local() {
     for name in ["keptInside", "calleeOnlyWrites"] {
         let found = effects("Containers", name, "()V");
