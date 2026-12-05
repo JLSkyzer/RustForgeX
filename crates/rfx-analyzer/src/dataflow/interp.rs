@@ -239,6 +239,13 @@ fn walk(
             covers(h, insn.offset) && h.catch_type.as_deref().is_none_or(|t| t == THROWABLE)
         });
         step(frame, insn, facts.as_deref_mut(), caught_all)?;
+        // Le budget d'etat suppose la pile sous `max_stack` : sans cette borne, un code
+        // que la JVM refuserait ferait garder une pile sans limite a chaque tete de
+        // bloc. Une valeur large occupe deux emplacements : compter les valeurs ne
+        // refuse jamais un code correct.
+        if frame.stack.len() > usize::from(body.max_stack) {
+            return Err(incoherent("pile au-dela de max_stack"));
+        }
     }
     let last = &instructions[end - 1];
     for &target in last.branch_targets() {
@@ -500,4 +507,47 @@ fn step(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn interpret(max_stack: u16, ops: &[Op]) -> Result<MethodFacts, Unanalysable> {
+        let instructions: Vec<Instruction> = ops
+            .iter()
+            .zip(0_u32..)
+            .map(|(op, offset)| Instruction {
+                offset,
+                len: 1,
+                op: op.clone(),
+            })
+            .collect();
+        let body = Body {
+            instructions: &instructions,
+            handlers: &[],
+            max_stack,
+        };
+        let entry = Frame {
+            locals: Vec::new(),
+            stack: Vec::new(),
+        };
+        run(&body, entry, false, &DataflowLimits::DEFAULT)
+    }
+
+    /// Le budget d'etat est calcule sur `max_stack` : une pile qui le depasse le rendrait
+    /// faux, et la memoire gardee a chaque tete de bloc ne serait plus bornee.
+    #[test]
+    fn a_stack_above_the_declared_maximum_is_incoherent() {
+        let two = [
+            Op::Const(Slot::Prim),
+            Op::Const(Slot::Prim),
+            Op::Return(None),
+        ];
+        assert!(interpret(2, &two).is_ok(), "la pile declaree suffit");
+        assert!(matches!(
+            interpret(1, &two),
+            Err(Unanalysable::Incoherent(_))
+        ));
+    }
 }

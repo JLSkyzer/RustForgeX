@@ -1522,6 +1522,36 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
 
 ---
 
+## Audits du 2026-12-05 (lecture seule) — constats à vérifier avant correction
+
+Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test qui échouait.
+
+- [x] Analyseur 1 : pile abstraite non bornée par `max_stack` ; pile au-delà refusée (test)
+- [ ] Analyseur 2 : recopie des chaînes du réservoir de constantes, mémoire (`class.rs`)
+- [ ] Analyseur 3 : objet relu d'un conteneur local puis publié reste « local »
+- [ ] Analyseur 4 : référence de méthode virtuelle liée, captures non échappées (ADR-055)
+- [ ] Analyseur 5 : `ldc` d'une constante dynamique, amorce invisible
+- [ ] Analyseur 6 : `<clinit>` implicite absent du graphe
+- [ ] Analyseur 7 : `ACC_SYNCHRONIZED` ne pose pas `locks`
+- [ ] Analyseur 8 : ralentissement mesuré à score positif pour un genre hors du fil
+- [ ] Exécution 1 : écriture postérieure à la capture dans le même tick jamais périmée
+- [ ] Exécution 2 : l'oracle ne compare pas le contenu des blobs
+- [ ] Exécution 3 : régions écrites sous-déclarées (domaines, voisins, déplacement)
+- [ ] Exécution 4 : échec fatal ou partiel sans publication ni bannissement
+- [ ] Exécution 5 : canary fermé sans invocation ; mesures sans empreinte
+- [ ] Exécution 6 : le cache de résultats survit au retour arrière
+- [ ] Exécution 7 : un buffer fantôme scellé reste commitable
+- [ ] Exécution 8 : `Ledger::on_fingerprint` ne compare aucune empreinte
+- [ ] FFI 1 : `HALTED` n'arrête ni le travail ni les sondes (5.27, SM-01)
+- [ ] FFI 2 : tampon de sonde libéré à l'arrêt alors qu'un autre fil peut y écrire
+- [ ] FFI 3 : en client, pas de redémarrage du runtime au second monde
+- [ ] FFI 4 : `runtime.panic_threshold` déclaré, jamais lu
+- [ ] FFI 5 : publication de l'analyse sous le verrou global (connu)
+- [ ] FFI 6 et 7, mineur : tableaux qui confondent panic et rien (ADR-091), code hors
+      `catch_unwind`, section `# Safety` tronquée
+
+---
+
 ## Dette documentaire suivie
 
 Documents exigés par la PARTIE 27.1, à rédiger au jalon où leur contenu devient réel :
