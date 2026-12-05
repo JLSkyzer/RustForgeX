@@ -507,6 +507,11 @@ impl Runtime {
     /// Ferme la base : dernier lot complet, puis attente de son ecriture, au plus
     /// `timeout`. A appeler hors du verrou du registre.
     pub fn close_db(&mut self, timeout: Duration) -> bool {
+        // Le runtime ferme : aucun `tick_end` n'est plus attendu. Un tick reste ouvert ne
+        // doit pas retenir la derniere ecriture, tache `BACKGROUND` (R-423).
+        if let Some(pool) = &self.pool {
+            pool.set_critical_window(false);
+        }
         let max_bytes = self.cache_cap_bytes();
         self.db.close(
             self.profiler.store(),
@@ -1606,6 +1611,41 @@ mod tests {
             "trois passages et une sortie"
         );
         assert_eq!(record.dynamics.last_seen_tick, 40);
+    }
+
+    /// Un tick ouvert et jamais ferme (arret du jeu au milieu d'un tick) ne retient ni la
+    /// fermeture de la base ni la destruction du runtime. Le tout tourne sur un fil a
+    /// part, sous un delai de garde inferieur au delai de fermeture : un defaut fait
+    /// echouer le test au lieu de le bloquer.
+    #[test]
+    fn closing_inside_an_open_tick_does_not_wait_for_a_tick_end() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .expect("horloge")
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("rfx-core-window-{}-{unique}", std::process::id()));
+        let mut rt = Runtime::new(RuntimeConfig::default());
+        rt.tick_begin(1, Side::Server, Instant::now());
+        rt.open_db(&DbOpen {
+            schema: rfx_model::MODEL_SCHEMA_VERSION,
+            dir: dir.to_string_lossy().into_owned(),
+            ..DbOpen::default()
+        })
+        .expect("ouverte");
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let closed = rt.close_db(Duration::from_secs(120));
+            drop(rt);
+            let _ = done.send(closed);
+        });
+        let closed = wait.recv_timeout(Duration::from_secs(30));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            closed,
+            Ok(true),
+            "fermeture retenue par la fenetre critique"
+        );
     }
 
     /// ADR-069, de bout en bout : une unite sondee est relevee tick par tick, ses ticks

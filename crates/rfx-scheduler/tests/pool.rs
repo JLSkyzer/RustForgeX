@@ -285,6 +285,30 @@ fn background_tasks_wait_for_the_critical_window_to_close() {
     assert!(ran.load(Ordering::Acquire));
 }
 
+/// L'arret revient meme si la fenetre critique est restee ouverte (un `tick_begin` sans
+/// `tick_end`) avec une tache `BACKGROUND` en file : plus aucun tick ne viendra, la tache
+/// s'execute et les workers sortent. L'arret tourne sur un fil a part, sous un delai de
+/// garde : un defaut fait echouer le test au lieu de le bloquer.
+#[test]
+fn shutdown_returns_with_the_critical_window_left_open() {
+    let scheduler = Scheduler::start(config(2)).unwrap();
+    scheduler.set_critical_window(true);
+    let group = TaskGroup::new();
+    scheduler
+        .submit(&group, JobOptions::new(Priority::Background), ok)
+        .unwrap();
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        scheduler.shutdown();
+        let _ = done.send(());
+    });
+    assert!(
+        wait.recv_timeout(Duration::from_secs(30)).is_ok(),
+        "l'arret n'est pas revenu"
+    );
+    assert_eq!(group.tally().success, 1, "la tache soumise a ete executee");
+}
+
 /// PARTIE 5.17.5 : `LOW` refusee au-dela du seuil haut, `NORMAL` au-dela de la limite
 /// dure, `HIGH` et `CRITICAL` jamais (`E-2401`).
 #[test]

@@ -14,7 +14,8 @@
 //! 3. les files d'injection `HIGH` puis `NORMAL` ;
 //! 4. la file d'un autre worker, en FIFO (vol) ;
 //! 5. la file `LOW` : il est libre, il peut s'en charger ;
-//! 6. la file `BACKGROUND`, seulement hors fenetre critique (R-423).
+//! 6. la file `BACKGROUND`, seulement hors fenetre critique (R-423) — ou a l'arret, ou
+//!    aucun tick ne reste a proteger.
 //!
 //! Apres deux tours sans travail il cede le processeur, apres huit il s'endort
 //! (PARTIE 5.17.3).
@@ -247,7 +248,11 @@ impl Shared {
             .or_else(|| self.steal_from_peer(index, round))
             .or_else(|| self.take_from_lane(LOW))
             .or_else(|| {
-                if self.critical_window.load(Ordering::Acquire) {
+                // A l'arret, la fenetre ne retient plus rien : aucun tick ne viendra la
+                // fermer, et un worker ne sort qu'une fois toutes les files vides.
+                if self.critical_window.load(Ordering::Acquire)
+                    && !self.shutdown.load(Ordering::SeqCst)
+                {
                     None
                 } else {
                     self.take_from_lane(BACKGROUND)
