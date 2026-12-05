@@ -109,6 +109,32 @@ public final class Telemetry {
             SamplingCounts sampling,
             List<HookCounts> hooks,
             List<CacheCounts> caches) {
+        return collect(nativeStatus, instrumentation, discovery, events, sampling, hooks,
+                caches, null);
+    }
+
+    /**
+     * Relève les métriques, échecs tenus côté Java compris.
+     *
+     * @param nativeStatus statut natif décodé, ou {@code null} s'il est indisponible
+     * @param instrumentation vue de C-04, ou {@code null}
+     * @param discovery inventaire de C-41, ou {@code null}
+     * @param events table de distribution de C-06, ou {@code null}
+     * @param sampling compteurs de C-05, ou {@code null} si l'échantillonneur dort
+     * @param hooks compteurs des gardes d'accroche de C-01, jamais {@code null}
+     * @param caches compteurs des caches tenus côté Java (C-32), jamais {@code null}
+     * @param failures échecs comptés côté Java, ou {@code null}
+     * @return le recueil, jamais {@code null}
+     */
+    public static MetricSet collect(
+            Map<String, Object> nativeStatus,
+            InstrumentationCounts instrumentation,
+            DiscoveryCounts discovery,
+            EventCounts events,
+            SamplingCounts sampling,
+            List<HookCounts> hooks,
+            List<CacheCounts> caches,
+            FailureCounts failures) {
         MetricSet set = new MetricSet();
         appendTick(set, mapOf(nativeStatus, "tick"));
         appendProbes(set, mapOf(nativeStatus, "probes"));
@@ -123,7 +149,38 @@ public final class Telemetry {
         appendSampling(set, sampling);
         appendHooks(set, hooks);
         appendCaches(set, caches);
+        appendFailures(set, failures);
         return set;
+    }
+
+    /**
+     * Échecs que seul le côté Java voit.
+     *
+     * @param probesRefused méthodes laissées sans sonde, plafond d'unités atteint
+     * @param registrationFailures enregistrements de sonde en échec
+     * @param recordFailures enregistrements de mesure qui n'ont pas pu être écrits
+     * @param tickCallsRejected appels du cycle de tick refusés
+     * @param statusUnreadable statuts natifs restés illisibles
+     */
+    public record FailureCounts(long probesRefused, long registrationFailures,
+            long recordFailures, long tickCallsRejected, long statusUnreadable) {
+    }
+
+    private static void appendFailures(MetricSet set, FailureCounts counts) {
+        if (counts == null) {
+            return;
+        }
+        set.add(Metric.counter("rfx.instr.probes_refused", counts.probesRefused(),
+                "Méthodes laissées sans sonde, le plafond d'unités suivies étant atteint."));
+        set.add(Metric.counter("rfx.instr.registration_failures",
+                counts.registrationFailures(),
+                "Enregistrements de sonde en échec ; la méthode reste sans sonde."));
+        set.add(Metric.counter("rfx.probes.record_failures", counts.recordFailures(),
+                "Enregistrements de mesure qui n'ont pas pu être écrits, côté Java."));
+        set.add(Metric.counter("rfx.tick.rejected_calls", counts.tickCallsRejected(),
+                "Appels du cycle de tick refusés, hors du fil autoritatif ou hors séquence."));
+        set.add(Metric.counter("rfx.status.unreadable", counts.statusUnreadable(),
+                "Statuts natifs illisibles : ce qui en dépend manque dans ces relevés."));
     }
 
     /**

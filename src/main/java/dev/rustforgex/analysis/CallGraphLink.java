@@ -3,6 +3,7 @@ package dev.rustforgex.analysis;
 import dev.rustforgex.bridge.Cbor;
 import dev.rustforgex.bridge.CborReader;
 import dev.rustforgex.bridge.NativeBridge;
+import dev.rustforgex.bridge.StatusDecoder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -261,20 +262,8 @@ public final class CallGraphLink {
      * verrouillage, hors du tick. Un statut illisible ne dit rien.
      */
     private void reportOscillations() {
-        byte[] blob = bridge.status(handle);
-        if (blob == null || blob.length == 0) {
-            return;
-        }
-        Map<String, Object> status;
-        try {
-            Object decoded = CborReader.decode(blob);
-            if (!(decoded instanceof Map<?, ?> table)) {
-                return;
-            }
-            @SuppressWarnings("unchecked")
-            Map<String, Object> cast = (Map<String, Object>) table;
-            status = cast;
-        } catch (CborReader.InvalidCbor | RuntimeException e) {
+        Map<String, Object> status = statusDecoder.decode(() -> bridge.status(handle));
+        if (status == null) {
             return;
         }
         long fresh = oscillations.observe(status);
@@ -294,6 +283,12 @@ public final class CallGraphLink {
     }
 
     private final CalibrationWatch calibration = new CalibrationWatch();
+    private final StatusDecoder statusDecoder = new StatusDecoder(LOGGER::warn);
+
+    /** @return les statuts natifs restés illisibles pour ce fil */
+    public long statusUnreadable() {
+        return statusDecoder.unreadable();
+    }
 
     /** Un pas, compté comme échec s'il est refusé ; cinq échecs de suite arrêtent. */
     private int runStep(ClassLibrary library, Set<String> excluded) {

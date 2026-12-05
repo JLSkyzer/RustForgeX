@@ -315,6 +315,19 @@ class TelemetryTest {
         assertNull(set.get("rfx.cache.hits{cache=muet}"), "jamais consulté");
     }
 
+    @Test
+    @DisplayName("R-562 : les échecs tenus côté Java sont publiés, pas seulement comptés")
+    void javaFailureCountersAreExported() {
+        MetricSet set = Telemetry.collect(null, null, null, null, null, List.of(), List.of(),
+                new Telemetry.FailureCounts(1, 2, 3, 4, 5));
+
+        assertEquals(1, set.get("rfx.instr.probes_refused").value());
+        assertEquals(2, set.get("rfx.instr.registration_failures").value());
+        assertEquals(3, set.get("rfx.probes.record_failures").value());
+        assertEquals(4, set.get("rfx.tick.rejected_calls").value());
+        assertEquals(5, set.get("rfx.status.unreadable").value());
+    }
+
     /**
      * T-412 : R-571 interdit qu'un chemin utilisateur complet apparaisse dans un rapport
      * exportable. Un rapport est fait pour être envoyé ; il ne doit pas dire où habite

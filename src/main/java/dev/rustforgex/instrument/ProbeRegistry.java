@@ -4,11 +4,14 @@ import dev.rustforgex.bridge.Cbor;
 import dev.rustforgex.bridge.NativeBridge;
 import dev.rustforgex.config.Selectors;
 import dev.rustforgex.launch.ProbeIdSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -63,6 +66,8 @@ public final class ProbeRegistry implements ProbeIdSource {
     private final AtomicLong granted = new AtomicLong();
     private final AtomicLong refused = new AtomicLong();
     private final AtomicLong failed = new AtomicLong();
+    private final AtomicBoolean firstThrown = new AtomicBoolean();
+    private static final Logger LOGGER = LoggerFactory.getLogger("rustforgex");
 
     /**
      * Sondes posées sur une classe qu'on n'a pas su rattacher à un mod (C-41).
@@ -176,6 +181,12 @@ public final class ProbeRegistry implements ProbeIdSource {
             return NO_PROBE;
         } catch (RuntimeException | LinkageError e) {
             failed.incrementAndGet();
+            if (firstThrown.compareAndSet(false, true)) {
+                LOGGER.warn("Sonde non enregistrée pour {}#{} : {}. La méthode reste sans "
+                        + "sonde, le jeu tourne normalement ; les échecs suivants sont "
+                        + "comptés (rfx.instr.registration_failures).",
+                        classInternalName, methodName, e.toString());
+            }
             return NO_PROBE;
         }
     }

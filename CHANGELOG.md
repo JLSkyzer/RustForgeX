@@ -61,6 +61,13 @@ transformé en rien.
 
 #### Corrigé
 
+- C-34 : un statut natif illisible, une sonde non enregistrée, un enregistrement de mesure
+  perdu et un appel de tick refusé ne passent plus inaperçus : métriques publiées, premier
+  échec journalisé.
+- C-09 : une relecture refusée désactive l'écriture au lieu d'écraser le fichier ; le dernier
+  lot est écrit même file pleine ; l'éviction garde les unités de la partie en cours.
+- C-17 : l'arrêt revient avec la fenêtre critique ouverte ; en série, le reste attend
+  l'appelant (ADR-101) ; la destruction d'une tâche est confinée.
 - C-04 : les mixins livrés dans un JAR imbriqué (JarInJar) protègent désormais leurs cibles ;
   elles étaient sondées avant que Mixin les patche.
 - C-06 : une exception dans les deux auditeurs du bus n'atteint plus la distribution de Forge ;

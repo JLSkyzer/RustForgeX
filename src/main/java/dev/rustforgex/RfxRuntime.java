@@ -4,6 +4,7 @@ import dev.rustforgex.bootstrap.Bootstrap;
 import com.mojang.logging.LogUtils;
 import dev.rustforgex.bridge.CborReader;
 import dev.rustforgex.bridge.NativeBridge;
+import dev.rustforgex.bridge.StatusDecoder;
 import dev.rustforgex.command.DiscoveryReport;
 import dev.rustforgex.command.StatusReport;
 import dev.rustforgex.config.Configuration;
@@ -132,6 +133,7 @@ public final class RfxRuntime {
     /** Consignation des incidents dans {@code crash/} (C-35, T-411). */
     private final IncidentRecorder incidents;
     private final HaltWatch haltWatch;
+    private final StatusDecoder statusDecoder;
 
     /**
      * Gardes des accroches de C-01, pour leurs métriques.
@@ -157,6 +159,7 @@ public final class RfxRuntime {
                 Anonymizer.ofSystem(root), REPORT_WRITER,
                 configuration.getBoolean("diagnostics.report_on_incident"));
         this.haltWatch = new HaltWatch(this::nativeStatus, REPORT_WRITER, this::recordIncident);
+        this.statusDecoder = new StatusDecoder(LOGGER::warn);
         this.configuration = configuration;
         this.report = report;
         this.observeOnly = observeOnly;
@@ -421,7 +424,19 @@ public final class RfxRuntime {
                         events.timed(), events.abandoned()),
                 samplingCounts(),
                 hookCounts(),
-                cacheCounts());
+                cacheCounts(),
+                failureCounts(registry));
+    }
+
+    private Telemetry.FailureCounts failureCounts(ProbeRegistry registry) {
+        TickCycle cycle = tickCycle;
+        CallGraphLink link = callGraphLink;
+        return new Telemetry.FailureCounts(
+                registry == null ? 0L : registry.refused(),
+                registry == null ? 0L : registry.failed(),
+                RfxProbes.failedRecords(),
+                cycle == null ? 0L : cycle.rejectedCalls(),
+                statusDecoder.unreadable() + (link == null ? 0L : link.statusUnreadable()));
     }
 
     /** @return les compteurs des gardes rattachées, dans leur ordre de rattachement */
@@ -941,12 +956,16 @@ public final class RfxRuntime {
             case 2 -> "fichier d'un autre environnement, ignoré";
             case 3 -> "fichier illisible mis de côté en .bak";
             case 4 -> table.get("loaded_entries") + " unités relues au lancement";
-            case 5 -> "lecture refusée par le système";
+            case 5 -> "lecture ou mise de côté refusée par le système";
             default -> "relecture inachevée";
         };
+        String ending = Boolean.TRUE.equals(table.get("disabled"))
+                ? "écriture désactivée pour cette session, le fichier reste tel quel ; "
+                        + "le jeu tourne normalement"
+                : "écriture finale à l'arrêt";
         LOGGER.info("Base des unités de travail : {} unités ({}), {} écritures, {} échec(s) ; "
-                + "écriture finale à l'arrêt.", table.get("entries"), outcome,
-                table.get("writes"), table.get("write_failures"));
+                + "{}.", table.get("entries"), outcome, table.get("writes"),
+                table.get("write_failures"), ending);
     }
 
     /**
@@ -996,18 +1015,9 @@ public final class RfxRuntime {
         if (!active()) {
             return null;
         }
-        try {
-            byte[] blob = bridge.status(report.handle());
-            if (blob == null) {
-                return null;
-            }
-            Object value = CborReader.decode(blob);
-            return value instanceof Map<?, ?> ? cast(value) : null;
-        } catch (CborReader.InvalidCbor | RuntimeException | LinkageError e) {
-            // Un statut illisible ne doit jamais interrompre une commande de
-            // diagnostic : c'est précisément dans ce cas qu'on en a besoin.
-            return null;
-        }
+        // Un statut illisible ne doit jamais interrompre une commande de diagnostic :
+        // c'est précisément dans ce cas qu'on en a besoin.
+        return statusDecoder.decode(() -> bridge.status(report.handle()));
     }
 
     @SuppressWarnings("unchecked")

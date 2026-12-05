@@ -130,6 +130,11 @@ ticks non instrumentés. **Une mesure prime sur une estimation** (R-770).
 | `rfx.instr.transform_failures` | counter | — | Transformations abandonnées, classe rendue intacte (FM-09) |
 | `rfx.instr.probes_requested` | counter | — | Identifiants de sonde demandés au natif |
 | `rfx.instr.methods_disabled` | counter | — | Méthodes laissées sans sonde par `overrides.disable` |
+| `rfx.instr.probes_refused` | counter | — | Méthodes laissées sans sonde, plafond d'unités suivies atteint |
+| `rfx.instr.registration_failures` | counter | — | Enregistrements de sonde en échec ; la première exception est journalisée |
+| `rfx.probes.record_failures` | counter | — | Enregistrements de mesure qui n'ont pas pu être écrits, côté Java |
+| `rfx.tick.rejected_calls` | counter | — | Appels du cycle de tick refusés |
+| `rfx.status.unreadable` | counter | — | Statuts natifs illisibles ; le premier est journalisé |
 
 `classes_missed` mérite une lecture : une classe ne se charge qu'une fois, et celles qui
 traversent le transformateur avant son armement ne repasseront jamais. La métrique dit
