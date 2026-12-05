@@ -1505,7 +1505,8 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
   - [ ] L'énumération des cibles lit tout le répertoire partagé des bibliothèques de
         CurseForge, autres versions comprises : univers des types connus probablement
         surestimé (effet non vérifié). Huit JAR Forge de 10 octets y sont signalés
-        illisibles à chaque démarrage (vu aux trois essais des 12-04 et 12-05)
+        illisibles à chaque démarrage (vu aux trois essais des 12-04 et 12-05). À l'essai du
+        12-05 : `rfx.instr.transform_failures` 0 pour 7 909 méthodes sondées, aucun effet vu
   - [x] Gouverneur du profileur (essais du 2026-12-03) : session coupée sans extinction
         (ADR-083), `THROTTLED` échantillonne (ADR-084, vu en jeu), dépassement soutenu
         (ADR-085, décision de Killian, vu en jeu), `rfx.profiler.level` publié
