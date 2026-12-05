@@ -244,6 +244,21 @@ Rien de cette section n'est publié si `analysis.enabled` vaut `false`. Les grap
 pilotent encore aucune décision : ces métriques décrivent ce que l'analyse sait, pas
 un gain (ADR-051).
 
+### `rfx.cache` — caches (C-32)
+
+Seul le cache de la hiérarchie des classes est publié (`{cache=hierarchy}`, ADR-100). Il est
+consulté au plus une fois par lancement.
+
+| métrique | type | unité | sémantique |
+|---|---|---|---|
+| `rfx.cache.hits` | counter | — | Consultations qui ont servi : hiérarchie reprise et acceptée par le natif — *conditionnelle* : cache consulté |
+| `rfx.cache.misses` | counter | — | Consultations qui n'ont rien donné : pas de fichier, autre contenu, autre format, fichier abîmé ou refusé par le natif — *conditionnelle* : cache consulté |
+| `rfx.cache.corrupt` | counter | — | Fichiers trouvés abîmés, signalés au journal et effacés (R-542) — *conditionnelle* : cache consulté |
+| `rfx.cache.bytes` | gauge | octets | Taille du fichier qui sert ou vient d'être écrit — *conditionnelle* : un tel fichier |
+
+Rien n'est publié si `cache.enabled` ou `analysis.enabled` vaut `false`, ni si l'empreinte de
+l'installation n'a pas pu être calculée.
+
 ### `rfx.analysis` — profileur d'unités de travail (C-08)
 
 | métrique | type | unité | sémantique |

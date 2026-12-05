@@ -121,6 +121,20 @@ l'analyse ne connaît pas, apporté par un autre mod ([`COMPATIBILITY.md`](COMPA
 La lecture des classes d'un gros modpack prend plusieurs minutes, faite en arrière-plan dans
 le budget `analysis.cpu_budget_pct` : une session courte peut finir avant elle.
 
+### La hiérarchie des classes est relue à chaque lancement
+
+Le jeu tourne normalement ; seule l'analyse démarre plus tard. La hiérarchie n'est reprise de
+`rustforgex/cache/hierarchy.bin` que si aucun fichier chargé n'a changé : une mise à jour d'un
+mod, de Java ou de RUSTFORGE-X suffit à tout relire. Autres causes, dites au journal :
+
+| Message | Cause | Action |
+|---|---|---|
+| « la hiérarchie ne sera pas gardée d'un lancement à l'autre (…) » | un module dont les fichiers ne peuvent pas être désignés avec certitude ; il est nommé | aucune ; le signaler si cela vient d'une mise à jour de Forge |
+| « le cache de la hiérarchie est abîmé » | fichier tronqué ou altéré ; il est effacé | aucune ; s'il revient à chaque lancement, vérifier le disque |
+| « la hiérarchie n'a pas pu être gardée (…) » | écriture refusée | vérifier les droits sur `rustforgex/cache/` |
+
+Pour forcer une relecture, supprimer le fichier, ou mettre `cache.enabled = false`.
+
 ### `RUSTFORGE-X inactif (DEGRADED)` dans les journaux
 
 Le mod n'a pas pu activer son runtime natif et s'est retiré. **Le jeu tourne
