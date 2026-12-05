@@ -118,7 +118,9 @@ class TopReportTest {
     void withoutARegistryTheProbeIdIsShownAsIs() {
         List<Component> lines = TopReport.lines(top(5, 1, entry(42, 7_000, "Probe")), null);
 
-        assertTrue(flatten(lines).contains("sonde#42"));
+        String text = flatten(lines);
+        assertTrue(text.contains(TopReport.KEY_PREFIX + "unnamed"), text);
+        assertTrue(text.contains("42"), text);
     }
 
     /**

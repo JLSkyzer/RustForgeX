@@ -42,13 +42,13 @@ java -Drustforgex.general.enabled=false -jar ...
 | Clé | Type | Défaut | Plage | Redémarrage | Effet |
 |---|---|---|---|---|---|
 | `general.enabled` | booléen | `true` | `true` / `false` | oui | `false` : RUSTFORGE-X ne fait rien du tout. Le natif n'est même pas extrait. |
-| `general.mode` | texte | `balanced` | `safe`, `balanced`, `performance`, `experimental`, `debug` | non | Profil de risque et d'agressivité des décisions (PARTIE 28.3). |
+| `general.mode` | texte | `balanced` | `safe`, `balanced`, `performance`, `experimental`, `debug` | oui | Profil de risque et d'agressivité des décisions (PARTIE 28.3). Lu au lancement : le rechargement à chaud n'existe pas encore. |
 | `general.side_client` | booléen | `true` | `true` / `false` | oui | Activer le runtime sur le client. |
 | `general.side_server` | booléen | `true` | `true` / `false` | oui | Activer le runtime sur le serveur dédié. |
 | `memory.max_native_mb` | entier | `512` | `16` .. `16384` | oui | Plafond de mémoire native, en mébioctets. |
 | `telemetry.enabled` | booléen | `true` | `true` / `false` | oui | Télémétrie **de tick** : chronométrage des accroches (`rfx.hook.duration_ns`) et journal de tick en `DEBUG`. À `false`, ni l'un ni l'autre ; les échecs des accroches restent comptés, et `/rfx status` comme `/rfx report` fonctionnent toujours. Aucune donnée ne quitte la machine, jamais. |
 | `diagnostics.report_on_incident` | booléen | `true` | `true` / `false` | oui | Consigne chaque incident dans `<gameDir>/rustforgex/crash/rfx-crash-<ts>.json` : accroche désactivée après cinq échecs, panic native (E-3001), passage du runtime en `HALTED`. Un fichier par incident et par partie, seize au plus, chemins anonymisés. Rien ne quitte la machine. |
-| `runtime.panic_threshold` | entier | `3` | `1` .. `100` | non | Panics tolérées pour un sous-système avant sa désactivation (R-523). |
+| `runtime.panic_threshold` | entier | `3` | `1` .. `100` | oui | Panics tolérées pour un sous-système avant sa désactivation (R-523). **Pas encore appliquée** : quelle que soit la valeur, le runtime passe en `HALTED` à 10 panics en 60 secondes. |
 | `profiler.max_workloads` | entier | `20000` | `1000` .. `200000` | oui | Unités de travail suivies simultanément. Au-delà, la plus froide est évincée (R-321). Un plafond plus haut affine la mesure et coûte de la mémoire native. |
 | `profiler.cpu_budget_pct` | entier | `2` | `1` .. `50` | oui | Part d'un cœur accordée au profilage, en pourcent (H-07). Au-delà, la profondeur de sondage descend d'un cran, jusqu'à l'arrêt. Le budget de temps de tick en découle dans la même proportion. Le quart de cette part borne aussi l'échantillonnage de piles : sa cadence ralentit (de 100 Hz jusqu'à 1 Hz) quand un prélèvement coûte plus cher (ADR-037). |
 
@@ -176,27 +176,26 @@ source `User`).
 
 ### Les autres sections de la PARTIE 28.2
 
-La configuration normative du cahier des charges décrit aussi les sections
-`analysis`, `decision`, `scheduler`, `snapshot`, `commit`, `validation`,
-`shadow`, `cache`, `mirror`, `ir`, `network`, `learning`, `diagnostics` et `ui`.
+La configuration normative du cahier des charges décrit aussi les sections `decision`,
+`scheduler`, `snapshot`, `commit`, `validation`, `shadow`, `mirror`, `ir`, `network`,
+`learning` et `ui`.
 
 La section `cache` n'expose que `enabled` et `max_memory_mb` : `max_disk_mb` n'a pas
-de rôle propre tant que `workload.db` est le seul fichier du cache — sa taille suit la
-mémoire de la base (25 Mio sur disque pour 46,6 Mio en mémoire, mesuré, ADR-048) —, et
-`result_cache_ttl_ticks` comme `purge_on_version_change` concernent des caches qui
-n'existent pas encore.
+de rôle propre tant que sa taille sur disque suit la mémoire de la base (25 Mio pour
+46,6 Mio en mémoire, mesuré, ADR-048), et `result_cache_ttl_ticks` comme
+`purge_on_version_change` concernent des caches qui n'existent pas encore.
 
 La section `diagnostics` n'expose que `report_on_incident` : `keep_days` et
 `max_disk_mb` supposent une éviction des fichiers anciens qui n'existe pas encore, et
 le nombre de dumps est pour l'instant borné par partie (ADR-033).
 
-La section `profiler` n'expose que les deux options ci-dessus : les autres options de
-profilage de la PARTIE 28.2 ne pilotent encore rien.
+La section `profiler` n'expose que les cinq options décrites plus haut : les autres
+options de profilage de la PARTIE 28.2 ne pilotent encore rien.
 
-Ces sections **n'existent pas encore** dans le fichier généré. Elles pilotent des composants
-qui ne sont pas implémentés : les déclarer maintenant donnerait à croire qu'un réglage
-a un effet alors qu'il n'en aurait aucun. Chaque section apparaîtra au jalon qui la
-rend opérante. Si vous ajoutez l'une de ces clés à la main, elle sera conservée et
+Les sections et les clés absentes **n'existent pas encore** dans le fichier généré. Elles
+pilotent des composants qui ne sont pas implémentés : les déclarer maintenant donnerait à
+croire qu'un réglage a un effet alors qu'il n'en aurait aucun. Chacune apparaîtra au
+jalon qui la rend opérante. Si vous en ajoutez une à la main, elle sera conservée et
 signalée comme inconnue, sans effet.
 
 ## Modes
@@ -207,14 +206,13 @@ signalée comme inconnue, sans effet.
 | `balanced` | 0.15 | 2 % | usage courant, valeur par défaut |
 | `performance` | 0.30 | 5 % | machines dédiées, gain recherché |
 | `experimental` | 0.30 | 5 % | tests des chemins non stabilisés |
-| `debug` | 0.15 | 0 % | diagnostic : assertions d'invariants, journalisation par tick |
+| `debug` | 0.15 | 0 % | diagnostic |
 
-Au jalon M0, le mode n'influence encore aucune décision — aucune transformation n'est
-prise. Il est transmis au runtime natif et détermine une seule chose : la disponibilité
-de `/rfx panic-test`, réservée à `debug`.
-
-Le mode `debug` n'est pas destiné au jeu normal : il instrumente au maximum et le dit
-clairement dans les journaux.
+Le mode fixe la politique que lit le moteur de décision : risque de correction maximal,
+score minimal pour retenir une stratégie et niveau de transformation maximal. Au jalon
+actuel aucune décision n'est appliquée au jeu : elle se lit dans `/rfx why`. La colonne
+« Exploration » reprend la PARTIE 28.3 ; aucune exploration n'a encore lieu. `debug`
+suit la politique de `balanced` et ouvre `/rfx panic-test`.
 
 ## Vérifier la configuration effective
 

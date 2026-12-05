@@ -4,6 +4,7 @@ import dev.rustforgex.instrument.ProbeRegistry;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -151,10 +152,12 @@ public final class TopReport {
         return Component.translatable(KEY_PREFIX + "entry",
                 rank,
                 Component.literal(owner == null ? "?" : owner),
-                explainable(name == null ? "sonde#" + probeId : name, entry),
+                explainable(name == null
+                        ? Component.translatable(KEY_PREFIX + "unnamed", probeId)
+                        : Component.literal(name), entry),
                 Component.literal(share(cost, tickNs)),
                 Component.literal(microseconds(cost)),
-                Component.literal(source(entry)),
+                source(entry),
                 Component.literal(String.format(Locale.ROOT, "%.1f",
                         longOf(entry, "calls_per_tick_x100") / 100.0)),
                 Component.literal(stringOf(entry, "heat")));
@@ -166,12 +169,12 @@ public final class TopReport {
      *
      * <p>La commande est proposée, pas exécutée : elle s'inscrit dans la barre de saisie.
      */
-    private static Component explainable(String name, Map<String, Object> entry) {
+    private static Component explainable(MutableComponent name, Map<String, Object> entry) {
         String hex = stringOf(entry, "work_id_hex");
         if ("?".equals(hex)) {
-            return Component.literal(name);
+            return name;
         }
-        return Component.literal(name).withStyle(style -> style
+        return name.withStyle(style -> style
                 .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND,
                         "/rfx why " + hex))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
@@ -219,13 +222,13 @@ public final class TopReport {
      * que d'exposer {@code Probe} et {@code Sampling} évite de faire fuir un détail de
      * l'autre côté de la frontière dans une interface joueur.
      */
-    static String source(Map<String, Object> entry) {
+    static Component source(Map<String, Object> entry) {
         String raw = stringOf(entry, "source");
         return switch (raw) {
-            case "Probe" -> "sonde";
-            case "Sampling" -> "échantillon";
-            case "None" -> "—";
-            default -> raw;
+            case "Probe" -> Component.translatable(KEY_PREFIX + "source.probe");
+            case "Sampling" -> Component.translatable(KEY_PREFIX + "source.sample");
+            case "None" -> Component.literal("—");
+            default -> Component.literal(raw);
         };
     }
 

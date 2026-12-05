@@ -61,6 +61,8 @@ transformé en rien.
 
 #### Corrigé
 
+- C-37, C-38 : `/rfx top`, `why` et `mods` ne mêlent plus de texte français aux rapports
+  anglais ; `CONFIGURATION.md` dit ce que le mode et `runtime.panic_threshold` font vraiment.
 - C-04 : les dix premiers échecs de transformation sont journalisés avec leur classe.
 - C-05 : un prélèvement de pile en échec n'est plus compté comme un échantillon non
   couvert ; cinq de suite arrêtent l'échantillonneur, avec un avertissement.

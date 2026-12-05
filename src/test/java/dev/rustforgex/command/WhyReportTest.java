@@ -217,7 +217,8 @@ class WhyReportTest {
         assertTrue(text.contains(WhyReport.KEY_PREFIX + "measured'"), text);
         assertTrue(text.contains("PURE"), text);
         assertTrue(text.contains("0.900"), "confiance en millièmes : " + text);
-        assertTrue(text.contains("sonde"), "provenance traduite comme dans /rfx top : " + text);
+        assertTrue(text.contains(TopReport.KEY_PREFIX + "source.probe"),
+                "provenance traduite comme dans /rfx top : " + text);
         assertFalse(text.contains(WhyReport.KEY_PREFIX + "unknown_because"),
                 "une analyse complète n'a rien d'inconnu : " + text);
     }

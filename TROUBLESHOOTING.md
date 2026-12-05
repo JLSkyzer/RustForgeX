@@ -75,18 +75,6 @@ cat src/main/resources/natives/manifest.json
 
 Le jeu reste parfaitement jouable dans cet état : RUSTFORGE-X ne fait simplement rien.
 
-### Un avertissement mixin au démarrage
-
-**Symptôme** — `Compatibility level JAVA_x specified by rustforgex.mixins.json is
-higher/lower than ...`
-
-**Cause** — `compatibilityLevel` ne correspond pas à la version de mixin embarquée par
-Forge.
-
-**Action** — Lire le niveau que le service annonce dans le message, et aligner
-`src/main/resources/rustforgex.mixins.json` dessus. Ne pas le déduire de la version du
-langage Java.
-
 ## À l'exécution
 
 ### `/rfx status` affiche « non mesuré »

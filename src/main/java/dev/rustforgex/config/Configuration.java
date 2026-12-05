@@ -61,7 +61,8 @@ public final class Configuration {
             OptionConfig.booleanOption("general", "enabled", true,
                     "false = RUSTFORGE-X ne fait rien du tout", false),
             OptionConfig.enumeration("general", "mode", "balanced", MODES,
-                    "Profil de risque et d'agressivité des décisions", true),
+                    "Profil de risque et d'agressivité des décisions ; lu au lancement, le "
+                            + "rechargement à chaud n'existe pas encore", true),
             OptionConfig.booleanOption("general", "side_client", true,
                     "Activer le runtime sur le client", false),
             OptionConfig.booleanOption("general", "side_server", true,
@@ -74,7 +75,8 @@ public final class Configuration {
                     "Télémétrie de tick : chronométrage des accroches et journal de tick. "
                             + "Aucune donnée ne quitte la machine", false),
             OptionConfig.integerOption("runtime", "panic_threshold", 3, 1, 100,
-                    "Panics tolérées pour un sous-système avant sa désactivation", true),
+                    "Panics tolérées pour un sous-système avant sa désactivation ; pas "
+                            + "encore appliqué : le runtime s'arrête à 10 panics en 60 s", true),
             OptionConfig.integerOption("profiler", "max_workloads", 20_000, 1_000, 200_000,
                     "Unités de travail suivies simultanément ; au-delà, la plus froide "
                             + "est évincée", false),
@@ -128,8 +130,7 @@ public final class Configuration {
             OptionConfig.selectorsOption("overrides", "force_java",
                     "Mods ou méthodes que RF-X laisse en Java tel quel (TL0)"),
             OptionConfig.selectorsOption("overrides", "disable",
-                    "Mods ou méthodes que RF-X ne transforme jamais ; leur observation "
-                            + "n'est pas encore coupée"),
+                    "Mods ou méthodes que RF-X ne sonde ni ne transforme jamais"),
             OptionConfig.selectorsOption("overrides", "force_serial",
                     "Mods ou méthodes jamais parallélisés (TL2 au plus)"));
 

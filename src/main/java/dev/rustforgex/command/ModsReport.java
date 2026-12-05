@@ -60,7 +60,7 @@ public final class ModsReport {
             lines.add(Component.translatable(KEY_PREFIX + "entry",
                     Component.literal(mod.modId()),
                     Component.literal(mod.version()),
-                    Component.literal(size(mod))));
+                    size(mod)));
         }
         if (mods.size() > LISTED) {
             lines.add(Component.translatable(KEY_PREFIX + "truncated", mods.size() - LISTED));
@@ -74,8 +74,10 @@ public final class ModsReport {
      * <p>Une taille nulle n'est pas une taille : c'est un mod en développement, ou un
      * fichier illisible. L'écrire « 0 Kio » laisserait croire à une mesure (R-660).
      */
-    private static String size(ModEntry mod) {
+    private static Component size(ModEntry mod) {
         long bytes = mod.sizeBytes();
-        return bytes == 0L ? "—" : (bytes / 1024L) + " Kio";
+        return bytes == 0L
+                ? Component.literal("—")
+                : Component.translatable(KEY_PREFIX + "size_kib", bytes / 1024L);
     }
 }

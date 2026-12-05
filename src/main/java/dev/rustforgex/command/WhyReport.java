@@ -193,7 +193,7 @@ public final class WhyReport {
                 Component.literal(TopReport.microseconds(longOf(measured, "cpu_ns_p95"))),
                 Component.literal(TopReport.share(cost, tickNs)),
                 Component.literal(stringOf(measured, "heat")),
-                Component.literal(TopReport.source(measured))));
+                TopReport.source(measured)));
     }
 
     private static void appendAnalysis(List<Component> lines, Map<String, Object> card,
