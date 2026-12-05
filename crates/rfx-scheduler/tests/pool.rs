@@ -218,6 +218,49 @@ fn a_panicking_task_does_not_poison_the_pool() {
     assert_eq!(scheduler.stats().panics, 1);
 }
 
+/// Une capture dont la destruction panique.
+struct PanicsOnDrop;
+
+impl Drop for PanicsOnDrop {
+    fn drop(&mut self) {
+        panic!("panic volontaire : destruction d'une capture");
+    }
+}
+
+/// R-524 : la destruction d'une tache est confinee comme son execution, qu'elle ait
+/// tourne ou ait ete annulee avant ; le worker continue de servir et le groupe se vide.
+#[test]
+fn a_task_panicking_when_dropped_does_not_kill_the_worker() {
+    let scheduler = Scheduler::start(config(1)).unwrap();
+    let group = TaskGroup::new();
+    for cancelled in [false, true] {
+        let options = JobOptions::new(Priority::Normal);
+        if cancelled {
+            options.cancel.cancel();
+        }
+        let capture = PanicsOnDrop;
+        scheduler
+            .submit(&group, options, move |_: &mut TaskContext<'_>| {
+                let _held = &capture;
+                TaskOutcome::Success
+            })
+            .unwrap();
+    }
+    for _ in 0..100 {
+        scheduler
+            .submit(&group, JobOptions::new(Priority::Normal), ok)
+            .unwrap();
+    }
+    assert!(
+        group.wait(Duration::from_secs(30)),
+        "le worker ne sert plus : {} tache(s) en attente",
+        group.pending()
+    );
+    assert_eq!(group.tally().panicked, 2);
+    assert_eq!(group.tally().success, 100);
+    assert_eq!(scheduler.stats().panics, 2);
+}
+
 /// PARTIE 5.17.4 : un worker libre prend `CRITICAL`, puis `HIGH`, `NORMAL`, `LOW`.
 #[test]
 fn a_free_worker_takes_the_most_urgent_task_first() {

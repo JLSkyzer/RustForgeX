@@ -361,8 +361,18 @@ impl Shared {
     }
 }
 
-/// Execute une tache, sans jamais laisser une panic remonter (R-524).
+/// Execute une tache puis la detruit, sans jamais laisser une panic remonter (R-524) :
+/// la destruction de ses captures est du code de la tache, confine comme son execution.
 fn execute(mut job: Job, shared: &Shared, local: Option<&Worker<Job>>) -> TaskOutcome {
+    let outcome = attempt(&mut job, shared, local);
+    match catch_unwind(AssertUnwindSafe(move || drop(job))) {
+        Ok(()) => outcome,
+        Err(_) => TaskOutcome::Panicked,
+    }
+}
+
+/// Execute la tache, si elle n'est ni annulee ni deja en retard.
+fn attempt(job: &mut Job, shared: &Shared, local: Option<&Worker<Job>>) -> TaskOutcome {
     if job.cancel.is_cancelled() {
         return TaskOutcome::Rejected(RejectReason::Cancelled);
     }
