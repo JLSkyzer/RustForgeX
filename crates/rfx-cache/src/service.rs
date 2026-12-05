@@ -692,6 +692,7 @@ fn apply(db: &mut WorkloadDb, batch: SyncBatch) -> bool {
             });
         }
         record.dynamics = update.dynamics;
+        db.mark_measured(update.id);
     }
     // Une unite evincee ou inconnue de la base n'a pas d'enregistrement ou ranger ses
     // faits : ils sont perdus, l'unite sera analysee de nouveau.

@@ -15,6 +15,14 @@
 //! l'eviction, retiendraient chacun un enregistrement entier : mesure sur 20 000 unites,
 //! la base depassait ainsi les 64 Mio de l'acceptance (`tests/acceptance_memory.rs`).
 //!
+//! # D'une partie a l'autre
+//!
+//! `last_seen_tick` compte les ticks d'une seule partie : le profileur repart de zero a
+//! chaque lancement. La base retient donc en memoire, sans l'ecrire, si une unite a ete
+//! revue depuis sa relecture ([`Age`]), et ne compare les ticks qu'a age egal. Entre
+//! unites relues et jamais revues, l'ordre reste celui de ticks qui peuvent venir de
+//! parties differentes : le fichier ne dit pas de laquelle.
+//!
 //! # Ecarts a la fiche
 //!
 //! - `hot()` rend un `Vec`, calcule a la demande, et non une tranche maintenue : la
@@ -32,10 +40,23 @@ use crate::record::{HistoryEvent, WorkloadRecord};
 /// Indice stable d'un enregistrement.
 pub type Idx = usize;
 
+/// Ce que la partie en cours sait d'un enregistrement, du plus ancien au plus recent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Age {
+    /// Relu, et pas revu : son tick est celui d'une partie precedente.
+    Loaded,
+    /// Relu puis redecouvert, pas encore mesure : son tick est toujours l'ancien.
+    Rediscovered,
+    /// Entre ou mesure pendant cette partie : son tick en est un.
+    Current,
+}
+
 /// Base des unites de travail.
 #[derive(Debug, Default)]
 pub struct WorkloadDb {
     slots: Vec<Option<Box<WorkloadRecord>>>,
+    /// Age de chaque emplacement ; jamais ecrit sur disque.
+    ages: Vec<Age>,
     free: Vec<Idx>,
     by_id: HashMap<WorkId, Idx>,
     by_owner: HashMap<String, Vec<Idx>>,
@@ -56,6 +77,7 @@ impl WorkloadDb {
         for record in records {
             db.upsert(record);
         }
+        db.ages.fill(Age::Loaded);
         db
     }
 
@@ -69,6 +91,7 @@ impl WorkloadDb {
             self.unindex_owner(idx);
             let owner = record.descriptor.owner_id.clone();
             self.slots[idx] = Some(Box::new(record));
+            self.ages[idx] = Age::Current;
             self.by_owner.entry(owner).or_default().push(idx);
             return idx;
         }
@@ -76,6 +99,7 @@ impl WorkloadDb {
             Some(idx) => idx,
             None => {
                 self.slots.push(None);
+                self.ages.push(Age::Current);
                 self.slots.len() - 1
             }
         };
@@ -85,6 +109,7 @@ impl WorkloadDb {
             .or_default()
             .push(idx);
         self.slots[idx] = Some(Box::new(record));
+        self.ages[idx] = Age::Current;
         idx
     }
 
@@ -97,7 +122,9 @@ impl WorkloadDb {
     pub fn observe(&mut self, record: WorkloadRecord) -> Idx {
         match self.get(record.id) {
             Some(known) if known.fingerprint.same_workload(&record.fingerprint) => {
-                self.by_id[&record.id]
+                let idx = self.by_id[&record.id];
+                self.ages[idx] = self.ages[idx].max(Age::Rediscovered);
+                idx
             }
             _ => self.upsert(record),
         }
@@ -127,6 +154,13 @@ impl WorkloadDb {
     pub fn get_mut(&mut self, id: WorkId) -> Option<&mut WorkloadRecord> {
         let idx = *self.by_id.get(&id)?;
         self.slots[idx].as_deref_mut()
+    }
+
+    /// Note que les dynamiques d'une unite de travail viennent de la partie en cours.
+    pub(crate) fn mark_measured(&mut self, id: WorkId) {
+        if let Some(&idx) = self.by_id.get(&id) {
+            self.ages[idx] = Age::Current;
+        }
     }
 
     /// Enregistrement a un indice.
@@ -213,6 +247,7 @@ impl WorkloadDb {
         records
             + owners
             + self.slots.capacity() * size_of::<Option<Box<WorkloadRecord>>>()
+            + self.ages.capacity() * size_of::<Age>()
             + self.free.capacity() * size_of::<Idx>()
             + table_bytes::<(WorkId, Idx)>(self.by_id.capacity())
             + table_bytes::<(String, Vec<Idx>)>(self.by_owner.capacity())
@@ -226,7 +261,7 @@ impl WorkloadDb {
 
     /// Evince jusqu'a tenir dans `max_entries` enregistrements et `max_bytes` octets
     /// estimes (R-362) : les plus froides d'abord, et a chaleur egale, les moins
-    /// recemment vues.
+    /// recemment vues — celles que cette partie n'a pas revues, puis par tick.
     ///
     /// Les octets sont ceux de [`Self::estimated_bytes`], structure comprise. Les
     /// emplacements et les index gardent leur capacite apres une eviction : un plafond
@@ -238,20 +273,21 @@ impl WorkloadDb {
         if self.len() <= max_entries && bytes <= max_bytes {
             return 0;
         }
-        let mut order: Vec<(Heat, u64, WorkId, usize)> = self
-            .iter()
-            .map(|record| {
+        let mut order: Vec<(Heat, Age, u64, WorkId, usize)> = self
+            .iter_indexed()
+            .map(|(idx, record)| {
                 (
                     record.dynamics.heat,
+                    self.ages[idx],
                     record.dynamics.last_seen_tick,
                     record.id,
                     record.estimated_bytes(),
                 )
             })
             .collect();
-        order.sort_unstable_by_key(|&(heat, seen, id, _)| (heat, seen, id));
+        order.sort_unstable_by_key(|&(heat, age, seen, id, _)| (heat, age, seen, id));
         let mut evicted = 0;
-        for (_, _, id, size) in order {
+        for (_, _, _, id, size) in order {
             if self.len() <= max_entries && bytes <= max_bytes {
                 break;
             }

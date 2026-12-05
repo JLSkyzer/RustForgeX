@@ -468,6 +468,53 @@ fn the_base_stays_under_its_entry_cap() {
     assert_eq!(service.stats().entries, 0);
 }
 
+/// R-362 : le profileur repart du tick zero a chaque partie ; a chaleur egale, une unite
+/// vue pendant celle-ci est plus recente que toute unite relue et pas encore revue, quels
+/// que soient les ticks ecrits par la partie precedente.
+#[test]
+fn eviction_keeps_this_session_over_older_ticks_from_the_last_one() {
+    let fs = Arc::new(MemoryFs::default());
+    let mut written = records(3);
+    for record in &mut written {
+        record.dynamics.last_seen_tick = 100_000;
+    }
+    stored(&fs, &written);
+    let service = DbService::start(
+        fs.clone(),
+        DbConfig {
+            max_entries: 2,
+            ..config()
+        },
+    )
+    .unwrap();
+
+    let again = WorkloadRecord::new(written[0].descriptor.clone(), written[0].fingerprint);
+    let new = record(50);
+    let measured = |record: &WorkloadRecord, tick: u64| {
+        let mut dynamics = record.dynamics;
+        dynamics.heat = Heat::Warm;
+        dynamics.last_seen_tick = tick;
+        DynamicsUpdate {
+            id: record.id,
+            dynamics,
+        }
+    };
+    service
+        .sync(SyncBatch {
+            new_records: vec![again.clone(), new.clone()],
+            updates: vec![measured(&written[0], 30), measured(&new, 40)],
+            ..SyncBatch::default()
+        })
+        .unwrap();
+    assert!(service.flush(GUARD));
+
+    let mut kept: Vec<WorkId> = fs.decoded().iter().map(|record| record.id).collect();
+    kept.sort_unstable();
+    let mut expected = vec![again.id, new.id];
+    expected.sort_unstable();
+    assert_eq!(kept, expected, "les unites de cette partie restent");
+}
+
 /// T-500, R-690 : toutes les operations sur le disque — relecture comprise — ont lieu
 /// sur le fil `RFX-IO`, aucune sur le fil qui confie les lots.
 #[test]
