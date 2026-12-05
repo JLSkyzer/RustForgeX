@@ -69,7 +69,7 @@ tableau, `doubled` est désignée par une référence de méthode de sa propre c
 répertoires pour que leurs décomptes ne bougent pas (`rfx-analyzer/tests/audit.rs`) :
 `Containers`, une référence rangée dans un conteneur local puis relue et publiée ;
 `Bound`, des références de méthode liées (`this::m`, handles `REF_invokeVirtual` et
-`REF_invokeInterface`) ; `Condy`, des `ldc` de `CONSTANT_Dynamic` et une concaténation à
+`REF_invokeInterface`) ; `Synced`, des méthodes `ACC_SYNCHRONIZED` ; `Condy`, des `ldc` de `CONSTANT_Dynamic` et une concaténation à
 argument statique dynamique. javac ne sait pas produire ces constantes : `Condy` est
 écrite par `src/generator/CondyGenerator.java` avec l'ASM interne du JDK 17, qui vérifie
 aussi sur la JVM que chaque méthode exécute l'amorçage :

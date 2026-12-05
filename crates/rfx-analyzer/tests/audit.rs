@@ -125,6 +125,36 @@ fn a_dynamic_constant_runs_an_unknown_bootstrap() {
 }
 
 #[test]
+fn a_synchronized_method_takes_a_lock() {
+    // Racine ou appelee, statique ou d'instance ; comme pour `monitorenter` sur un
+    // parametre, le receveur local chez l'appelant n'efface pas le verrou.
+    let missed: Vec<&str> = ["instance", "statics", "callsStatics", "callsInstance"]
+        .into_iter()
+        .filter(|name| !effects("Synced", name, "()V").locks)
+        .collect();
+    assert!(missed.is_empty(), "verrou invisible : {missed:?}");
+    assert!(!effects("Synced", "plain", "()V").locks);
+}
+
+#[test]
+fn the_intraprocedural_phase_sees_a_synchronized_method_lock() {
+    let all = classes();
+    let class = all
+        .iter()
+        .find(|c| c.name == "audit/Synced")
+        .expect("Synced");
+    let missed: Vec<&str> = ["instance", "statics"]
+        .into_iter()
+        .filter(|name| {
+            let method = class.method(name, "()V").expect("methode");
+            let facts = analyze(class, method, &DataflowLimits::DEFAULT).expect("analysable");
+            !intraprocedural_effects(&facts, &index(), &DomainTable::new()).locks
+        })
+        .collect();
+    assert!(missed.is_empty(), "verrou invisible : {missed:?}");
+}
+
+#[test]
 fn contents_never_read_back_stay_local() {
     for name in ["keptInside", "calleeOnlyWrites"] {
         let found = effects("Containers", name, "()V");

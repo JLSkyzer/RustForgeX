@@ -90,5 +90,22 @@ pub fn analyze(
         locals,
         stack: Vec::new(),
     };
-    interp::run(&body, entry, ret == Some(Slot::Ref), limits)
+    let mut facts = interp::run(&body, entry, ret == Some(Slot::Ref), limits)?;
+    if method.access & access::SYNCHRONIZED != 0 {
+        // La methode prend un verrou a l'entree sans `monitorenter` : celui de son
+        // receveur, ou de sa classe si elle est statique.
+        let lock = if method.is_static() {
+            Source::Constant
+        } else {
+            Source::Param(0)
+        };
+        facts.monitors.insert(
+            0,
+            Monitor {
+                offset: 0,
+                lock: Sources::one(lock),
+            },
+        );
+    }
+    Ok(facts)
 }

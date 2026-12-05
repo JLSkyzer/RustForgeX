@@ -57,10 +57,10 @@ pub struct Allocation {
     pub class: Option<String>,
 }
 
-/// Une prise de verrou (`monitorenter`).
+/// Une prise de verrou : `monitorenter`, ou l'entree d'une methode `ACC_SYNCHRONIZED`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Monitor {
-    /// Position de l'instruction.
+    /// Position de l'instruction ; 0 pour l'entree d'une methode synchronisee.
     pub offset: u32,
     /// Objet verrouille.
     pub lock: Sources,
