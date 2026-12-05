@@ -1655,3 +1655,9 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
       Definition of Done. Point de départ : `docs/design/C-53-exploration-rendu-vulkan.md`.
 - [ ] Choisir, ou non, une bibliothèque native tierce (`wgpu`, `ash`) : décision de
       Killian (contrat 5).
+
+## Reprise (2026-12-05 ~06:15, limite d'usage atteinte)
+
+- [ ] Essai « deux-mondes » lancé à 06:13 : relire `rfx-essai/resultats/<horodatage>-deux-mondes/` et latest.log, vérifier que le verrou est vidé, puis commiter le scénario (tools/essai-client, non commité).
+- [ ] Agent analyseur terminé, non intégré : branche `worktree-agent-aabb85e7d2e3e1457` (relire, cherry-pick, exclure tests/zz_measure_tmp.rs, vérifier ADR et version d'analyse, tester).
+- [ ] Analyseur 8 : `score()` de rfx-decision donne un gain positif à un ralentissement hors du fil (test d'abord, ADR-102).
