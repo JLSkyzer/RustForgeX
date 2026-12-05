@@ -285,7 +285,7 @@ fn pop_n(stack: &mut Vec<Value>, n: usize) -> Result<(), Unanalysable> {
     Ok(())
 }
 
-/// Reference ecrite, s'il s'agit d'une reference.
+/// Reference ecrite ou lue, s'il s'agit d'une reference.
 fn written(value: Value) -> Option<Sources> {
     match value {
         Value::Ref(sources) => Some(sources),
@@ -354,10 +354,13 @@ fn step(
         Op::ArrayLoad(slot) => {
             pop(stack)?;
             let base = pop_ref(stack)?;
+            let loaded = Value::of(*slot, Source::Element(offset));
             if let Some(facts) = facts {
-                facts.reads.push(access(Target::Element, base, None));
+                facts
+                    .reads
+                    .push(access(Target::Element, base, written(loaded)));
             }
-            stack.push(Value::of(*slot, Source::Element(offset)));
+            stack.push(loaded);
         }
         Op::ArrayStore(_) => {
             let value = pop(stack)?;
@@ -376,12 +379,13 @@ fn step(
         Op::GetField(field) => {
             let base = pop_ref(stack)?;
             let slot = Slot::of_field(&field.descriptor);
+            let loaded = Value::of(slot, Source::Field(offset));
             if let Some(facts) = facts {
                 facts
                     .reads
-                    .push(access(Target::Field(field.clone()), base, None));
+                    .push(access(Target::Field(field.clone()), base, written(loaded)));
             }
-            stack.push(Value::of(slot, Source::Field(offset)));
+            stack.push(loaded);
         }
         Op::PutField(field) => {
             let value = pop(stack)?;

@@ -10,6 +10,7 @@ Après toute modification d'une source, recompiler depuis ce répertoire, puis r
 ```bash
 javac --release 17 -encoding UTF-8 -d classes src/fixtures/*.java
 javac --release 17 -encoding UTF-8 -d classes src/corpus/*.java $(find src/net -name "*.java")
+javac --release 17 -encoding UTF-8 -d classes src/audit/*.java
 ```
 
 Compilé avec `javac 17.0.20.1` (Eclipse Adoptium). Le bytecode couvre ce que les tests
@@ -63,6 +64,10 @@ synchronisée (`Guarded`), écrit seulement par le constructeur (`CtorOnly`) ; e
 méthodes sans source : arithmétique entière en lecture seule, `dadd`, écriture d'un
 statique. Elle sert aussi aux rappels possibles de C-10 (ADR-060) : `first` prend un
 tableau, `doubled` est désignée par une référence de méthode de sa propre classe.
+
+`audit` rassemble les régressions des constats d'audit de l'analyseur, hors des autres
+répertoires pour que leurs décomptes ne bougent pas (`rfx-analyzer/tests/audit.rs`) :
+`Containers`, une référence rangée dans un conteneur local puis relue et publiée.
 
 `corpus` est le corpus annoté de C-11 (T-204, ADR-071) : 150 méthodes en sept familles,
 chacune portant sa vérité (`@W.<Domaine>`, les domaines qu'elle écrit réellement). Les

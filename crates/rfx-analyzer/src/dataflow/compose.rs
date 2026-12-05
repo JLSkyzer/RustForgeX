@@ -17,6 +17,11 @@
 //! methode rend s'echappe aussi : l'appelant ne doit pas croire local un objet
 //! atteignable par ce qu'on lui rend. Une allocation seulement rendue reste locale ici :
 //! avant le retour, personne d'autre ne la voit.
+//!
+//! Une reference relue dans un objet ou un tableau est tenue pour partagee, sans lien
+//! avec ce qui y a ete range. Ce qui est range dans une base d'ou une reference est lue,
+//! ici ou chez un appele, s'echappe donc aussi, meme si la base reste locale : sans
+//! cela, publier la valeur relue ne marquerait rien.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -200,6 +205,34 @@ pub(super) fn summarize(
         }
     }
 
+    // Bases d'ou une reference peut etre lue, ici ou chez un appele.
+    let mut loaded: BTreeSet<Root> = BTreeSet::new();
+    for read in &facts.reads {
+        if read.value.is_some() {
+            loaded.extend(roots.of(&read.base));
+        }
+    }
+    for call in &facts.calls {
+        let callee = &all_sites[&call.offset];
+        for (i, arg) in call.args.iter().enumerate() {
+            let loads = callee
+                .loaded_params
+                .get(i)
+                .copied()
+                .unwrap_or(callee.is_unknown());
+            if let (Some(arg), true) = (arg, loads) {
+                loaded.extend(roots.of(arg));
+            }
+        }
+    }
+    for root in &loaded {
+        if let Root::Param(p) = root {
+            if let Some(flag) = summary.loaded_params.get_mut(usize::from(*p)) {
+                *flag = true;
+            }
+        }
+    }
+
     // Echappement par les ecritures, jusqu'au point fixe.
     let stores: Vec<(Option<BTreeSet<Root>>, BTreeSet<Root>)> = facts
         .writes
@@ -216,9 +249,10 @@ pub(super) fn summarize(
     loop {
         let mut changed = false;
         for (base, value) in &stores {
-            let shared = base
-                .as_ref()
-                .is_none_or(|base| base.iter().any(|root| !escape.is_local(*root)));
+            let shared = base.as_ref().is_none_or(|base| {
+                base.iter()
+                    .any(|root| !escape.is_local(*root) || loaded.contains(root))
+            });
             if shared {
                 changed |= escape.mark(value);
             } else if base.as_ref().is_some_and(|base| {

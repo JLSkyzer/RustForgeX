@@ -92,7 +92,9 @@ fn new_sites(sources: &Sources) -> impl Iterator<Item = u32> + '_ {
 }
 
 /// Sites d'allocation dont l'objet s'echappe de la methode, jusqu'au point fixe : un
-/// objet ecrit dans un objet qui s'echappe s'echappe a son tour.
+/// objet ecrit dans un objet qui s'echappe s'echappe a son tour, de meme qu'un objet
+/// ecrit dans une base d'ou une reference est lue (la valeur relue n'est plus reliee a
+/// ce qui a ete range).
 #[must_use]
 pub fn escaping_allocations(facts: &MethodFacts) -> BTreeSet<u32> {
     let mut escaping = BTreeSet::new();
@@ -105,6 +107,12 @@ pub fn escaping_allocations(facts: &MethodFacts) -> BTreeSet<u32> {
     for sources in direct {
         escaping.extend(new_sites(sources));
     }
+    let loaded: BTreeSet<u32> = facts
+        .reads
+        .iter()
+        .filter(|read| read.value.is_some())
+        .flat_map(|read| new_sites(&read.base))
+        .collect();
     loop {
         let before = escaping.len();
         for write in &facts.writes {
@@ -113,6 +121,7 @@ pub fn escaping_allocations(facts: &MethodFacts) -> BTreeSet<u32> {
                 Target::Static(_) => true,
                 Target::Field(_) | Target::Element => {
                     matches!(reach(&write.base, &escaping), Reach::Shared | Reach::Mixed)
+                        || new_sites(&write.base).any(|site| loaded.contains(&site))
                 }
             };
             if into_shared {

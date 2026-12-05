@@ -25,6 +25,9 @@ pub struct Summary {
     pub escaping_params: Vec<bool>,
     /// Par parametre : l'objet passe peut etre rendu.
     pub returns_params: Vec<bool>,
+    /// Par parametre : une reference peut etre lue dans l'objet passe. Ce que
+    /// l'appelant y a range peut alors en ressortir, meme si l'objet reste local.
+    pub loaded_params: Vec<bool>,
     /// Un objet alloue pendant l'appel, et atteignable seulement par le retour, peut
     /// etre rendu.
     pub returns_fresh: bool,
@@ -49,6 +52,7 @@ impl Summary {
             param_writes: vec![Domains::EMPTY; params],
             escaping_params: vec![false; params],
             returns_params: vec![false; params],
+            loaded_params: vec![false; params],
             returns_fresh: false,
             returns_shared: false,
             side_effects: SideEffectSet::default(),
@@ -69,6 +73,7 @@ impl Summary {
             param_writes: vec![unknown; params],
             escaping_params: vec![true; params],
             returns_params: vec![false; params],
+            loaded_params: vec![true; params],
             returns_fresh: false,
             returns_shared: true,
             side_effects: SideEffectSet {
@@ -96,6 +101,7 @@ impl Summary {
         join_domains(&mut self.param_writes, &other.param_writes);
         join_flags(&mut self.escaping_params, &other.escaping_params);
         join_flags(&mut self.returns_params, &other.returns_params);
+        join_flags(&mut self.loaded_params, &other.loaded_params);
         self.returns_fresh |= other.returns_fresh;
         self.returns_shared |= other.returns_shared;
         let (mine, theirs) = (&mut self.side_effects, &other.side_effects);
@@ -152,6 +158,7 @@ mod tests {
         // L'union garde ce qui etait connu, et tout devient possible.
         assert!(a.is_unknown() && a.returns_shared && a.locks);
         assert!(a.escaping_params.iter().all(|e| *e));
+        assert!(a.loaded_params.iter().all(|l| *l));
         assert!(a.param_writes.iter().all(|d| d.contains(Domain::Unknown)));
         assert!(a.param_writes[2].contains(Domain::EntityState));
         assert!(!a.join(&top), "idempotent avec top");

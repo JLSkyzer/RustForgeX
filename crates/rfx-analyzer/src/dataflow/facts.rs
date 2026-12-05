@@ -28,7 +28,10 @@ pub struct Access {
     pub target: Target,
     /// Objet ou tableau dont un champ ou un element est atteint ; vide pour un statique.
     pub base: Sources,
-    /// Pour l'ecriture d'une reference : ce qui est ecrit, qui s'echappe ainsi.
+    /// Pour l'ecriture d'une reference : ce qui est ecrit, qui s'echappe ainsi. Pour la
+    /// lecture d'une reference dans un objet ou un tableau : la valeur obtenue ; ce qui
+    /// a ete range dans la base peut alors en ressortir. `None` pour une primitive et
+    /// pour la lecture d'un statique.
     pub value: Option<Sources>,
 }
 
