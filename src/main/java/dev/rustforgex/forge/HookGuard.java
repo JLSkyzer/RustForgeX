@@ -88,15 +88,7 @@ public final class HookGuard {
             action.run();
             return true;
         } catch (RuntimeException | LinkageError | AssertionError e) {
-            int total = failures.incrementAndGet();
-            log.accept("Hook « " + name + " » en échec (" + total + "/" + DISABLE_THRESHOLD
-                    + ") : " + e);
-            if (total >= DISABLE_THRESHOLD) {
-                disabled = true;
-                log.accept("Hook « " + name + " » désactivé après " + total
-                        + " échecs. RUSTFORGE-X continue sans lui ; le jeu n'est pas affecté.");
-                report(Incident.hookDisabled(name, total, e));
-            }
+            failed(e);
             return false;
         } finally {
             if (timing && timed) {
@@ -105,6 +97,28 @@ public final class HookGuard {
             } else {
                 untimedCalls.incrementAndGet();
             }
+        }
+    }
+
+    /**
+     * Compte un échec, et désactive l'accroche au {@link #DISABLE_THRESHOLD}e. Pour une
+     * accroche trop fréquente pour passer par {@link #run}, qui tient son propre
+     * {@code try} sans allouer.
+     *
+     * @param failure ce qui a été levé
+     */
+    public void failed(Throwable failure) {
+        int total = failures.incrementAndGet();
+        if (total > DISABLE_THRESHOLD) {
+            return;
+        }
+        log.accept("Hook « " + name + " » en échec (" + total + "/" + DISABLE_THRESHOLD
+                + ") : " + failure);
+        if (total == DISABLE_THRESHOLD) {
+            disabled = true;
+            log.accept("Hook « " + name + " » désactivé après " + total
+                    + " échecs. RUSTFORGE-X continue sans lui ; le jeu n'est pas affecté.");
+            report(Incident.hookDisabled(name, total, failure));
         }
     }
 

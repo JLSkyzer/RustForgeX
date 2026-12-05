@@ -246,7 +246,7 @@ public final class RfxRuntime {
 
         // C-06, étape 1 : observer le bus sans y toucher. Aucun auditeur tiers n'est
         // enveloppé, donc aucun risque pour R-330 ; le coût, lui, reste à mesurer.
-        this.eventObserver = live ? EventObserver.onForgeBus() : null;
+        this.eventObserver = live ? EventObserver.onForgeBus(this::recordIncident) : null;
         if (eventObserver != null) {
             eventObserver.start();
         }
@@ -437,6 +437,14 @@ public final class RfxRuntime {
 
     private List<Telemetry.HookCounts> hookCounts() {
         List<Telemetry.HookCounts> counts = new java.util.ArrayList<>();
+        EventObserver observer = eventObserver;
+        if (observer != null) {
+            // Ses appels sont les événements comptés ; ils ne sont pas chronométrés comme
+            // une accroche.
+            HookGuard guard = observer.guard();
+            counts.add(new Telemetry.HookCounts(guard.name(), observer.table().dispatched(), 0,
+                    0, guard.failures(), guard.disabled()));
+        }
         for (HookGuard guard : hooks) {
             counts.add(new Telemetry.HookCounts(guard.name(), guard.calls(), guard.timedCalls(),
                     guard.averageDurationNs(), guard.failures(), guard.disabled()));

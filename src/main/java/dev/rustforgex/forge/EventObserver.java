@@ -1,5 +1,6 @@
 package dev.rustforgex.forge;
 
+import dev.rustforgex.diag.Incident;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.Event;
@@ -56,6 +57,8 @@ public final class EventObserver {
 
     private final EventDispatchTable table = new EventDispatchTable();
     private final IEventBus bus;
+    /** Les deux auditeurs voient tous les événements : leur défaut ne doit rien casser. */
+    private final HookGuard guard;
 
     /**
      * Références retenues des deux auditeurs : {@code unregister} identifie un auditeur
@@ -73,12 +76,34 @@ public final class EventObserver {
      * @param bus bus d'événements à observer, en général {@code MinecraftForge.EVENT_BUS}
      */
     public EventObserver(IEventBus bus) {
+        this(bus, incident -> { });
+    }
+
+    /**
+     * @param bus bus d'événements à observer
+     * @param incidents destinataire de l'incident si l'observation est désactivée
+     */
+    public EventObserver(IEventBus bus, Consumer<Incident> incidents) {
         this.bus = bus;
+        this.guard = new HookGuard("eventObserver", LOGGER::warn, incidents);
     }
 
     /** @return un observateur du bus principal de Forge */
     public static EventObserver onForgeBus() {
         return new EventObserver(MinecraftForge.EVENT_BUS);
+    }
+
+    /**
+     * @param incidents destinataire de l'incident si l'observation est désactivée
+     * @return un observateur du bus principal de Forge
+     */
+    public static EventObserver onForgeBus(Consumer<Incident> incidents) {
+        return new EventObserver(MinecraftForge.EVENT_BUS, incidents);
+    }
+
+    /** @return la garde des deux auditeurs (FM-02) */
+    public HookGuard guard() {
+        return guard;
     }
 
     /**
@@ -121,6 +146,11 @@ public final class EventObserver {
         table.resetNesting();
     }
 
+    /** Désigne le fil autoritatif ; en jeu, le premier tick serveur s'en charge. */
+    void recognize(Thread thread) {
+        authoritative = thread;
+    }
+
     /** Le serveur s'arrête : le fil du prochain sera reconnu à son premier tick. */
     public synchronized void endSession() {
         authoritative = null;
@@ -152,23 +182,43 @@ public final class EventObserver {
 
     /** Premier auditeur : compte le passage, et n'ouvre le chronomètre qu'échantillon. */
     private void onFirst(Event event) {
-        if (!isAuthoritative(event)) {
+        if (guard.disabled()) {
             return;
         }
-        if (table.shouldTime(event.getClass())) {
-            table.beginTimed(event, System.nanoTime());
+        try {
+            if (!isAuthoritative(event)) {
+                return;
+            }
+            if (table.shouldTime(event.getClass())) {
+                table.beginTimed(event, System.nanoTime());
+            }
+        } catch (RuntimeException | LinkageError | AssertionError e) {
+            failed(e);
         }
     }
 
     /** Dernier auditeur : relève l'annulation, le résultat, et clôt le chronomètre. */
     private void onLast(Event event) {
-        if (Thread.currentThread() != authoritative) {
+        if (guard.disabled() || Thread.currentThread() != authoritative) {
             return;
         }
-        // L'horloge n'est lue que pour les événements effectivement chronométrés : une
-        // comparaison de références sur seize cases coûte bien moins qu'un nanoTime.
-        long now = table.isTimed(event) ? System.nanoTime() : 0L;
-        table.end(event.getClass(), event, now, event.isCanceled(), hasNonDefaultResult(event));
+        try {
+            // L'horloge n'est lue que pour les événements effectivement chronométrés :
+            // une comparaison de références sur seize cases coûte moins qu'un nanoTime.
+            long now = table.isTimed(event) ? System.nanoTime() : 0L;
+            table.end(event.getClass(), event, now, event.isCanceled(),
+                    hasNonDefaultResult(event));
+        } catch (RuntimeException | LinkageError | AssertionError e) {
+            failed(e);
+        }
+    }
+
+    /** Un {@code try} par auditeur plutôt que {@code guard.run} : rien n'est alloué. */
+    private void failed(Throwable failure) {
+        guard.failed(failure);
+        if (guard.disabled()) {
+            stop();
+        }
     }
 
     /**

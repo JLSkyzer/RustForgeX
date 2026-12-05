@@ -1561,7 +1561,7 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [~] Java 1 (= FFI 3) : en solo, runtime arrêté au premier monde quitté, jamais relancé —
       corrigé (`SessionLifecycle`, 412 tests Java verts) ; **à vérifier en jeu** avec deux mondes
       ouverts de suite
-- [ ] Java 2 : les deux auditeurs du bus d'événements n'ont aucune garde
+- [x] Java 2 : les deux auditeurs du bus d'événements sont gardés (`hook=eventObserver`)
 - [ ] Java 4 : statut natif illisible, sans trace ni compteur
 - [ ] Java 5 : échecs d'enregistrement de sondes comptés dans des compteurs jamais lus
 - [ ] Java 6 : échec de transformation sans classe ni cause

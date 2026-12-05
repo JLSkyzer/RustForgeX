@@ -63,6 +63,8 @@ transformé en rien.
 
 - C-04 : les mixins livrés dans un JAR imbriqué (JarInJar) protègent désormais leurs cibles ;
   elles étaient sondées avant que Mixin les patche.
+- C-06 : une exception dans les deux auditeurs du bus n'atteint plus la distribution de Forge ;
+  comptée, elle désactive l'observation au cinquième échec (`rfx.hook.*{hook=eventObserver}`).
 - C-01 : sur un client, quitter un monde arrêtait le runtime et rien ne le relançait : tous les
   mondes suivants de la même partie se jouaient sans RUSTFORGE-X, sans un mot. Le runtime reste
   désormais en place jusqu'à la fermeture du jeu.
