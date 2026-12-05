@@ -51,7 +51,8 @@ cargo check --target x86_64-unknown-linux-gnu
 # build complet des JAR (natif de la plateforme hôte inclus)
 ./gradlew build
 
-# contrôle du contenu des JAR et écriture de SHA256SUMS
+# contrôle du contenu des JAR et écriture de SHA256SUMS ; échoue si le natif de la
+# plateforme manque, sauf avec -PsansNatif (JAR volontairement sans natif)
 ./gradlew artifactVerify
 ```
 

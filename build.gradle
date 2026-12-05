@@ -426,7 +426,7 @@ tasks.register('buildNative', Exec) {
     group = 'rustforgex'
     description = 'Compile la bibliotheque native pour la plateforme hote'
     workingDir rootDir
-    commandLine 'cargo', 'build', '--release', '--target', nativeTarget ?: 'inconnu'
+    commandLine 'cargo', 'build', '--locked', '--release', '--target', nativeTarget ?: 'inconnu'
     onlyIf {
         if (nativeTarget == null) {
             logger.warn("RUSTFORGE-X : plateforme ${hostOs}/${hostArch} sans cible native definie, " +
@@ -449,12 +449,26 @@ tasks.register('copyNative', Copy) {
     from "target/${nativeTarget}/release/${nativeLibName}"
     into nativesRoot.dir(nativeDir ?: 'inconnu')
     onlyIf { nativeTarget != null && file("target/${nativeTarget}/release/${nativeLibName}").exists() }
+    // Un binaire compile par une construction precedente ne doit pas passer pour celui
+    // des sources actuelles : sans cargo, aucun n'est repris.
+    onlyIf { cargoDisponible }
+}
+
+// PARTIE 23.5 : sans cargo, le JAR est produit sans natif. Celui qu'une construction
+// precedente a depose pour cette plateforme est retire, il ne correspond plus a rien.
+tasks.register('dropStaleNative', Delete) {
+    group = 'rustforgex'
+    description = 'Retire le natif depose pour cette plateforme quand cargo est absent'
+    if (nativeDir != null) {
+        delete nativesRoot.dir(nativeDir)
+    }
+    onlyIf { nativeDir != null && !cargoDisponible }
 }
 
 tasks.register('hashNative') {
     group = 'rustforgex'
     description = 'Ecrit le SHA-256 du binaire natif, verifie par C-03 avant chargement'
-    dependsOn 'copyNative'
+    dependsOn 'copyNative', 'dropStaleNative'
     doLast {
         if (nativeDir == null) {
             return
@@ -535,7 +549,8 @@ tasks.register('artifactVerify') {
                         // artefacts distincts, et les confondre ferait charger la classe
                         // deux fois dans deux couches (ADR-017, ADR-019).
                         interdits : ['dev/rustforgex/launch/'],
-                        requis    : []
+                        requis    : ['META-INF/mods.toml', 'natives/manifest.json',
+                                     'dev/rustforgex/RustForgeX.class']
                 ],
                 [
                         tache     : 'launchJar',
@@ -607,6 +622,14 @@ tasks.register('artifactVerify') {
             }
             if (descripteur.natifs && natifs.isEmpty() && !empreintes.isEmpty()) {
                 throw new GradleException("${archive.name} : des empreintes sans natif")
+            }
+            // Un JAR sans le natif de la plateforme qui le construit ne mesure rien :
+            // il ne passe la verification que si on le demande.
+            var natifHote = "natives/${nativeDir}/${nativeLibName}".toString()
+            if (descripteur.natifs && nativeDir != null && !natifs.containsKey(natifHote)
+                    && !project.hasProperty('sansNatif')) {
+                throw new GradleException("${archive.name} : natif de la plateforme absent, " +
+                        "${natifHote} (-PsansNatif pour verifier un JAR volontairement sans natif)")
             }
 
             natifs.each { chemin, reel ->

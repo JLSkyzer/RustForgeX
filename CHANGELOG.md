@@ -61,6 +61,9 @@ transformé en rien.
 
 #### Corrigé
 
+- C-40 : `artifactVerify` refuse un JAR sans le natif de la plateforme (sauf `-PsansNatif`)
+  ou sans ses entrées obligatoires ; un binaire périmé n'est plus repris ; la CI et
+  `buildNative` utilisent `--locked`.
 - C-27 : un runtime en `HALTED` arrête désormais sondes, échantillonnage, analyse et base
   côté Java, au lieu de continuer à mesurer.
 - C-31 : les tampons de sonde remis à Java ne sont plus libérés à l'arrêt : un fil sondé

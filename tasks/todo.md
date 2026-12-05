@@ -1557,7 +1557,7 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [x] Outils 4 : exceptions hors `try` ou avant restauration, verrou ou instance laissés
 - [x] Outils 5 : restauration et libération avec la JVM encore vivante
 - [x] Outils 6 : `patch_mixin.py` annule des patchs ou remet un JAR périmé
-- [ ] Outils 7 : CI et `artifactVerify` acceptent un JAR sans natif ; pas de `--locked`
+- [x] Outils 7 : natif de la plateforme exigé, entrées obligatoires, `--locked`
 - [x] Outils 8 : `.gitignore` ne couvre ni `.jfr` ni `.db`
 - [~] Java 1 (= FFI 3) : en solo, runtime arrêté au premier monde quitté, jamais relancé —
       corrigé (`SessionLifecycle`, 412 tests Java verts) ; **à vérifier en jeu** avec deux mondes
