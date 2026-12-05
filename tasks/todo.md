@@ -1358,8 +1358,9 @@ T-390..T-392, T-460..T-461.
         paire d'essais). Ancienne note : demandent une vraie partie avec des
         unités chaudes, deux lancements de suite
   - [~] `rfx.cache.*` : publié pour le cache de la hiérarchie (2026-12-04, hits, misses,
-        corrupt, bytes ; 13 défauts volontaires détectés sur 13), à lire en jeu au prochain
-        essai. `evictions` et les caches du natif attendent un producteur
+        corrupt, bytes ; 13 défauts volontaires détectés sur 13), lus en jeu le 12-05 à
+        l'écriture (`misses` 1, `corrupt` 0, `bytes` 1 757 787) ; `hits` reste à lire.
+        `evictions` et les caches du natif attendent un producteur
 
 ---
 
@@ -1499,7 +1500,12 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
         d'empreinte (1,7 s de processeur contre 14,3 s). Un couple d'essais
   - [ ] Accroche de fin de tick à 16,2 ms au second de ces essais (surtout hors processeur,
         analyse jamais détentrice du verrou) : cause non établie, à surveiller aux essais
-        suivants
+        suivants. Essai du 12-05 (03:11) : non reproduite, pire 8,7 ms, 17 dépassements en
+        7 849 ticks (14 hors processeur)
+  - [ ] L'énumération des cibles lit tout le répertoire partagé des bibliothèques de
+        CurseForge, autres versions comprises : univers des types connus probablement
+        surestimé (effet non vérifié). Huit JAR Forge de 10 octets y sont signalés
+        illisibles à chaque démarrage (vu aux trois essais des 12-04 et 12-05)
   - [x] Gouverneur du profileur (essais du 2026-12-03) : session coupée sans extinction
         (ADR-083), `THROTTLED` échantillonne (ADR-084, vu en jeu), dépassement soutenu
         (ADR-085, décision de Killian, vu en jeu), `rfx.profiler.level` publié
