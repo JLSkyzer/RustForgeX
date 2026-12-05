@@ -110,3 +110,32 @@ fn t271_an_arena_overflow_is_a_clean_rejection() {
     assert_eq!(tally.success, 1, "{tally:?}");
     assert!(scheduler.stats().arena_peak_bytes > 0);
 }
+
+/// `rfx.worker.arena_peak_bytes` suit la plus grande reservation, et ne redescend pas
+/// avec les taches suivantes.
+#[test]
+fn the_arena_peak_rises_with_the_largest_task_and_stays() {
+    let scheduler = one_worker();
+    let run = |large: bool| {
+        let group = TaskGroup::new();
+        scheduler
+            .submit(
+                &group,
+                JobOptions::new(Priority::Normal),
+                move |cx: &mut TaskContext<'_>| {
+                    if large {
+                        assert!(fill_most_of_the_arena(cx));
+                    }
+                    TaskOutcome::Success
+                },
+            )
+            .unwrap();
+        assert!(group.wait(GUARD));
+        scheduler.stats().arena_peak_bytes
+    };
+
+    let small = run(false);
+    let large = run(true);
+    assert!(large >= 600 << 10, "{small} puis {large}");
+    assert_eq!(run(false), large);
+}

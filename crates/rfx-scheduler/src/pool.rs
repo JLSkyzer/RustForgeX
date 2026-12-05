@@ -381,9 +381,13 @@ fn execute(mut job: Job, shared: &Shared, local: Option<&Worker<Job>>) -> TaskOu
                 .unwrap_or(TaskOutcome::Panicked)
         },
     );
-    shared
-        .arena_peak_bytes
-        .fetch_max(arena_peak, Ordering::Relaxed);
+    // Lu avant d'etre ecrit : un `fetch_max` a chaque tache reprend la ligne de cache de
+    // `Shared` a tous les coeurs, soumetteur compris, pour une valeur qui ne monte plus.
+    if arena_peak > shared.arena_peak_bytes.load(Ordering::Relaxed) {
+        shared
+            .arena_peak_bytes
+            .fetch_max(arena_peak, Ordering::Relaxed);
+    }
     outcome
 }
 

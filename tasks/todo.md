@@ -1017,6 +1017,15 @@ demandent une mesure ; les autres sont des tests de justesse.
         (l'allocation du jeton pèse ~50 ns). Supprimer les réveils quand un worker cherche
         déjà n'a rien donné de mesurable (±5 %, le bruit) : retiré. À remesurer machine au
         repos avant toute autre conclusion
+        Remesuré le 12-05 (02:10 à 02:18, sous le verrou partagé, charge relevée 9 à 29 %,
+        médianes criterion). Avant correctif : 329 à 401 ns à jeton neuf (9 passages),
+        207 à 236 ns à jeton partagé (12) ; le commit d'origine du banc (`5b96c3e`), en
+        alternance : 279 à 298 et 192 à 198 ns (4). Cause d'une part de l'écart : depuis
+        C-18, chaque tâche écrivait `arena_peak_bytes` (`fetch_max`) sur la ligne de cache
+        du soumetteur ; lu avant d'être écrit désormais : 199 à 209 ns à jeton partagé en
+        6 passages, contre 214 à 236 aux 6 passages alternés avec eux. À jeton neuf, aucun
+        gain lisible (344 à 366 ns en 3 passages) et l'écart avec l'origine reste inexpliqué.
+        **T-267 reste non tenu**
   - [ ] T-262 (échéances tenues à 99 % sous `heavy`) : demande l'ordonnanceur branché en jeu
 - [x] C-18 Worker Runtime — T-270..T-273 (ADR-047) : arène `rfx_memory::Arena` sur
       `bumpalo`, allocations faillibles seulement, une par fil et par niveau d'imbrication,
