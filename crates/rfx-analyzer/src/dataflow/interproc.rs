@@ -13,6 +13,8 @@
 //! - concatenation de chaines (`StringConcatFactory`) dont tous les arguments sont
 //!   primitifs ou `String` : aucun effet, aucun `toString` arbitraire n'est appele ;
 //! - `java/lang/Object.<init>()V` : aucun effet ;
+//! - constante dynamique (`ldc`, ou argument statique d'un `invokedynamic`) : sa methode
+//!   d'amorcage est arbitraire, le site est non resolu, concatenation comprise ;
 //! - tout le reste — site non resolu, site non explore (borne de profondeur), cible
 //!   sans code ou non analysable — est inconnu (R-380).
 //!
@@ -136,11 +138,13 @@ fn known_inert(method: &MethodRef) -> bool {
 }
 
 /// `true` si le site est une concatenation de chaines dont aucun argument ne peut
-/// executer de code : primitives et `String` seulement.
+/// executer de code : primitives et `String` seulement, sans constante dynamique parmi
+/// les arguments statiques.
 fn inert_concat(call: &CallFact) -> bool {
     let CallTarget::Dynamic {
         descriptor,
         bootstrap,
+        condy: false,
         ..
     } = &call.target
     else {

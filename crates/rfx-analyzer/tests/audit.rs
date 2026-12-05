@@ -102,6 +102,29 @@ fn a_bound_method_reference_makes_its_captured_receiver_escape() {
 }
 
 #[test]
+fn a_dynamic_constant_runs_an_unknown_bootstrap() {
+    // `audit/Condy.runs` compte les executions des amorcages (verifie sur la JVM par le
+    // generateur) : aucune de ces racines n'est sans effet.
+    let missed: Vec<&str> = [
+        ("ldcInt", "()I"),
+        ("ldcLong", "()J"),
+        ("ldcText", "()Ljava/lang/String;"),
+        ("concat", "()Ljava/lang/String;"),
+    ]
+    .into_iter()
+    .filter(|(name, descriptor)| {
+        let found = effects("Condy", name, descriptor);
+        !(found.side_effects.unknown
+            && found.writes.domains.contains(Domain::Unknown)
+            && found.writes.precision == Precision::Unknown
+            && found.causes.unresolved_sites == 1)
+    })
+    .map(|(name, _)| name)
+    .collect();
+    assert!(missed.is_empty(), "amorcage invisible : {missed:?}");
+}
+
+#[test]
 fn contents_never_read_back_stay_local() {
     for name in ["keptInside", "calleeOnlyWrites"] {
         let found = effects("Containers", name, "()V");

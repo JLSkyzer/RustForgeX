@@ -30,17 +30,22 @@ pub enum InvokeKind {
 pub enum CallTarget {
     /// Methode designee par une reference de membre.
     Member(MemberRef),
-    /// Site `invokedynamic`.
+    /// Site `invokedynamic`, ou `ldc` d'une constante dynamique (`CONSTANT_Dynamic`).
     Dynamic {
         /// Nom du site (`apply`, `makeConcatWithConstants`).
         name: String,
-        /// Descripteur du site.
+        /// Descripteur du site : de methode pour un `invokedynamic`, de champ pour
+        /// une constante dynamique.
         descriptor: String,
         /// Methode d'amorcage.
         bootstrap: MethodHandleRef,
         /// Arguments statiques qui sont des handles de methode, dans l'ordre. Pour
         /// `LambdaMetafactory`, le premier est la methode qui implemente la lambda.
         handle_arguments: Vec<MethodHandleRef>,
+        /// `true` si le site resout une constante dynamique : la constante qu'un `ldc`
+        /// charge, ou un argument statique d'un `invokedynamic`. Sa methode d'amorcage
+        /// est du code arbitraire, que le site n'ecrit pas comme un appel.
+        condy: bool,
     },
 }
 
@@ -98,7 +103,8 @@ const fn lengths() -> [u8; 256] {
     table
 }
 
-/// Sites d'appel d'un code, dans l'ordre.
+/// Sites d'appel d'un code, dans l'ordre : les `invoke*`, et les `ldc` d'une constante
+/// dynamique, qui executent sa methode d'amorcage.
 ///
 /// # Errors
 ///
@@ -124,13 +130,28 @@ pub fn call_sites(
             0xba => Some(InvokeKind::Dynamic),
             _ => None,
         };
-        if let Some(kind) = kind {
+        let site = if let Some(kind) = kind {
             let index = u16::from_be_bytes([operands[0], operands[1]]);
             let target = if kind == InvokeKind::Dynamic {
                 dynamic_target_of(pool, bootstraps, index)?
             } else {
                 CallTarget::Member(pool.member(index)?)
             };
+            Some((kind, target))
+        } else {
+            // `ldc`, `ldc_w`, `ldc2_w` : un appel cache si la constante est dynamique.
+            let index = match opcode {
+                0x12 => Some(u16::from(operands[0])),
+                0x13 | 0x14 => Some(u16::from_be_bytes([operands[0], operands[1]])),
+                _ => None,
+            };
+            match index {
+                Some(index) => condy_target_of(pool, bootstraps, index)?
+                    .map(|target| (InvokeKind::Dynamic, target)),
+                None => None,
+            }
+        };
+        if let Some((kind, target)) = site {
             sites.push(CallSite {
                 offset: u32::try_from(offset).unwrap_or(u32::MAX),
                 kind,
@@ -204,14 +225,45 @@ pub(crate) fn dynamic_target_of(
             })
         }
     };
+    bootstrapped(pool, bootstraps, bootstrap_index, name_and_type, false)
+}
+
+/// Cible d'un `ldc` dont la constante, a `index`, est dynamique ; `None` pour toute
+/// autre constante.
+pub(crate) fn condy_target_of(
+    pool: &ConstantPool,
+    bootstraps: &[BootstrapMethod],
+    index: u16,
+) -> Result<Option<CallTarget>, ParseError> {
+    match pool.get(index)? {
+        Constant::Dynamic {
+            bootstrap,
+            name_and_type,
+        } => bootstrapped(pool, bootstraps, *bootstrap, *name_and_type, true).map(Some),
+        _ => Ok(None),
+    }
+}
+
+/// Cible d'un site resolu par la methode d'amorcage `bootstrap_index`.
+fn bootstrapped(
+    pool: &ConstantPool,
+    bootstraps: &[BootstrapMethod],
+    bootstrap_index: u16,
+    name_and_type: u16,
+    mut condy: bool,
+) -> Result<CallTarget, ParseError> {
     let bootstrap = bootstraps
         .get(usize::from(bootstrap_index))
         .ok_or(ParseError::Malformed("methode d'amorcage absente"))?;
     let (name, descriptor) = pool.name_and_type(name_and_type)?;
     let mut handle_arguments = Vec::new();
     for &argument in &bootstrap.arguments {
-        if let Constant::MethodHandle { .. } = pool.get(argument)? {
-            handle_arguments.push(pool.method_handle(argument)?);
+        match pool.get(argument)? {
+            Constant::MethodHandle { .. } => {
+                handle_arguments.push(pool.method_handle(argument)?);
+            }
+            Constant::Dynamic { .. } => condy = true,
+            _ => {}
         }
     }
     Ok(CallTarget::Dynamic {
@@ -219,5 +271,6 @@ pub(crate) fn dynamic_target_of(
         descriptor: descriptor.to_owned(),
         bootstrap: pool.method_handle(bootstrap.method)?,
         handle_arguments,
+        condy,
     })
 }

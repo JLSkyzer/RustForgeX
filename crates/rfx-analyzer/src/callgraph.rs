@@ -107,7 +107,7 @@ pub enum Unresolved {
     NoImplementation,
     /// Plusieurs methodes par defaut candidates.
     Ambiguous,
-    /// `invokedynamic` qui n'est pas une lambda.
+    /// `invokedynamic` qui n'est pas une lambda, ou constante dynamique.
     Dynamic,
     /// Reflexion : `Method.invoke`, `MethodHandle.invoke*`, `newInstance`.
     Reflection,
@@ -497,6 +497,9 @@ fn resolve(
             Resolution::Special,
         )]),
         (CallTarget::Member(member), _) => resolve_virtual(resolver, member),
+        // Une constante dynamique execute une methode d'amorcage arbitraire, que le site
+        // n'ecrit pas comme un appel : rien n'est affirme.
+        (CallTarget::Dynamic { condy: true, .. }, _) => Err(Unresolved::Dynamic),
         (
             CallTarget::Dynamic {
                 bootstrap,

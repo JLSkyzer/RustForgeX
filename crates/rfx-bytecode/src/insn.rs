@@ -15,7 +15,7 @@
 //! analysable : leur effet depend d'une adresse de retour que l'analyse ne suit pas.
 
 use crate::class::BootstrapMethod;
-use crate::code::{dynamic_target_of, instruction_length, CallTarget, InvokeKind};
+use crate::code::{condy_target_of, dynamic_target_of, instruction_length, CallTarget, InvokeKind};
 use crate::constant::{Constant, ConstantPool, MemberRef};
 use crate::ParseError;
 
@@ -112,7 +112,8 @@ pub enum Op {
     Null,
     /// Constante primitive empilee (`iconst`, `lconst`, `bipush`…).
     Const(Slot),
-    /// `ldc`, `ldc_w`, `ldc2_w` : nombre, chaine, classe, handle ou constante dynamique.
+    /// `ldc`, `ldc_w`, `ldc2_w` : nombre, chaine, classe, handle ou type de methode. Une
+    /// constante dynamique est un [`Op::Invoke`].
     Ldc(Slot),
     /// Lecture d'une variable locale.
     Load {
@@ -154,7 +155,7 @@ pub enum Op {
     GetStatic(MemberRef),
     /// `putstatic`.
     PutStatic(MemberRef),
-    /// `invoke*`.
+    /// `invoke*`, et `ldc` d'une constante dynamique (sans argument).
     Invoke {
         /// Nature de l'appel.
         kind: InvokeKind,
@@ -278,6 +279,22 @@ fn ldc_slot(pool: &ConstantPool, index: u16) -> Result<Slot, ParseError> {
     })
 }
 
+/// Effet d'un `ldc`. Charger une constante dynamique execute sa methode d'amorcage :
+/// c'est un appel sans argument qui empile la constante.
+fn ldc(pool: &ConstantPool, bootstraps: &[BootstrapMethod], index: u16) -> Result<Op, ParseError> {
+    let slot = ldc_slot(pool, index)?;
+    Ok(match condy_target_of(pool, bootstraps, index)? {
+        Some(target) => Op::Invoke {
+            kind: InvokeKind::Dynamic,
+            target,
+            args: Vec::new(),
+            receiver: false,
+            ret: Some(slot),
+        },
+        None => Op::Ldc(slot),
+    })
+}
+
 /// Lecture (`xload`) ou ecriture (`xstore`) d'une variable locale, par code d'operation.
 fn local_op(opcode: u8, local: u16) -> Option<Op> {
     let slot = |n: u8| match n {
@@ -340,8 +357,8 @@ pub fn decode(
             0x01 => Op::Null,
             0x02..=0x08 | 0x0b..=0x0d | 0x10 | 0x11 => Op::Const(p),
             0x09 | 0x0a | 0x0e | 0x0f => Op::Const(w),
-            0x12 => Op::Ldc(ldc_slot(pool, u16::from(u8_operand()))?),
-            0x13 | 0x14 => Op::Ldc(ldc_slot(pool, u16_operand()?)?),
+            0x12 => ldc(pool, bootstraps, u16::from(u8_operand()))?,
+            0x13 | 0x14 => ldc(pool, bootstraps, u16_operand()?)?,
             0x15..=0x19 | 0x36..=0x3a => {
                 local_op(opcode, u16::from(u8_operand())).ok_or_else(bad)?
             }
