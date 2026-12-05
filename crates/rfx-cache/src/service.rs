@@ -396,7 +396,11 @@ impl DbService {
                         return false;
                     }
                     request = back;
-                    schedule(&self.inner);
+                    // Pleine, et aucune tache ne peut etre confiee : attendre le delai
+                    // ne ferait pas de place.
+                    if !schedule(&self.inner) {
+                        return false;
+                    }
                     std::thread::sleep(Duration::from_millis(1));
                 }
             }
@@ -426,6 +430,18 @@ impl DbService {
     /// autoritatif ni sous le verrou du runtime. Renvoie `false` si le travail n'a pas pu
     /// etre fini : un disque qui ne repond plus ne bloque pas l'arret du jeu.
     pub fn close(self, timeout: Duration) -> bool {
+        self.shut(timeout)
+    }
+
+    /// Comme [`DbService::close`], apres avoir confie `last`, le dernier lot. Il est pris
+    /// meme file pleine : apres la fermeture il n'y a pas de cycle suivant ou le
+    /// reprendre, et une fermeture reussie ne perd rien (ADR-061).
+    pub fn close_with(self, last: SyncBatch, timeout: Duration) -> bool {
+        self.inner
+            .queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Request::Sync(last));
         self.shut(timeout)
     }
 
@@ -507,23 +523,25 @@ impl Drop for DbService {
 }
 
 /// Confie une tache de vidage, s'il n'y en a pas deja une. Refusee, la demande reste en
-/// file : la prochaine demande, ou la fermeture, relance le vidage.
-fn schedule(inner: &Arc<Inner>) {
+/// file : la prochaine demande, ou la fermeture, relance le vidage. Renvoie `false` si
+/// l'executeur a refuse.
+fn schedule(inner: &Arc<Inner>) -> bool {
     if inner
         .scheduled
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
-        return;
+        return true;
     }
     let task = Arc::clone(inner);
-    if inner
+    let accepted = inner
         .executor
         .execute(Box::new(move |fork: &dyn Fork| drain(&task, fork)))
-        .is_err()
-    {
+        .is_ok();
+    if !accepted {
         inner.scheduled.store(false, Ordering::Release);
     }
+    accepted
 }
 
 /// La tache de vidage : sert la file dans l'ordre, puis se retire. Une demande arrivee

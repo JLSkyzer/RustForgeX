@@ -22,7 +22,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rfx_cache::{
     AnalysisUpdate, DbConfig, DbService, DynamicsUpdate, Executor, StdFileSystem, SyncBatch,
@@ -257,48 +257,18 @@ impl DbLink {
         max_bytes: usize,
         slice: u32,
     ) -> bool {
+        if self.service.is_none() {
+            return true;
+        }
+        let Some((until, batch)) = self.collect_slice(store, tick, max_bytes, slice) else {
+            return false;
+        };
         let Some(service) = &self.service else {
             return true;
         };
-        let cycle = self.cycle.get_or_insert_with(|| Cycle {
-            next: 0,
-            until: tick,
-            updates: Vec::new(),
-        });
-        let end = u32::try_from(store.allocated_count()).unwrap_or(u32::MAX);
-        let stop = cycle.next.saturating_add(slice).min(end);
-        for probe_id in cycle.next..stop {
-            if let Some(entry) = store.get(probe_id) {
-                if entry.dynamics.last_seen_tick > self.synced_through {
-                    cycle.updates.push(DynamicsUpdate {
-                        id: entry.work_id,
-                        dynamics: entry.dynamics,
-                    });
-                }
-            }
-        }
-        cycle.next = stop;
-        if stop < end {
-            return false;
-        }
-
-        let Some(cycle) = self.cycle.take() else {
-            return true;
-        };
-        let environment = self.environment;
-        let batch = SyncBatch {
-            new_records: self
-                .pending
-                .drain(..)
-                .map(|descriptor| WorkloadRecord::new(descriptor, environment))
-                .collect(),
-            updates: cycle.updates,
-            analyses: std::mem::take(&mut self.analyses),
-            max_bytes: Some(max_bytes),
-        };
         match service.sync(batch) {
             Ok(()) => {
-                self.synced_through = cycle.until;
+                self.synced_through = until;
                 self.syncs = self.syncs.saturating_add(1);
             }
             Err(rejected) => {
@@ -318,6 +288,52 @@ impl DbLink {
         true
     }
 
+    /// Avance la collecte de `slice` entrees. Complete, elle rend le lot et le tick
+    /// jusqu'auquel il couvre ; `None` s'il reste des tranches.
+    fn collect_slice(
+        &mut self,
+        store: &WorkloadStore,
+        tick: u64,
+        max_bytes: usize,
+        slice: u32,
+    ) -> Option<(u64, SyncBatch)> {
+        let cycle = self.cycle.get_or_insert_with(|| Cycle {
+            next: 0,
+            until: tick,
+            updates: Vec::new(),
+        });
+        let end = u32::try_from(store.allocated_count()).unwrap_or(u32::MAX);
+        let stop = cycle.next.saturating_add(slice).min(end);
+        for probe_id in cycle.next..stop {
+            if let Some(entry) = store.get(probe_id) {
+                if entry.dynamics.last_seen_tick > self.synced_through {
+                    cycle.updates.push(DynamicsUpdate {
+                        id: entry.work_id,
+                        dynamics: entry.dynamics,
+                    });
+                }
+            }
+        }
+        cycle.next = stop;
+        if stop < end {
+            return None;
+        }
+
+        let cycle = self.cycle.take()?;
+        let environment = self.environment;
+        let batch = SyncBatch {
+            new_records: self
+                .pending
+                .drain(..)
+                .map(|descriptor| WorkloadRecord::new(descriptor, environment))
+                .collect(),
+            updates: cycle.updates,
+            analyses: std::mem::take(&mut self.analyses),
+            max_bytes: Some(max_bytes),
+        };
+        Some((cycle.until, batch))
+    }
+
     /// Ferme la base : confie un dernier lot complet, puis attend son ecriture, le tout
     /// au plus `timeout`. A appeler hors du verrou du runtime. Renvoie `false` si le
     /// delai est depasse.
@@ -328,23 +344,16 @@ impl DbLink {
         max_bytes: usize,
         timeout: Duration,
     ) -> bool {
-        if self.service.is_none() {
+        let Some(service) = self.service.take() else {
             return true;
+        };
+        // Une collecte en cours est reprise du debut ; le dernier lot n'est pas soumis
+        // comme les autres, une file pleine le rendrait sans cycle suivant.
+        self.cycle = None;
+        match self.collect_slice(store, tick, max_bytes, u32::MAX) {
+            Some((_, last)) => service.close_with(last, timeout),
+            None => service.close(timeout),
         }
-        let deadline = Instant::now() + timeout;
-        loop {
-            let refused_before = self.handed_back;
-            self.cycle = None;
-            self.sync_slice(store, tick, max_bytes, u32::MAX);
-            if self.handed_back == refused_before || Instant::now() >= deadline {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        self.service
-            .take()
-            .is_none_or(|service| service.close(remaining))
     }
 
     /// Memoire estimee de la base, en octets.
@@ -474,6 +483,54 @@ mod tests {
             (5, true, 0),
             "{status:?}"
         );
+    }
+
+    /// Executeur qui refuse tout, comme le pool en serie (ADR-061).
+    #[derive(Debug)]
+    struct Refusing;
+
+    impl Executor for Refusing {
+        fn execute(&self, work: rfx_cache::Work) -> Result<(), rfx_cache::Work> {
+            Err(work)
+        }
+    }
+
+    /// ADR-061 : pool en serie et file pleine a la fermeture, le dernier lot est quand
+    /// meme ecrit ; une fermeture qui annonce un succes n'a rien perdu.
+    #[test]
+    fn closing_with_a_full_queue_still_writes_the_last_batch() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .expect("horloge")
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("rfx-core-full-{}-{unique}", std::process::id()));
+        let store = rfx_profiler::Profiler::new(rfx_profiler::ProfilerConfig::default());
+        let mut link = DbLink::new(&RuntimeConfig::default());
+        link.use_executor(Arc::new(Refusing));
+        let mut opened = open();
+        opened.dir = dir.to_string_lossy().into_owned();
+        link.open(&opened, Fingerprint::default(), usize::MAX)
+            .expect("ouverte");
+
+        let units = rfx_cache::service::QUEUE_CAPACITY + 1;
+        for unit in 0..units {
+            link.note(&WorkDescriptor {
+                method_name: format!("method{unit}"),
+                ..WorkDescriptor::default()
+            });
+            if unit + 1 < units {
+                assert!(link.sync_step(store.store(), 1, usize::MAX));
+            }
+        }
+        assert_eq!(link.status().handed_back, 0, "la file est juste pleine");
+
+        let closed = link.close(store.store(), 1, usize::MAX, Duration::from_secs(5));
+        let written = std::fs::read(dir.join(FILE_NAME));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(closed, "fermeture reussie");
+        let decoded = rfx_cache::file::decode(&written.expect("fichier")).expect("lisible");
+        assert_eq!(decoded.records.len(), units, "le dernier lot compris");
     }
 
     /// Avant l'ouverture, l'attente est bornee ; base desactivee, rien n'est garde.

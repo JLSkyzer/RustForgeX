@@ -705,6 +705,22 @@ fn a_refusing_executor_defers_the_work_to_closing() {
     assert_eq!(fs.decoded().len(), 3, "ecrit a la fermeture");
 }
 
+/// ADR-061 : file pleine et executeur refusant, le dernier lot est pris quand meme,
+/// applique apres les autres, et la fermeture n'attend pas son delai.
+#[test]
+fn the_last_batch_is_written_even_when_the_queue_is_full() {
+    let fs = Arc::new(MemoryFs::default());
+    let service = DbService::start_on(fs.clone(), config(), Arc::new(Refusing));
+    let mut accepted = 0;
+    while service.sync(news(vec![record(accepted)])).is_ok() {
+        accepted += 1;
+    }
+    let started = std::time::Instant::now();
+    assert!(service.close_with(news(vec![record(accepted)]), GUARD));
+    assert!(started.elapsed() < GUARD / 2, "{:?}", started.elapsed());
+    assert_eq!(fs.decoded(), records(accepted + 1));
+}
+
 /// Executeur qui lance chaque travail sur un fil neuf : des taches de vidage peuvent se
 /// chevaucher, comme sur un pool. Compte les taches lancees et terminees.
 #[derive(Debug)]
