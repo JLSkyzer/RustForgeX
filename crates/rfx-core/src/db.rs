@@ -449,6 +449,33 @@ mod tests {
         );
     }
 
+    /// R-692 : une relecture refusee par le systeme — ici un repertoire a la place du
+    /// fichier — se lit dans le statut publie : relecture refusee, ecriture desactivee.
+    #[test]
+    fn a_refused_load_is_published_as_a_disabled_write() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .expect("horloge")
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("rfx-core-refused-{}-{unique}", std::process::id()));
+        std::fs::create_dir_all(dir.join(FILE_NAME)).expect("repertoire");
+        let mut link = DbLink::new(&RuntimeConfig::default());
+        let mut opened = open();
+        opened.dir = dir.to_string_lossy().into_owned();
+        link.open(&opened, Fingerprint::default(), usize::MAX)
+            .expect("ouverte");
+        let service = link.service.as_ref().expect("service");
+        assert!(service.flush(Duration::from_secs(30)));
+        let status = link.status();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            (status.load, status.disabled, status.writes),
+            (5, true, 0),
+            "{status:?}"
+        );
+    }
+
     /// Avant l'ouverture, l'attente est bornee ; base desactivee, rien n'est garde.
     #[test]
     fn pending_descriptors_are_bounded() {

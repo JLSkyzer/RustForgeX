@@ -34,6 +34,8 @@ struct MemoryFs {
     write_attempts: AtomicUsize,
     full: AtomicBool,
     locked: AtomicBool,
+    read_denied: AtomicBool,
+    rename_denied: AtomicBool,
 }
 
 impl MemoryFs {
@@ -63,6 +65,9 @@ impl FileSystem for MemoryFs {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         self.note();
         std::thread::sleep(self.read_delay);
+        if self.read_denied.load(Ordering::Acquire) {
+            return Err(denied("lecture refusee (simulee)"));
+        }
         self.files
             .lock()
             .unwrap()
@@ -87,6 +92,9 @@ impl FileSystem for MemoryFs {
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.note();
+        if self.rename_denied.load(Ordering::Acquire) {
+            return Err(denied("renommage refuse (simule)"));
+        }
         let mut files = self.files.lock().unwrap();
         let bytes = files
             .remove(from)
@@ -126,6 +134,10 @@ impl FileSystem for MemoryFs {
             })
             .collect())
     }
+}
+
+fn denied(why: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, why)
 }
 
 fn environment() -> Fingerprint {
@@ -504,6 +516,47 @@ fn t502_a_full_disk_disables_writing_and_nothing_else() {
         "plus aucune ecriture tentee"
     );
     assert!(!fs.contains(&path()));
+}
+
+/// Une relecture refusee par le systeme (partage, permission), ou une mise de cote
+/// impossible, laisse le fichier la ou il est : l'ecriture est desactivee pour la
+/// session, le statut le dit, et rien n'ecrase un fichier qu'on n'a pas pu lire (R-692).
+#[test]
+fn an_unreadable_file_is_never_overwritten() {
+    for rename_refused in [false, true] {
+        let fs = Arc::new(MemoryFs::default());
+        stored(&fs, &records(10));
+        let mut bytes = fs.bytes(&path());
+        if rename_refused {
+            // Fichier altere, que la mise de cote ne peut pas deplacer.
+            let last = bytes.len() - 1;
+            bytes[last] ^= 0xFF;
+            fs.put(&path(), bytes.clone());
+            fs.rename_denied.store(true, Ordering::Release);
+        } else {
+            fs.read_denied.store(true, Ordering::Release);
+        }
+        let service = start(&fs);
+        service.sync(news(vec![record(99)])).unwrap();
+        assert!(service.flush(GUARD));
+
+        let stats = service.stats();
+        assert_eq!(stats.load, LoadState::Failed, "{rename_refused}");
+        assert!(stats.disabled, "ecriture desactivee ({rename_refused})");
+        assert_eq!(stats.entries, 1, "la base continue en memoire");
+        assert!(service.last_error().unwrap().contains("refus"));
+        assert!(service.close(GUARD));
+        assert_eq!(
+            fs.write_attempts.load(Ordering::Relaxed),
+            0,
+            "aucune ecriture tentee ({rename_refused})"
+        );
+        assert_eq!(
+            fs.bytes(&path()),
+            bytes,
+            "fichier intact ({rename_refused})"
+        );
+    }
 }
 
 /// Un echec de rotation est compte mais ne desactive pas l'ecriture de la base : un

@@ -205,7 +205,7 @@ majorité (ADR-046). Les fils internes de la JVM et les workers natifs n'y figur
 | métrique | type | unité | sémantique |
 |---|---|---|---|
 | `rfx.db.open_failures` | counter | — | Ouvertures échouées faute de pouvoir créer le fil d'écriture ; la base reste fermée, le jeu tourne normalement |
-| `rfx.db.load` | gauge | code | Issue de la relecture du lancement : 0 en cours, 1 aucun fichier, 2 autre environnement (ignoré, R-360), 3 fichier illisible mis de côté en `.bak` (E-3003, FM-17), 4 relue, 5 lecture refusée par le système |
+| `rfx.db.load` | gauge | code | Issue de la relecture du lancement : 0 en cours, 1 aucun fichier, 2 autre environnement (ignoré, R-360), 3 fichier illisible mis de côté en `.bak` (E-3003, FM-17), 4 relue, 5 lecture ou mise de côté refusée par le système (écriture alors désactivée, fichier laissé tel quel) |
 | `rfx.db.loaded_entries` | gauge | unités | Unités de travail relues du fichier — *conditionnelle* : relecture terminée |
 | `rfx.db.load_rejected_entries` | counter | — | Entrées écartées à la relecture, leur code ayant changé (R-360) — *conditionnelle* : relecture terminée |
 | `rfx.db.entries` | gauge | unités | Unités de travail dans la base |

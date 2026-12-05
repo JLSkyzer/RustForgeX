@@ -35,6 +35,10 @@
 //! runtime ne voit aucune difference, sinon que rien n'est plus ecrit. Un echec de
 //! rotation est compte mais ne desactive rien : un journal verrouille par un autre
 //! programme ne doit pas arreter l'ecriture de la base.
+//!
+//! Il en va de meme quand la relecture echoue — lecture refusee (partage, permission), ou
+//! fichier illisible impossible a mettre de cote : la base part vide, et le fichier qui
+//! n'a pas pu etre lu ni deplace reste tel quel pour toute la session.
 
 use std::collections::VecDeque;
 use std::io;
@@ -156,7 +160,8 @@ pub enum LoadState {
     SetAside = 3,
     /// Fichier relu.
     Loaded = 4,
-    /// Le systeme a refuse la lecture : la base part vide.
+    /// Le systeme a refuse la lecture ou la mise de cote : la base part vide et
+    /// l'ecriture est desactivee, le fichier reste tel quel.
     Failed = 5,
 }
 
@@ -626,7 +631,10 @@ fn load_db(fs: &dyn FileSystem, config: &DbConfig, state: &State, fork: &dyn For
             (LoadState::Loaded, db)
         }
         Err(error) => {
+            // R-692 : le fichier est peut-etre intact ; l'ecrire l'effacerait avec une
+            // base vide. L'ecriture est desactivee pour la session.
             state.note_error(&error);
+            state.disabled.store(true, Ordering::Release);
             (LoadState::Failed, WorkloadDb::new())
         }
     };

@@ -40,7 +40,7 @@ pub struct DbStatus {
     /// fermee, le jeu tourne normalement.
     pub open_failures: u64,
     /// Issue de la relecture : 0 en cours, 1 aucun fichier, 2 autre environnement,
-    /// 3 fichier mis de cote, 4 relu, 5 lecture refusee par le systeme.
+    /// 3 fichier mis de cote, 4 relu, 5 lecture ou mise de cote refusee par le systeme.
     pub load: u8,
     /// Unites de travail relues du fichier.
     pub loaded_entries: u64,
@@ -66,7 +66,7 @@ pub struct DbStatus {
     pub write_failures: u64,
     /// Duree de la derniere ecriture, en ms (`rfx.db.persist_ms`).
     pub persist_ms: u64,
-    /// `true` si l'ecriture est desactivee apres un echec.
+    /// `true` si l'ecriture est desactivee, apres un echec d'ecriture ou de relecture.
     pub disabled: bool,
 }
 
