@@ -158,7 +158,8 @@ public final class RfxRuntime {
         this.incidents = new IncidentRecorder(root.resolve("crash"), versions, this::metrics,
                 Anonymizer.ofSystem(root), REPORT_WRITER,
                 configuration.getBoolean("diagnostics.report_on_incident"));
-        this.haltWatch = new HaltWatch(this::nativeStatus, REPORT_WRITER, this::recordIncident);
+        this.haltWatch = new HaltWatch(
+                this::nativeStatus, REPORT_WRITER, this::recordIncident, this::halt);
         this.statusDecoder = new StatusDecoder(LOGGER::warn);
         this.configuration = configuration;
         this.report = report;
@@ -830,8 +831,40 @@ public final class RfxRuntime {
      * @return le résultat, jamais {@code null}
      */
     public dev.rustforgex.command.ContainmentCheck.Outcome panicTest() {
-        return dev.rustforgex.command.ContainmentCheck.run(active() ? bridge : null, report.handle(),
-                configuration.mode(), this::nativeStatus, this::recordIncident);
+        dev.rustforgex.command.ContainmentCheck.Outcome outcome =
+                dev.rustforgex.command.ContainmentCheck.run(active() ? bridge : null,
+                        report.handle(), configuration.mode(), this::nativeStatus,
+                        this::recordIncident);
+        // Une panic de plus peut être celle qui arrête le runtime.
+        haltWatch.afterPanic();
+        return outcome;
+    }
+
+    /**
+     * Halt d'urgence (PARTIE 5.27, SM-06) : le natif s'est déclaré {@code HALTED}, le côté
+     * Java cesse de mesurer, d'analyser et d'écrire. Appelé hors du fil du jeu ; le
+     * runtime reste en place pour les commandes de diagnostic et se ferme à l'arrêt.
+     */
+    private void halt() {
+        LOGGER.warn("Runtime natif en HALTED après des paniques répétées : sondes, "
+                + "échantillonnage, analyse et base arrêtés. Le jeu continue en Java pur.");
+        RfxProbes.uninstall();
+        instrumentation.disarm();
+        if (tickCycle != null) {
+            tickCycle.halt();
+        }
+        if (loadReporter != null) {
+            loadReporter.stop();
+        }
+        if (callGraphLink != null) {
+            callGraphLink.stop();
+        }
+        if (dbLink != null) {
+            dbLink.stop();
+        }
+        if (eventObserver != null) {
+            eventObserver.stop();
+        }
     }
 
     /**

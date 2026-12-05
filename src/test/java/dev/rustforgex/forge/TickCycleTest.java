@@ -80,6 +80,25 @@ class TickCycleTest {
     }
 
     @Test
+    @DisplayName("T-362 : après un halt, plus aucun appel au natif depuis le tick")
+    void aHaltedCycleNoLongerCallsTheNative() {
+        RecordingBridge bridge = new RecordingBridge();
+        TickCycle cycle = new TickCycle(bridge, HANDLE, TickCycle.SIDE_SERVER);
+        cycle.onTickPre();
+        cycle.halt();
+        bridge.calls.clear();
+
+        assertEquals(0, cycle.onTickPost(), "tick ouvert au moment du halt");
+        cycle.onTickPre();
+        cycle.onTickPost();
+        cycle.endSession();
+        cycle.onTickPre();
+
+        assertEquals(List.of(), bridge.calls);
+        assertFalse(cycle.windowOpen());
+    }
+
+    @Test
     @DisplayName("Les codes d'erreur du natif parviennent au destinataire, et eux seuls (C-35)")
     void nativeErrorsReachTheListener() {
         RecordingBridge bridge = new RecordingBridge();

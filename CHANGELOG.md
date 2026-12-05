@@ -61,6 +61,8 @@ transformé en rien.
 
 #### Corrigé
 
+- C-27 : un runtime en `HALTED` arrête désormais sondes, échantillonnage, analyse et base
+  côté Java, au lieu de continuer à mesurer.
 - C-31 : les tampons de sonde remis à Java ne sont plus libérés à l'arrêt : un fil sondé
   pouvait encore y écrire.
 - C-37, C-38 : `/rfx top`, `why` et `mods` ne mêlent plus de texte français aux rapports

@@ -23,6 +23,7 @@ public final class HaltWatch {
     private final Supplier<Map<String, Object>> status;
     private final Executor reader;
     private final Consumer<Incident> incidents;
+    private final Runnable stop;
     private final AtomicBoolean pending = new AtomicBoolean();
     private volatile boolean recorded;
 
@@ -33,9 +34,21 @@ public final class HaltWatch {
      */
     public HaltWatch(
             Supplier<Map<String, Object>> status, Executor reader, Consumer<Incident> incidents) {
+        this(status, reader, incidents, () -> { });
+    }
+
+    /**
+     * @param status relève du statut natif décodé ; peut lever ou rendre {@code null}
+     * @param reader exécuteur de la lecture, hors du fil du jeu
+     * @param incidents destinataire de l'incident
+     * @param stop arrêt de ce que le côté Java fait tourner (PARTIE 5.27), appelé une fois
+     */
+    public HaltWatch(Supplier<Map<String, Object>> status, Executor reader,
+            Consumer<Incident> incidents, Runnable stop) {
         this.status = status;
         this.reader = reader;
         this.incidents = incidents;
+        this.stop = stop;
     }
 
     /** Signale qu'une panic native vient d'être rapportée. Ne lève jamais et ne bloque pas. */
@@ -62,6 +75,7 @@ public final class HaltWatch {
             recorded = true;
             int panics = now.get("panics") instanceof Long n ? n.intValue() : 0;
             incidents.accept(Incident.runtimeHalted(panics));
+            stop.run();
         } catch (RuntimeException | LinkageError e) {
             // Statut illisible : la panic elle-même est déjà consignée.
         }

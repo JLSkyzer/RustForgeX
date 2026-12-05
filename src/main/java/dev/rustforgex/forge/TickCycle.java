@@ -95,6 +95,9 @@ public final class TickCycle {
     /** Échantillonneur, créé au premier tick — le seul moment où le fil est connu. */
     private volatile StackSampler sampler;
 
+    /** Runtime en {@code HALTED} : plus rien n'est demandé au natif, jusqu'à la fin. */
+    private volatile boolean halted;
+
     /**
      * @param bridge pont vers le runtime natif
      * @param handle handle du runtime, déjà initialisé
@@ -126,6 +129,9 @@ public final class TickCycle {
      * la fenêtre encadre le travail de tous les autres mods.
      */
     public void onTickPre() {
+        if (halted) {
+            return;
+        }
         startSamplingIfRequested();
         long current = tick.incrementAndGet();
         if (!ok(bridge.tickBegin(handle, current, side))) {
@@ -150,6 +156,10 @@ public final class TickCycle {
      */
     public long onTickPost() {
         gamePhase = false;
+        if (halted) {
+            windowOpen = false;
+            return 0;
+        }
         if (!windowOpen) {
             // Un POST sans PRE : un autre mod a annulé l'événement, ou le tick a été
             // interrompu. Le natif fermera implicitement la fenêtre au prochain PRE
@@ -251,6 +261,16 @@ public final class TickCycle {
     public void enableSampling(StackFrameIndex index, double budgetFraction) {
         this.samplingBudget = budgetFraction;
         this.frameIndex = index;
+    }
+
+    /**
+     * Halt d'urgence (PARTIE 5.27) : le tick ne fait plus rien et l'échantillonnage
+     * cesse. Définitif, et appelable depuis n'importe quel fil.
+     */
+    public void halt() {
+        halted = true;
+        gamePhase = false;
+        stopSampling();
     }
 
     /** Arrête l'échantillonnage, sans échouer s'il n'a jamais démarré. */

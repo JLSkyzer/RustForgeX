@@ -58,6 +58,27 @@ class HaltWatchTest {
     }
 
     @Test
+    @DisplayName("T-362 : le halt déclenche l'arrêt côté Java, une seule fois")
+    void theHaltStopsTheJavaSideOnce() {
+        int[] stops = {0};
+        HaltWatch stopping = new HaltWatch(() -> new HashMap<>(status), queued::add,
+                incidents::add, () -> stops[0]++);
+        status.put("state", "RUNNING");
+        stopping.afterPanic();
+        runQueued();
+        assertEquals(0, stops[0]);
+
+        status.put("state", "HALTED");
+        stopping.afterPanic();
+        runQueued();
+        stopping.afterPanic();
+        runQueued();
+
+        assertEquals(1, stops[0]);
+        assertEquals(1, incidents.size());
+    }
+
+    @Test
     @DisplayName("la lecture du statut se fait hors du fil appelant, une seule en attente")
     void theStatusIsReadOffTheCallingThreadOneAtATime() {
         status.put("state", "RUNNING");
