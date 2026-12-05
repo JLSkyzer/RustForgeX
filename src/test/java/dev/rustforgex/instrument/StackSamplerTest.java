@@ -349,4 +349,27 @@ class StackSamplerTest {
             busy.join(1_000L);
         }
     }
+
+    @Test
+    @DisplayName("FM-02 : cinq prélèvements en échec de suite arrêtent l'échantillonneur")
+    void repeatedFailuresStopTheSampler() throws InterruptedException {
+        StackSampler sampler = new StackSampler(new StackFrameIndex(), Thread.currentThread(),
+                SamplingPacer.DEFAULT_BUDGET_FRACTION, () -> {
+                    throw new IllegalStateException("lecture refusée");
+                });
+        RfxProbes.setLevels(new byte[] {1});
+        try {
+            sampler.start();
+            long deadline = System.nanoTime() + 10_000_000_000L;
+            while (sampler.running() && System.nanoTime() < deadline) {
+                Thread.sleep(5L);
+            }
+            assertTrue(!sampler.running(), "toujours en marche");
+            assertEquals(StackSampler.MAX_CONSECUTIVE_FAILURES, sampler.samplingFailures());
+            assertEquals(0, sampler.samplesUnattributed(), "un échec n'est pas un échantillon");
+        } finally {
+            sampler.stop();
+            RfxProbes.uninstall();
+        }
+    }
 }

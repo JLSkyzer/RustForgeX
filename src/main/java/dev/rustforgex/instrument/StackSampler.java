@@ -179,6 +179,7 @@ public final class StackSampler {
     private volatile long samplesOutsideTick;
     private volatile long samplesWorkerThreads;
     private volatile long samplesIdle;
+    private volatile long samplingFailures;
     private long samplesDrained;
 
     /**
@@ -346,8 +347,12 @@ public final class StackSampler {
         return drained;
     }
 
+    /** Prélèvements en échec de suite au-delà desquels l'échantillonneur s'arrête. */
+    static final int MAX_CONSECUTIVE_FAILURES = 5;
+
     /** Boucle de prélèvement. Ne lève jamais : un défaut ici n'arrête pas le jeu. */
     private void loop() {
+        int consecutive = 0;
         while (running) {
             try {
                 java.util.concurrent.locks.LockSupport.parkNanos(pacer.periodNs());
@@ -355,9 +360,20 @@ public final class StackSampler {
                     return;
                 }
                 sampleOnce();
+                consecutive = 0;
             } catch (RuntimeException | LinkageError e) {
-                // Un échec d'échantillonnage se compte, il n'interrompt rien.
-                samplesUnattributed++;
+                // Compté à part : un prélèvement raté n'est pas un échantillon non couvert.
+                samplingFailures++;
+                if (samplingFailures == 1) {
+                    LOGGER.warn("Échantillonnage de pile en échec : {}. Le jeu tourne "
+                            + "normalement.", e.toString());
+                }
+                if (++consecutive >= MAX_CONSECUTIVE_FAILURES) {
+                    running = false;
+                    LOGGER.warn("Échantillonnage de pile arrêté après {} échecs de suite : "
+                            + "le temps échantillonné manquera aux mesures, le jeu tourne "
+                            + "normalement.", consecutive);
+                }
             }
         }
     }
@@ -518,6 +534,11 @@ public final class StackSampler {
     /** @return le nombre d'échantillons qu'aucune trame connue n'a permis d'attribuer */
     public long samplesUnattributed() {
         return samplesUnattributed;
+    }
+
+    /** @return le nombre de prélèvements qui ont levé */
+    public long samplingFailures() {
+        return samplingFailures;
     }
 
     /** @return le nombre d'échantillons perdus faute de place dans la file */

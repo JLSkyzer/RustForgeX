@@ -319,13 +319,14 @@ class TelemetryTest {
     @DisplayName("R-562 : les échecs tenus côté Java sont publiés, pas seulement comptés")
     void javaFailureCountersAreExported() {
         MetricSet set = Telemetry.collect(null, null, null, null, null, List.of(), List.of(),
-                new Telemetry.FailureCounts(1, 2, 3, 4, 5));
+                new Telemetry.FailureCounts(1, 2, 3, 4, 5, 6));
 
         assertEquals(1, set.get("rfx.instr.probes_refused").value());
         assertEquals(2, set.get("rfx.instr.registration_failures").value());
         assertEquals(3, set.get("rfx.probes.record_failures").value());
         assertEquals(4, set.get("rfx.tick.rejected_calls").value());
         assertEquals(5, set.get("rfx.status.unreadable").value());
+        assertEquals(6, set.get("rfx.profiler.sampling_failures").value());
     }
 
     /**

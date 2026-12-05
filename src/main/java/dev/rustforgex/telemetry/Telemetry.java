@@ -161,9 +161,11 @@ public final class Telemetry {
      * @param recordFailures enregistrements de mesure qui n'ont pas pu être écrits
      * @param tickCallsRejected appels du cycle de tick refusés
      * @param statusUnreadable statuts natifs restés illisibles
+     * @param samplingFailures prélèvements de pile qui ont levé
      */
     public record FailureCounts(long probesRefused, long registrationFailures,
-            long recordFailures, long tickCallsRejected, long statusUnreadable) {
+            long recordFailures, long tickCallsRejected, long statusUnreadable,
+            long samplingFailures) {
     }
 
     private static void appendFailures(MetricSet set, FailureCounts counts) {
@@ -181,6 +183,8 @@ public final class Telemetry {
                 "Appels du cycle de tick refusés, hors du fil autoritatif ou hors séquence."));
         set.add(Metric.counter("rfx.status.unreadable", counts.statusUnreadable(),
                 "Statuts natifs illisibles : ce qui en dépend manque dans ces relevés."));
+        set.add(Metric.counter("rfx.profiler.sampling_failures", counts.samplingFailures(),
+                "Prélèvements de pile en échec ; cinq de suite arrêtent l'échantillonnage."));
     }
 
     /**

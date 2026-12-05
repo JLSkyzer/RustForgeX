@@ -111,6 +111,9 @@ public final class RfxClassTransformer implements ITransformer<ClassNode> {
     /** Échecs de transformation, méthodes et classes confondues. */
     private static final AtomicLong TRANSFORM_FAILURES = new AtomicLong();
     private static final AtomicLong UNPROBEABLE_METHODS = new AtomicLong();
+    /** Les premiers échecs seulement, avec leur cible. */
+    private static final BoundedWarnings FAILURES =
+            new BoundedWarnings(10, message -> LOGGER.warn(message));
 
     private final Set<Target> targets;
 
@@ -210,6 +213,9 @@ public final class RfxClassTransformer implements ITransformer<ClassNode> {
             // FM-09 : la classe est rendue telle quelle. Un défaut de RUSTFORGE-X ne
             // doit jamais empêcher une classe de se charger.
             TRANSFORM_FAILURES.incrementAndGet();
+            FAILURES.report(() -> "Classe " + classNode.name + " non instrumentée : " + e
+                    + ". Elle est chargée sans les sondes manquantes, le jeu tourne "
+                    + "normalement.");
         }
         return classNode;
     }
@@ -266,6 +272,9 @@ public final class RfxClassTransformer implements ITransformer<ClassNode> {
                 classNode.methods.set(index, intact);
                 UNPROBEABLE_METHODS.incrementAndGet();
                 TRANSFORM_FAILURES.incrementAndGet();
+                FAILURES.report(() -> "Méthode " + classNode.name + "#" + method.name
+                        + method.desc + " non sondée : " + e + ". Elle est rendue intacte, "
+                        + "le jeu tourne normalement.");
             }
         }
         if (probed > 0) {

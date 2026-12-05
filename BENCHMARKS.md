@@ -135,6 +135,7 @@ ticks non instrumentés. **Une mesure prime sur une estimation** (R-770).
 | `rfx.probes.record_failures` | counter | — | Enregistrements de mesure qui n'ont pas pu être écrits, côté Java |
 | `rfx.tick.rejected_calls` | counter | — | Appels du cycle de tick refusés |
 | `rfx.status.unreadable` | counter | — | Statuts natifs illisibles ; le premier est journalisé |
+| `rfx.profiler.sampling_failures` | counter | — | Prélèvements de pile en échec ; cinq de suite arrêtent l'échantillonnage |
 
 `classes_missed` mérite une lecture : une classe ne se charge qu'une fois, et celles qui
 traversent le transformateur avant son armement ne repasseront jamais. La métrique dit

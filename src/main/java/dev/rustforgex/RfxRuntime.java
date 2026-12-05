@@ -431,12 +431,14 @@ public final class RfxRuntime {
     private Telemetry.FailureCounts failureCounts(ProbeRegistry registry) {
         TickCycle cycle = tickCycle;
         CallGraphLink link = callGraphLink;
+        StackSampler sampler = cycle == null ? null : cycle.sampler();
         return new Telemetry.FailureCounts(
                 registry == null ? 0L : registry.refused(),
                 registry == null ? 0L : registry.failed(),
                 RfxProbes.failedRecords(),
                 cycle == null ? 0L : cycle.rejectedCalls(),
-                statusDecoder.unreadable() + (link == null ? 0L : link.statusUnreadable()));
+                statusDecoder.unreadable() + (link == null ? 0L : link.statusUnreadable()),
+                sampler == null ? 0L : sampler.samplingFailures());
     }
 
     /** @return les compteurs des gardes rattachées, dans leur ordre de rattachement */

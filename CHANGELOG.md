@@ -61,6 +61,9 @@ transformé en rien.
 
 #### Corrigé
 
+- C-04 : les dix premiers échecs de transformation sont journalisés avec leur classe.
+- C-05 : un prélèvement de pile en échec n'est plus compté comme un échantillon non
+  couvert ; cinq de suite arrêtent l'échantillonneur, avec un avertissement.
 - C-34 : un statut natif illisible, une sonde non enregistrée, un enregistrement de mesure
   perdu et un appel de tick refusé ne passent plus inaperçus : métriques publiées, premier
   échec journalisé.
