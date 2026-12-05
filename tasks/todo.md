@@ -1543,7 +1543,7 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [ ] Exécution 7 : un buffer fantôme scellé reste commitable
 - [ ] Exécution 8 : `Ledger::on_fingerprint` ne compare aucune empreinte
 - [ ] FFI 1 : `HALTED` n'arrête ni le travail ni les sondes (5.27, SM-01)
-- [ ] FFI 2 : tampon de sonde libéré à l'arrêt alors qu'un autre fil peut y écrire
+- [x] FFI 2 : un tampon remis à Java n'est jamais libéré (test)
 - [~] FFI 3 : voir Java 1
 - [ ] FFI 4 : `runtime.panic_threshold` déclaré, jamais lu
 - [ ] FFI 5 : publication de l'analyse sous le verrou global (connu)

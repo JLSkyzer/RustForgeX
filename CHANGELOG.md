@@ -61,6 +61,8 @@ transformé en rien.
 
 #### Corrigé
 
+- C-31 : les tampons de sonde remis à Java ne sont plus libérés à l'arrêt : un fil sondé
+  pouvait encore y écrire.
 - C-37, C-38 : `/rfx top`, `why` et `mods` ne mêlent plus de texte français aux rapports
   anglais ; `CONFIGURATION.md` dit ce que le mode et `runtime.panic_threshold` font vraiment.
 - C-04 : les dix premiers échecs de transformation sont journalisés avec leur classe.

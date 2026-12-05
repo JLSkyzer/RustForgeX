@@ -153,6 +153,14 @@ pub struct ProbeBuffer {
     flushes: u64,
     records_consumed: u64,
     records_lost: u64,
+    /// L'adresse est partie vers Java, qui peut y ecrire a tout moment.
+    handed_out: bool,
+}
+
+impl Drop for ProbeBuffer {
+    fn drop(&mut self) {
+        let _ = self.retain_if_handed_out();
+    }
 }
 
 impl ProbeBuffer {
@@ -165,6 +173,7 @@ impl ProbeBuffer {
             flushes: 0,
             records_consumed: 0,
             records_lost: 0,
+            handed_out: false,
         }
     }
 
@@ -183,10 +192,23 @@ impl ProbeBuffer {
     /// Adresse du tampon, transmise a Java pour y construire un `DirectByteBuffer`.
     ///
     /// Le tampon reste la propriete du natif : Java y ecrit et ne le libere jamais
-    /// (R-708). L'adresse reste valide tant que le tampon vit, c'est-a-dire tant que
-    /// le handle du runtime vit.
+    /// (R-708). L'adresse reste valide jusqu'a la fin du processus : rien ne dit quand
+    /// le dernier fil sonde a fini d'ecrire, pas meme l'arret du runtime.
     pub fn address(&mut self) -> *mut u8 {
+        self.handed_out = true;
         self.lines.as_mut_ptr().cast::<u8>()
+    }
+
+    /// Abandonne la memoire d'un tampon dont l'adresse a ete remise, pour qu'elle ne
+    /// soit jamais reattribuee. Rend les octets abandonnes. Au plus un pool par
+    /// initialisation du runtime, borne par son plafond de fils.
+    fn retain_if_handed_out(&mut self) -> usize {
+        if !std::mem::take(&mut self.handed_out) {
+            return 0;
+        }
+        let bytes = self.capacity();
+        std::mem::forget(std::mem::take(&mut self.lines));
+        bytes
     }
 
     /// Lit un octet du tampon.
@@ -379,6 +401,18 @@ mod tests {
             timestamp_ns: 42_000,
             value,
         }
+    }
+
+    /// Un tampon dont l'adresse est partie vers Java n'est jamais rendu a l'allocateur :
+    /// un fil sonde peut encore y ecrire pendant l'arret.
+    #[test]
+    fn a_buffer_whose_address_was_handed_out_is_never_freed() {
+        let mut unseen = ProbeBuffer::new(4096);
+        assert_eq!(unseen.retain_if_handed_out(), 0);
+        let mut shared = ProbeBuffer::new(4096);
+        let _ = shared.address();
+        assert_eq!(shared.retain_if_handed_out(), 4096);
+        assert_eq!(shared.retain_if_handed_out(), 0, "garde une seule fois");
     }
 
     #[test]
