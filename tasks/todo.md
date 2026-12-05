@@ -1549,6 +1549,30 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [ ] FFI 5 : publication de l'analyse sous le verrou global (connu)
 - [ ] FFI 6 et 7, mineur : tableaux qui confondent panic et rien (ADR-091), code hors
       `catch_unwind`, section `# Safety` tronquée
+- [ ] Outils 1 : une restauration ratée vide son journal et annonce un succès
+- [ ] Outils 2 : `--restaurer` rejoue du plus ancien au plus récent ; aucun refus de démarrer
+      avec une sauvegarde en attente ; aucun contrôle d'un jeu ouvert
+- [ ] Outils 3 : verrou jugé au seul préfixe `RUSTFORGE-X`, libéré deux fois
+- [ ] Outils 4 : exceptions hors `try` ou avant restauration, verrou ou instance laissés
+- [ ] Outils 5 : restauration et libération avec la JVM encore vivante
+- [ ] Outils 6 : `patch_mixin.py` annule des patchs ou remet un JAR périmé
+- [ ] Outils 7 : CI et `artifactVerify` acceptent un JAR sans natif ; pas de `--locked`
+- [ ] Outils 8 : `.gitignore` ne couvre ni `.jfr` ni `.db`
+- [ ] Java 1 (= FFI 3) : en solo, runtime arrêté au premier monde quitté, jamais relancé
+- [ ] Java 2 : les deux auditeurs du bus d'événements n'ont aucune garde
+- [ ] Java 4 : statut natif illisible, sans trace ni compteur
+- [ ] Java 5 : échecs d'enregistrement de sondes comptés dans des compteurs jamais lus
+- [ ] Java 6 : échec de transformation sans classe ni cause
+- [ ] Java 7 : l'échantillonneur masque ses pannes
+- [ ] Java 8 et 9 : descriptions et documentation contredites par le code
+- [ ] Java 10 : textes affichés codés en dur (`TopReport`, `ModsReport`)
+- [ ] Ordonnanceur 1 : arrêt du pool sans fin si la fenêtre critique est restée ouverte
+- [ ] Ordonnanceur 2 : lecture de `workload.db` refusée au démarrage, puis fichier écrasé
+- [ ] Ordonnanceur 3 : dernier lot perdu à la fermeture quand la file est pleine
+- [ ] Ordonnanceur 4 (latent) : `run_graph` en série abandonne des tâches
+- [ ] Ordonnanceur 5 (latent) : l'attente peut dépasser l'échéance de drain (INV-08)
+- [ ] Ordonnanceur 6 : éviction comparant des ticks de sessions différentes
+- [ ] Ordonnanceur 7 (latent) : destruction d'une tâche hors `catch_unwind`
 
 ---
 
