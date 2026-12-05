@@ -61,6 +61,14 @@ transformé en rien.
 
 #### Corrigé
 
+- C-01 : sur un client, quitter un monde arrêtait le runtime et rien ne le relançait : tous les
+  mondes suivants de la même partie se jouaient sans RUSTFORGE-X, sans un mot. Le runtime reste
+  désormais en place jusqu'à la fermeture du jeu.
+- C-11 : une méthode dont la pile dépasse `max_stack` est tenue pour incohérente ; la mémoire de
+  l'analyse reste bornée.
+- Outil d'essai : une restauration ratée reste au journal, aucun essai sur une instance non
+  restaurée ou déjà ouverte, verrou porté par un jeton de processus, `patch_mixin.py` cumule les
+  retraits et ne remet pas un mod mis à jour.
 - Attribution des classes aux mods : un inventaire encore vide n'est plus retenu pour toute
   la partie.
 

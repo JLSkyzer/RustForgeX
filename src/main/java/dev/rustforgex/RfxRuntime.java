@@ -1008,6 +1008,23 @@ public final class RfxRuntime {
     }
 
     /**
+     * Clôt une session de jeu sans arrêter le runtime : sur un client, le monde suivant a
+     * un autre fil serveur, et ce qui est attaché au précédent est oublié. La base des
+     * unités est écrite sans attendre sa période.
+     */
+    public synchronized void endSession() {
+        if (tickCycle != null) {
+            tickCycle.endSession();
+        }
+        if (eventObserver != null) {
+            eventObserver.endSession();
+        }
+        if (dbLink != null) {
+            dbLink.requestSync();
+        }
+    }
+
+    /**
      * Arrête proprement le runtime natif.
      *
      * <p>Appelé à l'arrêt du serveur. Un échec est ignoré : le processus se termine de

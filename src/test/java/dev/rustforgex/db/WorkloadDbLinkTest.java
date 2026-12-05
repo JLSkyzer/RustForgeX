@@ -126,6 +126,22 @@ class WorkloadDbLinkTest {
     }
 
     @Test
+    @DisplayName("Un monde quitté fait écrire la base sans attendre la période")
+    void aRequestedSyncDoesNotWaitForThePeriod() throws InterruptedException {
+        RecordingBridge bridge = new RecordingBridge();
+        WorkloadDbLink link = link(bridge, new ArrayList<>(), 3_600_000L);
+        link.start(mods());
+        link.requestSync();
+        long deadline = System.nanoTime() + 10_000_000_000L;
+        while (link.cycles() < 1 && System.nanoTime() < deadline) {
+            Thread.sleep(5L);
+        }
+        link.stop();
+        assertEquals(1, link.cycles(), "une synchronisation, une seule");
+        assertFalse(link.running());
+    }
+
+    @Test
     @DisplayName("Le fil rustforgex-db ouvre la base puis la synchronise, hors du fil appelant")
     void theThreadOpensThenSyncs() throws InterruptedException {
         RecordingBridge bridge = new RecordingBridge();

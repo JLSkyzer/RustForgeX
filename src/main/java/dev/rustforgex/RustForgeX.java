@@ -8,11 +8,14 @@ import dev.rustforgex.diag.IncidentDump;
 import dev.rustforgex.forge.ForgeModSource;
 import dev.rustforgex.forge.HookGuard;
 import dev.rustforgex.forge.ModDiscovery;
+import dev.rustforgex.forge.SessionLifecycle;
 import dev.rustforgex.forge.TickCycle;
 import dev.rustforgex.instrument.Instrumentation;
 import dev.rustforgex.instrument.ProbeRegistry;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.GameShuttingDownEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
@@ -77,6 +80,10 @@ public class RustForgeX {
     private final HookGuard shutdownGuard = guard("serverStopping");
     private final HookGuard tickPreGuard = guard("serverTickPre");
     private final HookGuard tickPostGuard = guard("serverTickPost");
+    private final HookGuard sessionGuard = guard("serverAboutToStart");
+
+    /** Sur un client, un monde quitté n'arrête pas le runtime : voir {@link SessionLifecycle}. */
+    private final SessionLifecycle lifecycle = new SessionLifecycle(FMLEnvironment.dist.isClient());
 
     /** Construit le mod et s'attache aux deux bus d'événements de Forge. */
     public RustForgeX() {
@@ -270,7 +277,7 @@ public class RustForgeX {
         // Toutes les gardes, celle du démarrage comprise : leurs compteurs sont des
         // métriques (PARTIE 4.19), et `telemetry.enabled` décide si elles chronomètrent.
         runtime.attachHooks(java.util.List.of(startupGuard, discoveryGuard, commandsGuard,
-                warmUpGuard, shutdownGuard, tickPreGuard, tickPostGuard));
+                warmUpGuard, shutdownGuard, tickPreGuard, tickPostGuard, sessionGuard));
 
         for (String warning : runtime.warnings()) {
             LOGGER.warn("Configuration : {}", warning);
@@ -407,7 +414,18 @@ public class RustForgeX {
     }
 
     /**
-     * Arrête le runtime natif à l'extinction du serveur.
+     * Note qu'un serveur, dédié ou intégré, démarre.
+     *
+     * @param event début du démarrage du serveur
+     */
+    @SubscribeEvent
+    public void onServerAboutToStart(final ServerAboutToStartEvent event) {
+        sessionGuard.run(lifecycle::serverStarting);
+    }
+
+    /**
+     * Arrête le runtime natif à l'extinction d'un serveur dédié ; sur un client, un monde
+     * quitté ne fait que clore la session.
      *
      * <p>Priorité la plus basse : RUSTFORGE-X se retire après tous les autres mods.
      *
@@ -417,17 +435,46 @@ public class RustForgeX {
     public void onServerStopping(final ServerStoppingEvent event) {
         shutdownGuard.run(() -> {
             RfxRuntime runtime = RfxRuntime.instance();
+            boolean last = lifecycle.serverStopping();
             if (runtime == null) {
                 return;
             }
-            TickCycle cycle = runtime.tickCycle();
-            long ticks = cycle == null ? 0 : cycle.currentTick();
-            long rejected = cycle == null ? 0 : cycle.rejectedCalls();
-            // Avant l'arrêt : les compteurs se lisent sur un runtime encore entier.
-            logAttribution(runtime);
-            runtime.shutdown();
-            LOGGER.info("RUSTFORGE-X arrêté proprement après {} ticks observés ({} appels refusés).",
-                    ticks, rejected);
+            if (last) {
+                stopRuntime(runtime);
+                return;
+            }
+            runtime.endSession();
+            LOGGER.info("RUSTFORGE-X : monde quitté ; le runtime reste en place jusqu'à la "
+                    + "fermeture du jeu.");
         });
+    }
+
+    /**
+     * Arrête le runtime à la fermeture d'un client sans monde ouvert. Avec un monde ouvert,
+     * c'est l'arrêt du serveur intégré, qui suit, qui l'arrêtera.
+     *
+     * @param event fermeture du jeu
+     */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onGameShuttingDown(final GameShuttingDownEvent event) {
+        shutdownGuard.run(() -> {
+            boolean now = lifecycle.gameShuttingDown();
+            RfxRuntime runtime = RfxRuntime.instance();
+            if (now && runtime != null) {
+                stopRuntime(runtime);
+            }
+        });
+    }
+
+    /** Résumés de fin, puis arrêt définitif. */
+    private static void stopRuntime(RfxRuntime runtime) {
+        TickCycle cycle = runtime.tickCycle();
+        long ticks = cycle == null ? 0 : cycle.currentTick();
+        long rejected = cycle == null ? 0 : cycle.rejectedCalls();
+        // Avant l'arrêt : les compteurs se lisent sur un runtime encore entier.
+        logAttribution(runtime);
+        runtime.shutdown();
+        LOGGER.info("RUSTFORGE-X arrêté proprement après {} ticks observés ({} appels refusés).",
+                ticks, rejected);
     }
 }

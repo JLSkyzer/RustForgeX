@@ -261,6 +261,17 @@ public final class TickCycle {
         }
     }
 
+    /**
+     * Le serveur s'arrête : l'échantillonneur visait son fil. Le suivant sera créé au
+     * premier tick du prochain serveur.
+     */
+    public void endSession() {
+        gamePhase = false;
+        windowOpen = false;
+        stopSampling();
+        sampler = null;
+    }
+
     /** @return l'échantillonneur, ou {@code null} s'il n'a pas démarré */
     public StackSampler sampler() {
         return sampler;

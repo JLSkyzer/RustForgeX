@@ -65,6 +65,9 @@ public final class WorkloadDbLink {
     private volatile boolean running;
     private volatile boolean opened;
     private volatile long cycles;
+    /** Attente de la période, que {@link #requestSync()} écourte. */
+    private final Object wakeUp = new Object();
+    private boolean syncRequested;
     private volatile long rejected;
     private int failures;
 
@@ -142,7 +145,7 @@ public final class WorkloadDbLink {
         }
         while (running) {
             try {
-                Thread.sleep(periodMs);
+                awaitPeriod();
                 syncCycle();
                 failures = 0;
             } catch (InterruptedException e) {
@@ -155,6 +158,28 @@ public final class WorkloadDbLink {
                             MAX_FAILURES, e);
                 }
             }
+        }
+    }
+
+    /** Demande une synchronisation sans attendre la période. Ne bloque pas. */
+    public void requestSync() {
+        synchronized (wakeUp) {
+            syncRequested = true;
+            wakeUp.notifyAll();
+        }
+    }
+
+    private void awaitPeriod() throws InterruptedException {
+        long deadline = System.nanoTime() + periodMs * 1_000_000L;
+        synchronized (wakeUp) {
+            while (!syncRequested) {
+                long left = (deadline - System.nanoTime()) / 1_000_000L;
+                if (left <= 0) {
+                    break;
+                }
+                wakeUp.wait(left);
+            }
+            syncRequested = false;
         }
     }
 

@@ -1544,7 +1544,7 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [ ] Exécution 8 : `Ledger::on_fingerprint` ne compare aucune empreinte
 - [ ] FFI 1 : `HALTED` n'arrête ni le travail ni les sondes (5.27, SM-01)
 - [ ] FFI 2 : tampon de sonde libéré à l'arrêt alors qu'un autre fil peut y écrire
-- [ ] FFI 3 : en client, pas de redémarrage du runtime au second monde
+- [~] FFI 3 : voir Java 1
 - [ ] FFI 4 : `runtime.panic_threshold` déclaré, jamais lu
 - [ ] FFI 5 : publication de l'analyse sous le verrou global (connu)
 - [ ] FFI 6 et 7, mineur : tableaux qui confondent panic et rien (ADR-091), code hors
@@ -1558,7 +1558,9 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [x] Outils 6 : `patch_mixin.py` annule des patchs ou remet un JAR périmé
 - [ ] Outils 7 : CI et `artifactVerify` acceptent un JAR sans natif ; pas de `--locked`
 - [x] Outils 8 : `.gitignore` ne couvre ni `.jfr` ni `.db`
-- [ ] Java 1 (= FFI 3) : en solo, runtime arrêté au premier monde quitté, jamais relancé
+- [~] Java 1 (= FFI 3) : en solo, runtime arrêté au premier monde quitté, jamais relancé —
+      corrigé (`SessionLifecycle`, 412 tests Java verts) ; **à vérifier en jeu** avec deux mondes
+      ouverts de suite
 - [ ] Java 2 : les deux auditeurs du bus d'événements n'ont aucune garde
 - [ ] Java 4 : statut natif illisible, sans trace ni compteur
 - [ ] Java 5 : échecs d'enregistrement de sondes comptés dans des compteurs jamais lus

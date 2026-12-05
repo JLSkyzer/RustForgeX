@@ -121,6 +121,12 @@ public final class EventObserver {
         table.resetNesting();
     }
 
+    /** Le serveur s'arrête : le fil du prochain sera reconnu à son premier tick. */
+    public synchronized void endSession() {
+        authoritative = null;
+        table.resetNesting();
+    }
+
     /**
      * Dit si le paquet interne d'{@code eventbus} nous est ouvert.
      *
