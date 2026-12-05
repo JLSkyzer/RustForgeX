@@ -1562,19 +1562,20 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
       corrigé (`SessionLifecycle`, 412 tests Java verts) ; **à vérifier en jeu** avec deux mondes
       ouverts de suite
 - [x] Java 2 : les deux auditeurs du bus d'événements sont gardés (`hook=eventObserver`)
-- [ ] Java 4 : statut natif illisible, sans trace ni compteur
-- [ ] Java 5 : échecs d'enregistrement de sondes comptés dans des compteurs jamais lus
-- [ ] Java 6 : échec de transformation sans classe ni cause
-- [ ] Java 7 : l'échantillonneur masque ses pannes
-- [ ] Java 8 et 9 : descriptions et documentation contredites par le code
-- [ ] Java 10 : textes affichés codés en dur (`TopReport`, `ModsReport`)
-- [ ] Ordonnanceur 1 : arrêt du pool sans fin si la fenêtre critique est restée ouverte
-- [ ] Ordonnanceur 2 : lecture de `workload.db` refusée au démarrage, puis fichier écrasé
-- [ ] Ordonnanceur 3 : dernier lot perdu à la fermeture quand la file est pleine
-- [ ] Ordonnanceur 4 (latent) : `run_graph` en série abandonne des tâches
+- [x] Java 4 : statut natif illisible compté (`rfx.status.unreadable`) et dit une fois
+- [x] Java 5 : compteurs d'échec publiés, première exception de sonde journalisée
+- [x] Java 6 : dix premiers échecs de transformation journalisés avec leur cible
+- [x] Java 7 : `rfx.profiler.sampling_failures`, arrêt après cinq échecs de suite
+- [x] Java 8 et 9 : descriptions et documentation remises en accord avec le code
+- [x] Java 10 : provenance, sonde sans nom et taille des mods traduites
+- [x] Ordonnanceur 1 : l'arrêt revient, fenêtre critique ouverte comprise (test)
+- [x] Ordonnanceur 2 : relecture refusée = écriture désactivée, fichier intact (test)
+- [x] Ordonnanceur 3 : dernier lot écrit même file pleine (test)
+- [x] Ordonnanceur 4 : en série, le reste attend `wait_remaining` (ADR-101, proposé)
 - [ ] Ordonnanceur 5 (latent) : l'attente peut dépasser l'échéance de drain (INV-08)
-- [ ] Ordonnanceur 6 : éviction comparant des ticks de sessions différentes
-- [ ] Ordonnanceur 7 (latent) : destruction d'une tâche hors `catch_unwind`
+- [~] Ordonnanceur 6 : la partie en cours passe devant ; départager les parties passées
+      demanderait un champ persisté (DM-03), non fait
+- [x] Ordonnanceur 7 : destruction d'une tâche confinée (test)
 - [~] Instrumentation 1 : mixins des JAR imbriqués non lus, leurs cibles restaient sondées
       (5 classes constatées sur l'instance par l'audit) — corrigé et testé ; compte à relire au
       prochain essai
