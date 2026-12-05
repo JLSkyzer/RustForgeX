@@ -19,10 +19,16 @@
 //! qu'en soit la raison (annulation, echeance, resultat invalide, panic) : il n'aurait
 //! pas d'entree correcte. Il se termine `Rejected(Cancelled)`, et ses propres dependants
 //! avec lui (UNKNOWN = CONSERVATIVE).
+//!
+//! # En serie, apres le drain (ADR-101)
+//!
+//! Aucun worker ne finira ce qui reste : les taches pretes sont gardees avec le graphe,
+//! comptees dans son groupe, et executees par [`GraphRun::wait_remaining`] sur le fil qui
+//! l'appelle. Elles y recoivent la meme issue que sur le pool.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use rfx_taskgraph::{Deadline, DrainReport, TaskGraph, TaskId, TaskNode};
@@ -68,6 +74,8 @@ struct GraphState {
     executor: GraphExecutor,
     group: TaskGroup,
     drain_at: Instant,
+    /// En serie : taches pretes et pas encore lancees, deja comptees dans `group`.
+    ready: Mutex<VecDeque<usize>>,
 }
 
 impl GraphState {
@@ -107,6 +115,7 @@ impl GraphState {
             executor,
             group: TaskGroup::new(),
             drain_at,
+            ready: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -166,16 +175,33 @@ impl GraphState {
         shared.dispatch(Self::job(state, rank, Some(hook)));
     }
 
-    /// `FORCE_SERIAL` : tout sur le fil appelant, sans jamais depasser l'echeance.
-    fn run_serial(state: &Arc<Self>, shared: &Shared) {
-        let mut ready: VecDeque<usize> = state.roots().into();
-        while let Some(rank) = ready.pop_front() {
-            if Instant::now() >= state.drain_at {
+    /// En serie : compte des taches pretes dans le groupe et les met a la suite.
+    fn queue_ready(&self, ranks: Vec<usize>) {
+        let mut ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
+        for rank in ranks {
+            self.group.0.enter();
+            ready.push_back(rank);
+        }
+    }
+
+    /// `FORCE_SERIAL` : execute sur le fil appelant les taches pretes, sans en lancer
+    /// une seule apres `until`. Ce qui reste attend le prochain appel.
+    fn run_serial(state: &Arc<Self>, shared: &Shared, until: Instant) {
+        while Instant::now() < until {
+            // Le verrou est rendu avant l'execution : la fin de la tache le reprend.
+            let next = state
+                .ready
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .pop_front();
+            let Some(rank) = next else {
                 return;
-            }
-            state.group.0.enter();
-            let outcome = shared.run(Self::job(state, rank, None), None);
-            ready.extend(state.complete(rank, outcome));
+            };
+            let state_for_hook = Arc::clone(state);
+            let hook: OnDone = Box::new(move |outcome| {
+                state_for_hook.queue_ready(state_for_hook.complete(rank, outcome));
+            });
+            shared.run(Self::job(state, rank, Some(hook)), None);
         }
     }
 }
@@ -185,6 +211,8 @@ pub struct GraphRun {
     state: Arc<GraphState>,
     completed: bool,
     drain: DrainReport,
+    /// Renseigne si le graphe s'execute en serie : l'attente du reste le fait avancer.
+    serial: Option<Arc<Shared>>,
 }
 
 impl std::fmt::Debug for GraphRun {
@@ -217,9 +245,19 @@ impl GraphRun {
         &self.drain
     }
 
-    /// Attend, au plus `timeout`, la fin des taches encore en cours apres l'echeance.
+    /// Attend, au plus `timeout`, la fin des taches non terminees a l'echeance.
+    ///
+    /// En serie, elles s'executent ici, sur le fil appelant : aucune n'est lancee passe
+    /// le delai, mais une tache commencee va a son terme. Comme toute attente d'un reste,
+    /// ce n'est pas pour le fil autoritatif en cours de tick (INV-08).
     pub fn wait_remaining(&self, timeout: Duration) -> bool {
-        self.state.group.wait(timeout)
+        let until = Instant::now() + timeout;
+        if let Some(shared) = &self.serial {
+            GraphState::run_serial(&self.state, shared, until);
+        }
+        self.state
+            .group
+            .wait(until.saturating_duration_since(Instant::now()))
     }
 }
 
@@ -230,7 +268,8 @@ impl Scheduler {
     /// l'echeance, la regle de drain de la PARTIE 5.16 s'applique : les taches
     /// `THIS_TICK` non terminees et leurs dependants sont annules, et leur travail
     /// retombe sur Java. La methode rend alors la main sans attendre les taches en cours
-    /// (INV-08).
+    /// (INV-08). En serie, rien n'est lance apres l'echeance, et le reste est execute
+    /// par [`GraphRun::wait_remaining`].
     pub fn run_graph(
         &self,
         graph: &TaskGraph,
@@ -239,8 +278,10 @@ impl Scheduler {
     ) -> GraphRun {
         let drain_at = Instant::now() + budget;
         let state = Arc::new(GraphState::new(graph, executor, drain_at));
-        if self.shared().runs_serial() {
-            GraphState::run_serial(&state, self.shared());
+        let serial = self.shared().runs_serial();
+        if serial {
+            state.queue_ready(state.roots());
+            GraphState::run_serial(&state, self.shared(), drain_at);
         } else {
             for rank in state.roots() {
                 GraphState::dispatch(&state, self.shared(), rank);
@@ -261,6 +302,7 @@ impl Scheduler {
             state,
             completed,
             drain,
+            serial: serial.then(|| Arc::clone(self.shared())),
         }
     }
 }

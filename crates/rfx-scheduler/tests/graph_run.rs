@@ -370,6 +370,64 @@ fn at_the_deadline_late_this_tick_work_is_cancelled_and_falls_back() {
     assert_eq!(run.outcome(after_late), cancelled);
 }
 
+/// R-740 : au drain, `FORCE_SERIAL` n'abandonne rien. Comme sur le pool, une tache sans
+/// echeance `THIS_TICK` finit apres le drain, et une tache annulee le dit : chaque tache a
+/// une issue une fois le reste attendu, la meme dans les deux modes.
+#[test]
+fn work_left_at_the_drain_ends_the_same_way_in_serial_and_on_the_pool() {
+    for force_serial in [true, false] {
+        let mut graph = TaskGraph::new();
+        let free = unit(&mut graph, 1, Deadline::None);
+        let next = unit(&mut graph, 2, Deadline::Ticks(1));
+        let urgent = unit(&mut graph, 3, Deadline::ThisTick);
+        let after_urgent = unit(&mut graph, 4, Deadline::None);
+        graph.add_dependency(next, free).unwrap();
+        graph.add_dependency(after_urgent, urgent).unwrap();
+        let pool = scheduler(2, force_serial);
+        let executor: GraphExecutor =
+            Arc::new(|_: &TaskNode, _: &mut TaskContext<'_>| TaskOutcome::Success);
+
+        // Budget nul : le drain tombe avant que la serie ait rien lance.
+        let run = pool.run_graph(&graph, executor, Duration::ZERO);
+
+        assert!(run.wait_remaining(GUARD), "serie : {force_serial}");
+        for id in [free, next] {
+            assert_eq!(
+                run.outcome(id),
+                Some(TaskOutcome::Success),
+                "serie : {force_serial}"
+            );
+        }
+        for id in [urgent, after_urgent] {
+            assert!(run.outcome(id).is_some(), "serie : {force_serial}");
+        }
+        if force_serial {
+            let cancelled = Some(TaskOutcome::Rejected(RejectReason::Cancelled));
+            assert_eq!(run.outcome(urgent), cancelled);
+            assert_eq!(run.outcome(after_urgent), cancelled);
+        }
+    }
+}
+
+/// INV-08 : en serie, `run_graph` ne lance rien apres le drain ; le reste attend que
+/// l'appelant le demande, et `wait_remaining` ne pretend pas qu'il est fini.
+#[test]
+fn serial_work_left_at_the_drain_runs_only_when_waited_for() {
+    let mut graph = TaskGraph::new();
+    let free = unit(&mut graph, 1, Deadline::None);
+    let pool = scheduler(2, true);
+    let executor: GraphExecutor =
+        Arc::new(|_: &TaskNode, _: &mut TaskContext<'_>| TaskOutcome::Success);
+
+    let run = pool.run_graph(&graph, executor, Duration::ZERO);
+
+    assert!(!run.completed());
+    assert_eq!(run.outcome(free), None, "rien apres le drain");
+    assert!(!run.wait_remaining(Duration::ZERO), "reste a faire");
+    assert!(run.wait_remaining(GUARD));
+    assert_eq!(run.outcome(free), Some(TaskOutcome::Success));
+}
+
 #[test]
 fn an_empty_graph_completes_at_once() {
     let run = scheduler(1, false).run_graph(
