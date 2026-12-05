@@ -1575,8 +1575,9 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [ ] Ordonnanceur 5 (latent) : l'attente peut dépasser l'échéance de drain (INV-08)
 - [ ] Ordonnanceur 6 : éviction comparant des ticks de sessions différentes
 - [ ] Ordonnanceur 7 (latent) : destruction d'une tâche hors `catch_unwind`
-- [ ] Instrumentation 1 : mixins des JAR imbriqués non lus, leurs cibles restent sondées
-      (5 classes constatées sur l'instance par l'audit)
+- [~] Instrumentation 1 : mixins des JAR imbriqués non lus, leurs cibles restaient sondées
+      (5 classes constatées sur l'instance par l'audit) — corrigé et testé ; compte à relire au
+      prochain essai
 - [ ] Instrumentation 2 : bibliothèques partagées, 26 classes de mods ciblées grâce à
       d'autres versions (comptage approché de l'audit)
 - [ ] Instrumentation 3 (latent) : aucune borne de taille de méthode avant injection

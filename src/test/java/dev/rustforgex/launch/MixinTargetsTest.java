@@ -1,6 +1,7 @@
 package dev.rustforgex.launch;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.DisplayName;
@@ -8,10 +9,19 @@ import org.junit.jupiter.api.Test;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
+import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.Type;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * T-135 : lecture des cibles déclarées par une classe mixin.
@@ -82,6 +92,48 @@ class MixinTargetsTest {
         TargetScanner.collectMixinTargets(new byte[] {1, 2, 3, 4}, targets);
 
         assertTrue(targets.isEmpty(), "aucune cible ne peut être tirée d'octets illisibles");
+    }
+
+    @Test
+    @DisplayName("T-135 : un mixin livré en JarInJar protège aussi ses cibles")
+    void nestedArchivesProtectTheirTargets(@TempDir Path game) throws IOException {
+        byte[] deep = jar(Map.of("m/Deep.class",
+                mixinClass(new String[] {"x/Deeper"}, null)));
+        Map<String, byte[]> middle = new LinkedHashMap<>();
+        middle.put("m/Inner.class", mixinClass(new String[] {"x/Nested"}, null));
+        middle.put("META-INF/jarjar/deep.jar", deep);
+        Map<String, byte[]> outer = new LinkedHashMap<>();
+        outer.put("x/Nested.class", plainClass("x/Nested"));
+        outer.put("x/Deeper.class", plainClass("x/Deeper"));
+        outer.put("x/Plain.class", plainClass("x/Plain"));
+        outer.put("META-INF/jarjar/inner.jar", jar(middle));
+        Files.createDirectories(game.resolve("mods"));
+        Files.write(game.resolve("mods").resolve("outer.jar"), jar(outer));
+
+        Set<String> targets = TargetScanner.scan(game, false);
+
+        assertTrue(targets.contains("x/Plain"), "témoin : le mod est bien énuméré");
+        assertFalse(targets.contains("x/Nested"), "mixin d'une archive imbriquée");
+        assertFalse(targets.contains("x/Deeper"), "mixin imbriqué deux fois");
+    }
+
+    private static byte[] plainClass(String name) {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, name, null, "java/lang/Object", null);
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    private static byte[] jar(Map<String, byte[]> entries) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+                zip.putNextEntry(new ZipEntry(entry.getKey()));
+                zip.write(entry.getValue());
+                zip.closeEntry();
+            }
+        }
+        return bytes.toByteArray();
     }
 
     /**

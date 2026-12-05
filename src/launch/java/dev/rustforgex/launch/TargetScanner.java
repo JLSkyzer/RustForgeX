@@ -323,6 +323,9 @@ public final class TargetScanner {
         }
     }
 
+    /** Archives imbriquées les unes dans les autres : profondeur lue au plus. */
+    private static final int MAX_NESTING = 8;
+
     /** Ajoute les noms de classes d'une archive, et de celles qu'elle embarque. */
     private static void listArchive(Path archive, Set<String> universe, boolean nested) {
         try (ZipFile zip = new ZipFile(archive.toFile())) {
@@ -333,8 +336,7 @@ public final class TargetScanner {
                 String internal = internalName(name);
                 if (internal != null) {
                     universe.add(internal);
-                } else if (nested && name.startsWith("META-INF/jarjar/")
-                        && name.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+                } else if (nested && isNestedArchive(name)) {
                     listNestedArchive(zip, entry, universe);
                 }
             }
@@ -356,6 +358,45 @@ public final class TargetScanner {
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Archive imbriquée {} illisible : ses classes passeront pour "
                     + "absentes.", entry.getName());
+        }
+    }
+
+    /** Archive embarquée par JarInJar. */
+    private static boolean isNestedArchive(String name) {
+        return name.startsWith("META-INF/jarjar/")
+                && name.toLowerCase(Locale.ROOT).endsWith(".jar");
+    }
+
+    /**
+     * Relève les cibles des mixins d'une archive imbriquée, et de celles qu'elle embarque.
+     *
+     * <p>Ses classes ne sont pas désignées comme cibles, mais ses mixins patchent le jeu
+     * comme les autres : sans ce relevé, une classe qu'eux seuls visent restait sondée.
+     * Une archive illisible est signalée : ses cibles ne sont alors pas protégées.
+     */
+    private static void collectNestedMixinTargets(
+            ZipFile zip, ZipEntry entry, Set<String> mixinTargets) {
+        try (InputStream stream = zip.getInputStream(entry)) {
+            collectNestedMixinTargets(new ZipInputStream(stream), mixinTargets, 1);
+        } catch (IOException | RuntimeException e) {
+            LOGGER.warn("Archive imbriquée {} illisible : les cibles de ses mixins ne sont "
+                    + "pas protégées.", entry.getName());
+        }
+    }
+
+    /** Le flux n'est pas fermé ici : une archive plus profonde est lue au sein de la sienne. */
+    private static void collectNestedMixinTargets(
+            ZipInputStream archive, Set<String> mixinTargets, int depth) throws IOException {
+        ZipEntry inner;
+        while ((inner = archive.getNextEntry()) != null) {
+            if (internalName(inner.getName()) != null) {
+                byte[] bytes = archive.readAllBytes();
+                if (contains(bytes, MIXIN_MARKER)) {
+                    collectMixinTargets(bytes, mixinTargets);
+                }
+            } else if (depth < MAX_NESTING && isNestedArchive(inner.getName())) {
+                collectNestedMixinTargets(new ZipInputStream(archive), mixinTargets, depth + 1);
+            }
         }
     }
 
@@ -455,6 +496,10 @@ public final class TargetScanner {
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
+                if (mixinTargets != null && isNestedArchive(entry.getName())) {
+                    collectNestedMixinTargets(zip, entry, mixinTargets);
+                    continue;
+                }
                 String internal = internalName(entry.getName());
                 if (internal == null || !accepts(internal, platformOnly)) {
                     continue;

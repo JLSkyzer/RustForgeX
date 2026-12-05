@@ -61,6 +61,8 @@ transformé en rien.
 
 #### Corrigé
 
+- C-04 : les mixins livrés dans un JAR imbriqué (JarInJar) protègent désormais leurs cibles ;
+  elles étaient sondées avant que Mixin les patche.
 - C-01 : sur un client, quitter un monde arrêtait le runtime et rien ne le relançait : tous les
   mondes suivants de la même partie se jouaient sans RUSTFORGE-X, sans un mot. Le runtime reste
   désormais en place jusqu'à la fermeture du jeu.
