@@ -21,6 +21,12 @@ use jni::JNIEnv;
 
 use rfx_core::error::{ErrorCode, OK};
 
+/// Garde de chaque symbole : le code de conversion, hors de l'ABI, ne doit pas laisser
+/// une panic atteindre la JVM (R-522).
+fn jni_guard<T>(handle: u64, fallback: T, f: impl FnOnce() -> T) -> T {
+    crate::guard_value(handle, fallback, f)
+}
+
 /// Convertit un `i32` de l'ABI en `jint`.
 fn to_jint(v: i32) -> jint {
     v
@@ -32,7 +38,9 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_abiVersion(
     _env: JNIEnv,
     _class: JClass,
 ) -> jint {
-    to_jint(crate::rfx_abi_version())
+    jni_guard(0, to_jint(ErrorCode::PanicCaught.ffi_code()), move || {
+        to_jint(crate::rfx_abi_version())
+    })
 }
 
 /// `RfxNative.init(byte[])` : initialise le runtime et renvoie son handle.
@@ -46,18 +54,25 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_init(
     _class: JClass,
     config_cbor: JByteArray,
 ) -> jlong {
-    let Ok(bytes) = env.convert_byte_array(&config_cbor) else {
-        return jlong::from(ErrorCode::InvalidArgument.ffi_code());
-    };
-    let mut handle: u64 = 0;
-    // SAFETY : `bytes` est un `Vec<u8>` vivant, de longueur exacte, et `handle` une
-    // variable locale ; les deux restent valides pendant tout l'appel.
-    let result = unsafe { crate::rfx_init(bytes.as_ptr(), bytes.len(), &mut handle) };
-    if result != OK {
-        return jlong::from(result);
-    }
-    // Le motif de handle garantit une valeur positive lue comme `jlong`.
-    jlong::try_from(handle).unwrap_or_else(|_| jlong::from(ErrorCode::InvalidArgument.ffi_code()))
+    jni_guard(
+        0,
+        jlong::from(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let Ok(bytes) = env.convert_byte_array(&config_cbor) else {
+                return jlong::from(ErrorCode::InvalidArgument.ffi_code());
+            };
+            let mut handle: u64 = 0;
+            // SAFETY : `bytes` est un `Vec<u8>` vivant, de longueur exacte, et `handle` une
+            // variable locale ; les deux restent valides pendant tout l'appel.
+            let result = unsafe { crate::rfx_init(bytes.as_ptr(), bytes.len(), &mut handle) };
+            if result != OK {
+                return jlong::from(result);
+            }
+            // Le motif de handle garantit une valeur positive lue comme `jlong`.
+            jlong::try_from(handle)
+                .unwrap_or_else(|_| jlong::from(ErrorCode::InvalidArgument.ffi_code()))
+        },
+    )
 }
 
 /// `RfxNative.shutdown(long)`.
@@ -67,7 +82,11 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_shutdown(
     _class: JClass,
     handle: jlong,
 ) -> jint {
-    to_jint(crate::rfx_shutdown(handle as u64))
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || to_jint(crate::rfx_shutdown(handle as u64)),
+    )
 }
 
 /// `RfxNative.noop(long)` : cible d'appel pour la calibration du cout FFI (C-45).
@@ -77,7 +96,11 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_noop(
     _class: JClass,
     handle: jlong,
 ) -> jint {
-    to_jint(crate::rfx_noop(handle as u64))
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || to_jint(crate::rfx_noop(handle as u64)),
+    )
 }
 
 /// `RfxNative.hwProbe(long)` : declenche ou rejoue la sonde materielle (R-661).
@@ -87,7 +110,11 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_hwProbe(
     _class: JClass,
     handle: jlong,
 ) -> jint {
-    to_jint(crate::rfx_hw_probe(handle as u64))
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || to_jint(crate::rfx_hw_probe(handle as u64)),
+    )
 }
 
 /// `RfxNative.schedReportExternalLoad(long, int)` : releve de charge externe (R-421).
@@ -100,10 +127,14 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_schedReportExternalL
     handle: jlong,
     runnable_threads: jint,
 ) -> jint {
-    match u32::try_from(runnable_threads) {
-        Ok(count) => to_jint(crate::rfx_sched_report_external_load(handle as u64, count)),
-        Err(_) => to_jint(ErrorCode::InvalidArgument.ffi_code()),
-    }
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || match u32::try_from(runnable_threads) {
+            Ok(count) => to_jint(crate::rfx_sched_report_external_load(handle as u64, count)),
+            Err(_) => to_jint(ErrorCode::InvalidArgument.ffi_code()),
+        },
+    )
 }
 
 /// `RfxNative.dbOpen(long, byte[])` : ouvre la base des unites de travail (C-09).
@@ -114,11 +145,17 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_dbOpen(
     handle: jlong,
     open_cbor: JByteArray,
 ) -> jint {
-    let Ok(bytes) = env.convert_byte_array(&open_cbor) else {
-        return to_jint(ErrorCode::InvalidArgument.ffi_code());
-    };
-    // SAFETY : `bytes` est un `Vec<u8>` vivant de longueur exacte pendant tout l'appel.
-    to_jint(unsafe { crate::rfx_db_open(handle as u64, bytes.as_ptr(), bytes.len()) })
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let Ok(bytes) = env.convert_byte_array(&open_cbor) else {
+                return to_jint(ErrorCode::InvalidArgument.ffi_code());
+            };
+            // SAFETY : `bytes` est un `Vec<u8>` vivant de longueur exacte pendant tout l'appel.
+            to_jint(unsafe { crate::rfx_db_open(handle as u64, bytes.as_ptr(), bytes.len()) })
+        },
+    )
 }
 
 /// `RfxNative.dbSync(long)` : avance d'une tranche la synchronisation de la base.
@@ -131,13 +168,19 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_dbSync(
     _class: JClass,
     handle: jlong,
 ) -> jint {
-    let mut done: u32 = 0;
-    // SAFETY : `done` est une variable locale, valide pendant tout l'appel.
-    let result = unsafe { crate::rfx_db_sync(handle as u64, &mut done) };
-    if result != OK {
-        return to_jint(result);
-    }
-    jint::from(done == 1)
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let mut done: u32 = 0;
+            // SAFETY : `done` est une variable locale, valide pendant tout l'appel.
+            let result = unsafe { crate::rfx_db_sync(handle as u64, &mut done) };
+            if result != OK {
+                return to_jint(result);
+            }
+            jint::from(done == 1)
+        },
+    )
 }
 
 /// `RfxNative.analysisHierarchy(long, byte[])` : declare des classes de la hierarchie.
@@ -148,11 +191,19 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_analysisHierarchy(
     handle: jlong,
     entries_cbor: JByteArray,
 ) -> jint {
-    let Ok(bytes) = env.convert_byte_array(&entries_cbor) else {
-        return to_jint(ErrorCode::InvalidArgument.ffi_code());
-    };
-    // SAFETY : `bytes` est un `Vec<u8>` vivant de longueur exacte pendant tout l'appel.
-    to_jint(unsafe { crate::rfx_analysis_hierarchy(handle as u64, bytes.as_ptr(), bytes.len()) })
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let Ok(bytes) = env.convert_byte_array(&entries_cbor) else {
+                return to_jint(ErrorCode::InvalidArgument.ffi_code());
+            };
+            // SAFETY : `bytes` est un `Vec<u8>` vivant de longueur exacte pendant tout l'appel.
+            to_jint(unsafe {
+                crate::rfx_analysis_hierarchy(handle as u64, bytes.as_ptr(), bytes.len())
+            })
+        },
+    )
 }
 
 /// `RfxNative.analysisClass(long, byte[], byte[])` : fournit une classe demandee, ou la
@@ -165,33 +216,39 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_analysisClass(
     name_utf8: JByteArray,
     class_bytes: JByteArray,
 ) -> jint {
-    let Ok(name) = env.convert_byte_array(&name_utf8) else {
-        return to_jint(ErrorCode::InvalidArgument.ffi_code());
-    };
-    let bytes = if class_bytes.is_null() {
-        Vec::new()
-    } else {
-        let Ok(bytes) = env.convert_byte_array(&class_bytes) else {
-            return to_jint(ErrorCode::InvalidArgument.ffi_code());
-        };
-        bytes
-    };
-    let pointer = if bytes.is_empty() {
-        std::ptr::null()
-    } else {
-        bytes.as_ptr()
-    };
-    // SAFETY : `name` et `bytes` sont des `Vec<u8>` vivants de longueur exacte pendant
-    // tout l'appel ; un tampon vide est passe nul avec une longueur nulle.
-    to_jint(unsafe {
-        crate::rfx_analysis_class(
-            handle as u64,
-            name.as_ptr(),
-            name.len(),
-            pointer,
-            bytes.len(),
-        )
-    })
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let Ok(name) = env.convert_byte_array(&name_utf8) else {
+                return to_jint(ErrorCode::InvalidArgument.ffi_code());
+            };
+            let bytes = if class_bytes.is_null() {
+                Vec::new()
+            } else {
+                let Ok(bytes) = env.convert_byte_array(&class_bytes) else {
+                    return to_jint(ErrorCode::InvalidArgument.ffi_code());
+                };
+                bytes
+            };
+            let pointer = if bytes.is_empty() {
+                std::ptr::null()
+            } else {
+                bytes.as_ptr()
+            };
+            // SAFETY : `name` et `bytes` sont des `Vec<u8>` vivants de longueur exacte pendant
+            // tout l'appel ; un tampon vide est passe nul avec une longueur nulle.
+            to_jint(unsafe {
+                crate::rfx_analysis_class(
+                    handle as u64,
+                    name.as_ptr(),
+                    name.len(),
+                    pointer,
+                    bytes.len(),
+                )
+            })
+        },
+    )
 }
 
 /// `RfxNative.analysisStep(long)` : avance l'analyse d'un pas.
@@ -204,13 +261,19 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_analysisStep(
     _class: JClass,
     handle: jlong,
 ) -> jint {
-    let mut state: u32 = 0;
-    // SAFETY : `state` est une variable locale, valide pendant tout l'appel.
-    let result = unsafe { crate::rfx_analysis_step(handle as u64, &mut state) };
-    if result != OK {
-        return to_jint(result);
-    }
-    jint::try_from(state).unwrap_or(0)
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let mut state: u32 = 0;
+            // SAFETY : `state` est une variable locale, valide pendant tout l'appel.
+            let result = unsafe { crate::rfx_analysis_step(handle as u64, &mut state) };
+            if result != OK {
+                return to_jint(result);
+            }
+            jint::try_from(state).unwrap_or(0)
+        },
+    )
 }
 
 /// `RfxNative.analysisRequests(long)` : classes voulues, en CBOR, ou `null`.
@@ -220,18 +283,20 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_analysisRequests(
     _class: JClass,
     handle: jlong,
 ) -> jbyteArray {
-    let null_array: jbyteArray = std::ptr::null_mut();
-    // SAFETY : `out` est nul avec une capacite nulle pour interroger la taille, ou un
-    // tampon local de `cap` octets inscriptibles ; `len` est une locale.
-    let Some(buffer) = read_sized_blob(|out, cap, len| unsafe {
-        crate::rfx_analysis_requests(handle as u64, out, cap, len)
-    }) else {
-        return null_array;
-    };
-    match env.byte_array_from_slice(&buffer) {
-        Ok(array) => array.into_raw(),
-        Err(_) => null_array,
-    }
+    jni_guard(handle as u64, std::ptr::null_mut(), move || {
+        let null_array: jbyteArray = std::ptr::null_mut();
+        // SAFETY : `out` est nul avec une capacite nulle pour interroger la taille, ou un
+        // tampon local de `cap` octets inscriptibles ; `len` est une locale.
+        let Some(buffer) = read_sized_blob(|out, cap, len| unsafe {
+            crate::rfx_analysis_requests(handle as u64, out, cap, len)
+        }) else {
+            return null_array;
+        };
+        match env.byte_array_from_slice(&buffer) {
+            Ok(array) => array.into_raw(),
+            Err(_) => null_array,
+        }
+    })
 }
 
 /// `RfxNative.hwSetFfiCosts(long, int, int)` : publie les couts mesures par Java.
@@ -243,13 +308,19 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_hwSetFfiCosts(
     jni_call_ns: jint,
     ffi_batch_ns_per_kb: jint,
 ) -> jint {
-    let call_cost = u32::try_from(jni_call_ns).unwrap_or(0);
-    let batch_cost = u32::try_from(ffi_batch_ns_per_kb).unwrap_or(0);
-    to_jint(crate::rfx_hw_set_ffi_costs(
+    jni_guard(
         handle as u64,
-        call_cost,
-        batch_cost,
-    ))
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let call_cost = u32::try_from(jni_call_ns).unwrap_or(0);
+            let batch_cost = u32::try_from(ffi_batch_ns_per_kb).unwrap_or(0);
+            to_jint(crate::rfx_hw_set_ffi_costs(
+                handle as u64,
+                call_cost,
+                batch_cost,
+            ))
+        },
+    )
 }
 
 /// `RfxNative.transferProbe(ByteBuffer, int)` : mesure du debit Java vers natif.
@@ -265,36 +336,42 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_transferProbe(
     buffer: JByteBuffer,
     length: jint,
 ) -> jlong {
-    let invalid = jlong::from(ErrorCode::InvalidArgument.ffi_code());
+    jni_guard(
+        handle as u64,
+        jlong::from(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let invalid = jlong::from(ErrorCode::InvalidArgument.ffi_code());
 
-    let Ok(address) = env.get_direct_buffer_address(&buffer) else {
-        return invalid;
-    };
-    let Ok(capacity) = env.get_direct_buffer_capacity(&buffer) else {
-        return invalid;
-    };
-    let Ok(length) = usize::try_from(length) else {
-        return invalid;
-    };
-    if address.is_null() || length > capacity {
-        return invalid;
-    }
+            let Ok(address) = env.get_direct_buffer_address(&buffer) else {
+                return invalid;
+            };
+            let Ok(capacity) = env.get_direct_buffer_capacity(&buffer) else {
+                return invalid;
+            };
+            let Ok(length) = usize::try_from(length) else {
+                return invalid;
+            };
+            if address.is_null() || length > capacity {
+                return invalid;
+            }
 
-    let mut checksum: u64 = 0;
-    // SAFETY : `address` et `capacity` proviennent de la JVM pour ce tampon direct,
-    // `length` a ete bornee par `capacity` ci-dessus, et le tampon reste reference
-    // par l'appelant Java pendant tout l'appel.
-    let result =
-        unsafe { crate::rfx_transfer_probe(handle as u64, address, length, &mut checksum) };
-    if result != OK {
-        return jlong::from(result);
-    }
-    // Le bit de poids fort est efface pour que le temoin reste toujours positif :
-    // l'appelant distingue un succes d'un code d'erreur par le signe, et une somme
-    // depassant `i64::MAX` serait autrement lue comme une erreur. Le temoin n'a
-    // d'autre role que d'empecher l'elimination de la lecture par l'optimiseur, sa
-    // valeur exacte n'est jamais interpretee.
-    (checksum & 0x7fff_ffff_ffff_ffff) as jlong
+            let mut checksum: u64 = 0;
+            // SAFETY : `address` et `capacity` proviennent de la JVM pour ce tampon direct,
+            // `length` a ete bornee par `capacity` ci-dessus, et le tampon reste reference
+            // par l'appelant Java pendant tout l'appel.
+            let result =
+                unsafe { crate::rfx_transfer_probe(handle as u64, address, length, &mut checksum) };
+            if result != OK {
+                return jlong::from(result);
+            }
+            // Le bit de poids fort est efface pour que le temoin reste toujours positif :
+            // l'appelant distingue un succes d'un code d'erreur par le signe, et une somme
+            // depassant `i64::MAX` serait autrement lue comme une erreur. Le temoin n'a
+            // d'autre role que d'empecher l'elimination de la lecture par l'optimiseur, sa
+            // valeur exacte n'est jamais interpretee.
+            (checksum & 0x7fff_ffff_ffff_ffff) as jlong
+        },
+    )
 }
 
 /// Nombre de tentatives pour lire un blob dont la taille peut changer.
@@ -349,22 +426,24 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_status(
     _class: JClass,
     handle: jlong,
 ) -> jbyteArray {
-    let null_array: jbyteArray = std::ptr::null_mut();
+    jni_guard(handle as u64, std::ptr::null_mut(), move || {
+        let null_array: jbyteArray = std::ptr::null_mut();
 
-    // SAFETY : `out` est soit nul avec une capacite nulle — forme explicitement admise
-    // par `rfx_status` pour interroger la taille — soit un tampon local possedant
-    // exactement `cap` octets inscriptibles et vivant au-dela de l'appel. `len` est
-    // une locale de `read_sized_blob`.
-    let Some(buffer) =
-        read_sized_blob(|out, cap, len| unsafe { crate::rfx_status(handle as u64, out, cap, len) })
-    else {
-        return null_array;
-    };
+        // SAFETY : `out` est soit nul avec une capacite nulle — forme explicitement admise
+        // par `rfx_status` pour interroger la taille — soit un tampon local possedant
+        // exactement `cap` octets inscriptibles et vivant au-dela de l'appel. `len` est
+        // une locale de `read_sized_blob`.
+        let Some(buffer) = read_sized_blob(|out, cap, len| unsafe {
+            crate::rfx_status(handle as u64, out, cap, len)
+        }) else {
+            return null_array;
+        };
 
-    match env.byte_array_from_slice(&buffer) {
-        Ok(array) => array.into_raw(),
-        Err(_) => null_array,
-    }
+        match env.byte_array_from_slice(&buffer) {
+            Ok(array) => array.into_raw(),
+            Err(_) => null_array,
+        }
+    })
 }
 
 /// `RfxNative.profilerRequestDepth(long, int, int)` : ouvre une session de diagnostic.
@@ -376,13 +455,19 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_profilerRequestDepth
     level_code: jint,
     ticks: jint,
 ) -> jint {
-    let level = u8::try_from(level_code).unwrap_or(u8::MAX);
-    let ticks = u64::try_from(ticks).unwrap_or(0);
-    to_jint(crate::rfx_profiler_request_depth(
+    jni_guard(
         handle as u64,
-        level,
-        ticks,
-    ))
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let level = u8::try_from(level_code).unwrap_or(u8::MAX);
+            let ticks = u64::try_from(ticks).unwrap_or(0);
+            to_jint(crate::rfx_profiler_request_depth(
+                handle as u64,
+                level,
+                ticks,
+            ))
+        },
+    )
 }
 
 /// `RfxNative.profilerTop(long, int)` : classement CBOR, ou `null` en cas d'erreur.
@@ -396,23 +481,25 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_profilerTop(
     handle: jlong,
     limit: jint,
 ) -> jbyteArray {
-    let null_array: jbyteArray = std::ptr::null_mut();
-    // Une limite negative n'a pas de sens ; la ramener a zero rend un classement vide
-    // mais renseigne quand meme les totaux, ce qui reste une reponse honnete.
-    let limit = u32::try_from(limit).unwrap_or(0);
+    jni_guard(handle as u64, std::ptr::null_mut(), move || {
+        let null_array: jbyteArray = std::ptr::null_mut();
+        // Une limite negative n'a pas de sens ; la ramener a zero rend un classement vide
+        // mais renseigne quand meme les totaux, ce qui reste une reponse honnete.
+        let limit = u32::try_from(limit).unwrap_or(0);
 
-    // SAFETY : memes preconditions que pour `status` ci-dessus ; `read_sized_blob`
-    // n'appelle jamais avec un pointeur nul et une capacite non nulle.
-    let Some(buffer) = read_sized_blob(|out, cap, len| unsafe {
-        crate::rfx_profiler_top(handle as u64, limit, out, cap, len)
-    }) else {
-        return null_array;
-    };
+        // SAFETY : memes preconditions que pour `status` ci-dessus ; `read_sized_blob`
+        // n'appelle jamais avec un pointeur nul et une capacite non nulle.
+        let Some(buffer) = read_sized_blob(|out, cap, len| unsafe {
+            crate::rfx_profiler_top(handle as u64, limit, out, cap, len)
+        }) else {
+            return null_array;
+        };
 
-    match env.byte_array_from_slice(&buffer) {
-        Ok(array) => array.into_raw(),
-        Err(_) => null_array,
-    }
+        match env.byte_array_from_slice(&buffer) {
+            Ok(array) => array.into_raw(),
+            Err(_) => null_array,
+        }
+    })
 }
 
 /// `RfxNative.workloadExplain(long, long)` : fiche CBOR d'une unite, ou `null` en cas
@@ -424,22 +511,24 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_workloadExplain(
     handle: jlong,
     work_id: jlong,
 ) -> jbyteArray {
-    let null_array: jbyteArray = std::ptr::null_mut();
-    // Les bits tels quels : Java a lu un hexadecimal non signe.
-    let work_id = work_id as u64;
+    jni_guard(handle as u64, std::ptr::null_mut(), move || {
+        let null_array: jbyteArray = std::ptr::null_mut();
+        // Les bits tels quels : Java a lu un hexadecimal non signe.
+        let work_id = work_id as u64;
 
-    // SAFETY : memes preconditions que pour `status` ci-dessus ; `read_sized_blob`
-    // n'appelle jamais avec un pointeur nul et une capacite non nulle.
-    let Some(buffer) = read_sized_blob(|out, cap, len| unsafe {
-        crate::rfx_workload_explain(handle as u64, work_id, out, cap, len)
-    }) else {
-        return null_array;
-    };
+        // SAFETY : memes preconditions que pour `status` ci-dessus ; `read_sized_blob`
+        // n'appelle jamais avec un pointeur nul et une capacite non nulle.
+        let Some(buffer) = read_sized_blob(|out, cap, len| unsafe {
+            crate::rfx_workload_explain(handle as u64, work_id, out, cap, len)
+        }) else {
+            return null_array;
+        };
 
-    match env.byte_array_from_slice(&buffer) {
-        Ok(array) => array.into_raw(),
-        Err(_) => null_array,
-    }
+        match env.byte_array_from_slice(&buffer) {
+            Ok(array) => array.into_raw(),
+            Err(_) => null_array,
+        }
+    })
 }
 
 /// `RfxNative.workloadRegister(long, byte[])` : enregistre une unite de travail.
@@ -455,22 +544,33 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_workloadRegister(
     handle: jlong,
     descriptor_cbor: JByteArray,
 ) -> jint {
-    let Ok(bytes) = env.convert_byte_array(&descriptor_cbor) else {
-        return to_jint(ErrorCode::InvalidArgument.ffi_code());
-    };
-    let mut probe_id: u32 = crate::RFX_PROBE_ID_NONE;
-    // SAFETY : `bytes` est un `Vec<u8>` vivant de longueur exacte, et `probe_id` une
-    // variable locale ; les deux restent valides pendant tout l'appel.
-    let result = unsafe {
-        crate::rfx_workload_register(handle as u64, bytes.as_ptr(), bytes.len(), &mut probe_id)
-    };
-    if result != OK {
-        return to_jint(result);
-    }
-    if probe_id == crate::RFX_PROBE_ID_NONE {
-        return -1;
-    }
-    jint::try_from(probe_id).unwrap_or(-1)
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let Ok(bytes) = env.convert_byte_array(&descriptor_cbor) else {
+                return to_jint(ErrorCode::InvalidArgument.ffi_code());
+            };
+            let mut probe_id: u32 = crate::RFX_PROBE_ID_NONE;
+            // SAFETY : `bytes` est un `Vec<u8>` vivant de longueur exacte, et `probe_id` une
+            // variable locale ; les deux restent valides pendant tout l'appel.
+            let result = unsafe {
+                crate::rfx_workload_register(
+                    handle as u64,
+                    bytes.as_ptr(),
+                    bytes.len(),
+                    &mut probe_id,
+                )
+            };
+            if result != OK {
+                return to_jint(result);
+            }
+            if probe_id == crate::RFX_PROBE_ID_NONE {
+                return -1;
+            }
+            jint::try_from(probe_id).unwrap_or(-1)
+        },
+    )
 }
 
 /// `RfxNative.probeLevels(long)` : table des niveaux, ou `null` si elle n'a pas change.
@@ -480,38 +580,40 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_probeLevels(
     _class: JClass,
     handle: jlong,
 ) -> jbyteArray {
-    let null_array: jbyteArray = std::ptr::null_mut();
+    jni_guard(handle as u64, std::ptr::null_mut(), move || {
+        let null_array: jbyteArray = std::ptr::null_mut();
 
-    let mut size: usize = 0;
-    // SAFETY : tampon nul avec capacite nulle, forme explicitement admise par
-    // `rfx_probe_levels` pour interroger la taille requise ; `size` est une locale.
-    let result =
-        unsafe { crate::rfx_probe_levels(handle as u64, std::ptr::null_mut(), 0, &mut size) };
-    if result != OK || size == 0 {
-        return null_array;
-    }
+        let mut size: usize = 0;
+        // SAFETY : tampon nul avec capacite nulle, forme explicitement admise par
+        // `rfx_probe_levels` pour interroger la taille requise ; `size` est une locale.
+        let result =
+            unsafe { crate::rfx_probe_levels(handle as u64, std::ptr::null_mut(), 0, &mut size) };
+        if result != OK || size == 0 {
+            return null_array;
+        }
 
-    let mut buffer = vec![0_u8; size];
-    let mut written: usize = 0;
-    // SAFETY : `buffer` possede exactement `size` octets inscriptibles et vit au-dela
-    // de l'appel.
-    let result = unsafe {
-        crate::rfx_probe_levels(
-            handle as u64,
-            buffer.as_mut_ptr(),
-            buffer.len(),
-            &mut written,
-        )
-    };
-    if result != OK {
-        return null_array;
-    }
-    buffer.truncate(written);
+        let mut buffer = vec![0_u8; size];
+        let mut written: usize = 0;
+        // SAFETY : `buffer` possede exactement `size` octets inscriptibles et vit au-dela
+        // de l'appel.
+        let result = unsafe {
+            crate::rfx_probe_levels(
+                handle as u64,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &mut written,
+            )
+        };
+        if result != OK {
+            return null_array;
+        }
+        buffer.truncate(written);
 
-    match env.byte_array_from_slice(&buffer) {
-        Ok(array) => array.into_raw(),
-        Err(_) => null_array,
-    }
+        match env.byte_array_from_slice(&buffer) {
+            Ok(array) => array.into_raw(),
+            Err(_) => null_array,
+        }
+    })
 }
 
 /// `RfxNative.profilerStart(long)` : demarre le profilage (C-05).
@@ -521,7 +623,11 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_profilerStart(
     _class: JClass,
     handle: jlong,
 ) -> jint {
-    to_jint(crate::rfx_profiler_start(handle as u64))
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || to_jint(crate::rfx_profiler_start(handle as u64)),
+    )
 }
 
 /// `RfxNative.tickBegin(long, long, int)` : ouvre la fenetre de tick (IF-02).
@@ -533,7 +639,11 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_tickBegin(
     tick: jlong,
     side: jint,
 ) -> jint {
-    to_jint(crate::rfx_tick_begin(handle as u64, tick as u64, side))
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || to_jint(crate::rfx_tick_begin(handle as u64, tick as u64, side)),
+    )
 }
 
 /// `RfxNative.tickPhase(long, int)` : declare une transition de phase (IF-02).
@@ -544,7 +654,11 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_tickPhase(
     handle: jlong,
     phase: jint,
 ) -> jint {
-    to_jint(crate::rfx_phase(handle as u64, phase))
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || to_jint(crate::rfx_phase(handle as u64, phase)),
+    )
 }
 
 /// `RfxNative.tickEnd(long)` : ferme la fenetre de tick (IF-02).
@@ -556,15 +670,21 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_tickEnd(
     _class: JClass,
     handle: jlong,
 ) -> jlong {
-    let mut flags: u64 = 0;
-    // SAFETY : `flags` est une variable locale valide pendant tout l'appel.
-    let result = unsafe { crate::rfx_tick_end(handle as u64, &mut flags) };
-    if result != OK {
-        return jlong::from(result);
-    }
-    // Les drapeaux tiennent sur quelques bits : la conversion ne peut pas produire
-    // une valeur negative qui serait lue comme un code d'erreur.
-    jlong::try_from(flags & 0x7fff_ffff_ffff_ffff).unwrap_or(0)
+    jni_guard(
+        handle as u64,
+        jlong::from(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let mut flags: u64 = 0;
+            // SAFETY : `flags` est une variable locale valide pendant tout l'appel.
+            let result = unsafe { crate::rfx_tick_end(handle as u64, &mut flags) };
+            if result != OK {
+                return jlong::from(result);
+            }
+            // Les drapeaux tiennent sur quelques bits : la conversion ne peut pas produire
+            // une valeur negative qui serait lue comme un code d'erreur.
+            jlong::try_from(flags & 0x7fff_ffff_ffff_ffff).unwrap_or(0)
+        },
+    )
 }
 
 /// `RfxNative.probeBufferAcquire(long, int)` : tampon de profilage d'un thread (IF-03).
@@ -578,23 +698,25 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_probeBufferAcquire<'
     handle: jlong,
     thread_id: jint,
 ) -> JObject<'local> {
-    let mut address: *mut u8 = std::ptr::null_mut();
-    let mut capacity: usize = 0;
-    // SAFETY : `address` et `capacity` sont des variables locales valides pendant
-    // tout l'appel.
-    let result = unsafe {
-        crate::rfx_probe_buffer_acquire(handle as u64, thread_id, &mut address, &mut capacity)
-    };
-    if result != OK || address.is_null() || capacity == 0 {
-        return JObject::null();
-    }
-    // SAFETY : l'adresse et la capacite viennent d'etre obtenues du natif, qui
-    // possede ce tampon et le maintient en vie aussi longtemps que le handle. La JVM
-    // n'en prend pas la propriete : elle se contente de l'exposer (R-708).
-    match unsafe { env.new_direct_byte_buffer(address, capacity) } {
-        Ok(buffer) => JObject::from(buffer),
-        Err(_) => JObject::null(),
-    }
+    jni_guard(handle as u64, JObject::null(), move || {
+        let mut address: *mut u8 = std::ptr::null_mut();
+        let mut capacity: usize = 0;
+        // SAFETY : `address` et `capacity` sont des variables locales valides pendant
+        // tout l'appel.
+        let result = unsafe {
+            crate::rfx_probe_buffer_acquire(handle as u64, thread_id, &mut address, &mut capacity)
+        };
+        if result != OK || address.is_null() || capacity == 0 {
+            return JObject::null();
+        }
+        // SAFETY : l'adresse et la capacite viennent d'etre obtenues du natif, qui
+        // possede ce tampon et le maintient en vie aussi longtemps que le handle. La JVM
+        // n'en prend pas la propriete : elle se contente de l'exposer (R-708).
+        match unsafe { env.new_direct_byte_buffer(address, capacity) } {
+            Ok(buffer) => JObject::from(buffer),
+            Err(_) => JObject::null(),
+        }
+    })
 }
 
 /// `RfxNative.probeBufferFlush(long, int, int)` : consomme les enregistrements (IF-03).
@@ -606,14 +728,20 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_probeBufferFlush(
     thread_id: jint,
     used: jint,
 ) -> jint {
-    let Ok(used) = usize::try_from(used) else {
-        return to_jint(ErrorCode::InvalidArgument.ffi_code());
-    };
-    to_jint(crate::rfx_probe_buffer_flush(
+    jni_guard(
         handle as u64,
-        thread_id,
-        used,
-    ))
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || {
+            let Ok(used) = usize::try_from(used) else {
+                return to_jint(ErrorCode::InvalidArgument.ffi_code());
+            };
+            to_jint(crate::rfx_probe_buffer_flush(
+                handle as u64,
+                thread_id,
+                used,
+            ))
+        },
+    )
 }
 
 /// `RfxNative.panicTest(long)` : verifie le confinement des panics (mode `debug`).
@@ -623,5 +751,45 @@ pub extern "system" fn Java_dev_rustforgex_bridge_RfxNative_panicTest(
     _class: JClass,
     handle: jlong,
 ) -> jint {
-    to_jint(crate::rfx_panic_test(handle as u64))
+    jni_guard(
+        handle as u64,
+        to_jint(ErrorCode::PanicCaught.ffi_code()),
+        move || to_jint(crate::rfx_panic_test(handle as u64)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    /// Une panic de conversion rend la valeur de repli, sans traverser.
+    #[test]
+    fn a_panic_in_a_jni_symbol_yields_the_fallback() {
+        let value = super::jni_guard(0, -3001_i32, || {
+            if std::hint::black_box(true) {
+                panic!("conversion");
+            }
+            0
+        });
+        assert_eq!(value, -3001);
+        assert_eq!(super::jni_guard(0, -1_i32, || 7), 7);
+    }
+
+    /// CLAUDE.md 4.1 : chaque point d'entree est enveloppe, code de conversion compris.
+    /// Une panic qui s'echappe d'un `extern "system"` interrompt la JVM.
+    #[test]
+    fn every_jni_symbol_runs_inside_the_guard() {
+        let source = include_str!("jni_bridge.rs");
+        let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let symbols: Vec<&str> = code
+            .split("#[no_mangle]")
+            .filter(|chunk| chunk.contains("fn Java_dev_rustforgex_bridge_RfxNative_"))
+            .collect();
+        assert!(symbols.len() >= 20, "symboles trouves : {}", symbols.len());
+        let unguarded: Vec<&str> = symbols
+            .iter()
+            .filter(|chunk| !chunk.contains("jni_guard("))
+            .filter_map(|chunk| chunk.split("RfxNative_").nth(1))
+            .filter_map(|rest| rest.split(['(', '<']).next())
+            .collect();
+        assert!(unguarded.is_empty(), "sans garde : {unguarded:?}");
+    }
 }

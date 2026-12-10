@@ -54,13 +54,19 @@ fn guard(f: impl FnOnce() -> i32) -> i32 {
 /// invalide, runtime detruit), la panic reste capturee et le code `E-3001` est
 /// renvoye. Aucune panic ne peut donc atteindre la JVM.
 fn guard_with_handle(handle: u64, f: impl FnOnce() -> i32) -> i32 {
+    guard_value(handle, ErrorCode::PanicCaught.ffi_code(), f)
+}
+
+/// Meme garde pour un point d'entree qui ne rend pas un code : `fallback` remplace la
+/// valeur perdue. Un handle nul ou invalide ne compte rien.
+fn guard_value<T>(handle: u64, fallback: T, f: impl FnOnce() -> T) -> T {
     match catch_unwind(AssertUnwindSafe(f)) {
-        Ok(code) => code,
+        Ok(value) => value,
         Err(_) => {
             let _ = catch_unwind(AssertUnwindSafe(|| {
                 let _ = runtime::with(handle, |rt| rt.record_panic(Instant::now()));
             }));
-            ErrorCode::PanicCaught.ffi_code()
+            fallback
         }
     }
 }
@@ -554,10 +560,6 @@ pub unsafe extern "C" fn rfx_status(
 ///
 /// Elle ne desarme rien : le gouverneur reste maitre a la baisse et annule la session
 /// des que le budget est depasse.
-///
-/// # Safety
-///
-/// Aucun pointeur n'est deref
 #[no_mangle]
 pub extern "C" fn rfx_profiler_request_depth(handle: u64, level_code: u8, ticks: u64) -> i32 {
     guard_with_handle(handle, || {
