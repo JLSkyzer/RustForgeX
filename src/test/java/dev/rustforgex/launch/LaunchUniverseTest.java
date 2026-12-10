@@ -83,6 +83,16 @@ class LaunchUniverseTest {
         assertFalse(targets.contains(MOD + "UsesFabric"));
     }
 
+    @Test
+    @DisplayName("Le jar factice de l'installeur n'est pas une archive : rien à y lire ni à dire")
+    void theInstallerDummyJarIsNotAnArchive(@TempDir Path root) throws IOException {
+        Path dummy = Files.writeString(root.resolve("forge.jar"), "Dummy File");
+        Path real = jar(root.resolve("real.jar"), "org/example/lib/Library");
+
+        assertTrue(TargetScanner.tooSmallForAnArchive(dummy));
+        assertFalse(TargetScanner.tooSmallForAnArchive(real));
+    }
+
     /** Deux versions du jeu et de Forge, et une bibliothèque d'un autre chargeur. */
     private static Path sharedLibraries(Path root) throws IOException {
         Path shared = root.resolve("Install/libraries");

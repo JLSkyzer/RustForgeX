@@ -61,6 +61,37 @@ class LancementEnParallele(Bac):
         self.assertEqual(essai.lire(essai.VERROU).splitlines(), [voisine])
 
 
+class VerrouEtranger(Bac):
+    def test_une_ligne_ecrite_dans_un_autre_encodage_reste_intacte(self):
+        nous = f'RUSTFORGE-X - essai - {essai.JETON}'
+        voisine = 'AXIONENGINE EN PARALL\u00c8LE'.encode('cp1252')
+        essai.VERROU.write_bytes(nous.encode('utf-8') + b'\r\n' + voisine + b'\r\n')
+
+        essai.noter_pid(7)
+        essai.liberer_verrou()
+
+        self.assertEqual(essai.VERROU.read_bytes().splitlines(), [voisine])
+
+
+class RestaurationBornee(Bac):
+    def test_un_journal_copie_d_ailleurs_ne_touche_rien_hors_de_l_instance(self):
+        dehors = self.racine / 'vrai-modpack'
+        dehors.mkdir()
+        vrai = dehors / 'options.txt'
+        vrai.write_text('original', encoding='utf-8')
+        ancien = self.ecrire('rfx-essai/sauvegarde/s1/options.txt', 'perime')
+        sauvegarde = self.sauvegarde('s1')
+        sauvegarde.actions = [
+            {'type': 'copie', 'source': str(vrai), 'sauvegarde': str(ancien)},
+            {'type': 'ajoute', 'chemin': str(self.instance / '..' / 'vrai-modpack' / 'options.txt')},
+        ]
+
+        self.assertFalse(sauvegarde.restaurer())
+
+        self.assertEqual(vrai.read_text(encoding='utf-8'), 'original')
+        self.assertEqual(len(sauvegarde.actions), 2)
+
+
 class InstanceReelle(Bac):
     def test_une_instance_curseforge_est_refusee(self):
         reelles = self.racine / 'curseforge' / 'Instances'

@@ -364,8 +364,19 @@ public final class TargetScanner {
     /** Archives imbriquées les unes dans les autres : profondeur lue au plus. */
     private static final int MAX_NESTING = 8;
 
+    /** Taille d'une archive ZIP vide : sa seule fin de répertoire central. */
+    private static final int SMALLEST_ARCHIVE = 22;
+
+    /** L'installeur pose des jars factices de quelques octets (« Dummy File »). */
+    static boolean tooSmallForAnArchive(Path path) {
+        return path.toFile().length() < SMALLEST_ARCHIVE;
+    }
+
     /** Ajoute les noms de classes d'une archive, et de celles qu'elle embarque. */
     private static void listArchive(Path archive, Set<String> universe, boolean nested) {
+        if (tooSmallForAnArchive(archive)) {
+            return;
+        }
         try (ZipFile zip = new ZipFile(archive.toFile())) {
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {

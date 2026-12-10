@@ -93,9 +93,14 @@ def log(message: str) -> None:
 
 # ---------------------------------------------------------------- verrou
 
+# Le verrou et la file sont partages : une autre session peut y ecrire en ANSI. Ses octets
+# sont relus et recrits tels quels plutot que de faire echouer la liberation.
+ETRANGERS = 'surrogateescape'
+
+
 def lire(chemin: Path) -> str:
     try:
-        return chemin.read_text(encoding='utf-8').strip()
+        return chemin.read_text(encoding='utf-8', errors=ETRANGERS).strip()
     except FileNotFoundError:
         return ''
 
@@ -126,14 +131,14 @@ def prendre_verrou(libelle: str, attente_max_s: int) -> None:
             # relecture : deux sessions qui ecrivent ensemble n'en gardent qu'une.
             ma_ligne = f"{PROJET} — {libelle} — {datetime.now():%H:%M} — {JETON}"
             if not lire(VERROU):
-                VERROU.write_text(ma_ligne + '\n', encoding='utf-8')
+                VERROU.write_text(ma_ligne + '\n', encoding='utf-8', errors=ETRANGERS)
                 time.sleep(DELAI_RELECTURE_S)
                 if est_a_nous(lire(VERROU)):
                     retirer_de_la_file()
                     log(f"verrou pris : {ma_ligne}")
                     return
         elif not any(inscription_utilisable(ligne) for ligne in file):
-            with FILE.open('a', encoding='utf-8') as f:
+            with FILE.open('a', encoding='utf-8', errors=ETRANGERS) as f:
                 f.write(f"{PROJET} — {libelle} — {datetime.now():%H:%M} — {JETON}" + '\n')
             log(f"verrou pris par « {plein[:90]} » : inscrit dans la file")
         if time.time() - debut > attente_max_s:
@@ -149,7 +154,8 @@ def retirer_de_la_file() -> None:
         trouvee = next((i for i, ligne in enumerate(lignes) if convient(ligne)), None)
         if trouvee is not None:
             del lignes[trouvee]
-            FILE.write_text(''.join(ligne + '\n' for ligne in lignes), encoding='utf-8')
+            FILE.write_text(''.join(ligne + '\n' for ligne in lignes), encoding='utf-8',
+                            errors=ETRANGERS)
             return
 
 
@@ -158,7 +164,7 @@ def noter_pid(pid: int) -> None:
     if any(map(est_a_nous, lignes)):
         VERROU.write_text(''.join(
             (f"{ligne} — pid {pid}" if est_a_nous(ligne) else ligne) + '\n'
-            for ligne in lignes), encoding='utf-8')
+            for ligne in lignes), encoding='utf-8', errors=ETRANGERS)
 
 
 def liberer_verrou() -> None:
@@ -167,7 +173,7 @@ def liberer_verrou() -> None:
     lignes = lire(VERROU).splitlines()
     if any(map(est_a_nous, lignes)):
         VERROU.write_text(''.join(ligne + '\n' for ligne in lignes if not est_a_nous(ligne)),
-                          encoding='utf-8')
+                          encoding='utf-8', errors=ETRANGERS)
         log('verrou libere')
 
 
@@ -253,6 +259,12 @@ class Sauvegarde:
 
     @staticmethod
     def _defaire(action: dict) -> None:
+        # Un journal copie avec une instance porte les chemins de l'original : rien ne se
+        # defait hors de l'instance visee.
+        racine = INSTANCE.resolve()
+        for cle in ('source', 'sauvegarde', 'origine', 'actuel', 'chemin'):
+            if cle in action and racine not in Path(action[cle]).resolve().parents:
+                raise OSError(f"chemin hors de l'instance {INSTANCE} : {action[cle]}")
         if action['type'] == 'copie':
             shutil.copy2(action['sauvegarde'], action['source'])
         elif action['type'] == 'deplace':
