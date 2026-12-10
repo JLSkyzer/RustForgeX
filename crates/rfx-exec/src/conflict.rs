@@ -75,8 +75,10 @@ impl EpochTable {
         self.exact.insert(region, epoch);
         if is_wide(region) {
             self.wide = epoch;
-        } else if let Some(domain) = region.domain() {
-            self.by_domain.insert(domain, epoch);
+        } else {
+            for domain in region.domains() {
+                self.by_domain.insert(*domain, epoch);
+            }
         }
         epoch
     }
@@ -100,8 +102,8 @@ impl EpochTable {
             }
             // Une region fine : par une ecriture d'elle-meme ou de son domaine entier.
             _ => {
-                if let Some(domain) = region.domain() {
-                    if let Some(epoch) = self.exact.get(&Region::Domain(domain)) {
+                for domain in region.domains() {
+                    if let Some(epoch) = self.exact.get(&Region::Domain(*domain)) {
                         last = last.max(*epoch);
                     }
                 }
@@ -194,9 +196,7 @@ impl<'a> ConflictDetector<'a> {
 mod tests {
     use super::*;
     use crate::buffer::{OrderKey, DEFAULT_MAX_COMMANDS};
-    use rfx_model::{
-        BlobRef, BlockPos, BlockStateId, Command, DimId, EntityKey, EntityPatch, WorkId,
-    };
+    use rfx_model::{BlobRef, Command, DimId, EntityKey, WorkId};
 
     fn chunk(cx: i32) -> Region {
         Region::Chunk {
@@ -210,33 +210,11 @@ mod tests {
         Region::Entity(EntityKey { dim: DimId(0), id })
     }
 
-    /// Une commande qui ecrit exactement `region`.
+    /// Une commande qui ecrit exactement `region` ; sans commande bornee pour elle
+    /// (entite, autre domaine), un rappel Java, qui ecrit tout.
     fn writing(region: Region) -> Command {
         match region {
-            Region::Chunk { dim, cx, cz } => Command::SetBlock {
-                dim,
-                pos: BlockPos {
-                    x: cx * 16,
-                    y: 64,
-                    z: cz * 16,
-                },
-                state: BlockStateId(1),
-                flags: 3,
-            },
-            Region::Entity(entity) => Command::UpdateEntity {
-                entity,
-                patch: EntityPatch(BlobRef { offset: 0, len: 0 }),
-            },
-            Region::Domain(Domain::EntityState) => Command::SpawnEntity {
-                dim: DimId(0),
-                proto: rfx_model::EntityProtoId(1),
-                pos: rfx_model::Vec3d {
-                    x: 0.0,
-                    y: 0.0,
-                    z: 0.0,
-                },
-                nbt: None,
-            },
+            Region::Chunk { dim, cx, cz } => Command::MarkChunkDirty { dim, cx, cz },
             Region::Domain(Domain::Network) => Command::SendPacket {
                 target: rfx_model::PacketTarget::All,
                 payload: BlobRef { offset: 0, len: 0 },
@@ -293,9 +271,14 @@ mod tests {
             Verdict::Conflict(chunk(0))
         );
         assert_eq!(
-            detector.check(&buffer(5, 5, &[], &[entity(3)])),
+            detector.check(&buffer(5, 5, &[], &[Region::Domain(Domain::Network)])),
             Verdict::Accept
         );
+        // Une modification d'entite n'est pas bornee : elle ecrit tout (ADR-104).
+        assert!(matches!(
+            detector.check(&buffer(7, 5, &[], &[entity(3)])),
+            Verdict::Conflict(_)
+        ));
         assert!(matches!(
             detector.check(&buffer(6, 5, &[], &[Region::Any])),
             Verdict::Conflict(_)
@@ -338,11 +321,35 @@ mod tests {
             detector.check(&buffer(1, captured, &[entity(7)], &[entity(7)])),
             Verdict::Stale(entity(7))
         );
+        epochs.record(chunk(3));
+        let mut detector = ConflictDetector::new(&epochs, DEFAULT_MAX_CHECKS);
         assert_eq!(
-            detector.check(&buffer(2, captured, &[], &[entity(7)])),
-            Verdict::Stale(entity(7)),
+            detector.check(&buffer(2, captured, &[], &[chunk(3)])),
+            Verdict::Stale(chunk(3)),
             "ecriture aveugle"
         );
+    }
+
+    /// R-480, ADR-104 : une ecriture de chunk perime les lecteurs des domaines que le
+    /// chunk porte, et inversement.
+    #[test]
+    fn a_chunk_write_stales_the_domains_it_stores() {
+        for domain in [
+            Domain::WorldFluids,
+            Domain::WorldLighting,
+            Domain::ChunkData,
+            Domain::BlockEntityState,
+        ] {
+            let mut epochs = EpochTable::new();
+            epochs.record(chunk(0));
+            assert!(
+                epochs.last_write(Region::Domain(domain)) > Epoch(0),
+                "{domain:?}"
+            );
+            let mut epochs = EpochTable::new();
+            epochs.record(Region::Domain(domain));
+            assert!(epochs.last_write(chunk(0)) > Epoch(0), "{domain:?}");
+        }
     }
 
     #[test]
@@ -434,7 +441,7 @@ mod tests {
             .read_regions()
             .iter()
             .copied()
-            .chain(candidate.commands().iter().map(Command::region))
+            .chain(candidate.commands().iter().map(Command::written))
             .collect();
         let stale = touched.iter().any(|region| {
             history
@@ -445,7 +452,7 @@ mod tests {
             earlier
                 .commands()
                 .iter()
-                .any(|c| touched.iter().any(|t| c.region().overlaps(*t)))
+                .any(|c| touched.iter().any(|t| c.written().overlaps(*t)))
         });
         !stale && !conflict
     }

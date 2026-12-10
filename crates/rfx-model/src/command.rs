@@ -194,8 +194,30 @@ impl Command {
         }
     }
 
-    /// Region que la commande ecrit (PARTIE 5.23). Un rappel Java ou une commande du SDK
-    /// peut ecrire n'importe quoi : `Any`, au sens prudent (R-480).
+    /// Region que l'application de la commande peut modifier, pour la detection de
+    /// conflits et la publication (R-480, ADR-104). Distincte de [`Self::region`], la
+    /// region visee.
+    ///
+    /// Seule une commande dont l'effet est borne par sa definition declare une region
+    /// fine. Poser un bloc reveille les voisins, change lumiere, fluides et block
+    /// entities et appelle du code de mods ; une modification d'entite est opaque et peut
+    /// la deplacer ; apparition et retrait declenchent des evenements : `Any`.
+    #[must_use]
+    pub fn written(&self) -> Region {
+        match self {
+            Self::ScheduleTick { .. } | Self::MarkChunkDirty { .. } | Self::SendPacket { .. } => {
+                self.region()
+            }
+            Self::SetBlock { .. }
+            | Self::UpdateEntity { .. }
+            | Self::SpawnEntity { .. }
+            | Self::RemoveEntity { .. }
+            | Self::CallbackJava { .. }
+            | Self::Custom { .. } => Region::Any,
+        }
+    }
+
+    /// Region que la commande vise (R-471 : elle doit etre chargee).
     #[must_use]
     pub fn region(&self) -> Region {
         match *self {
@@ -239,14 +261,28 @@ pub enum Region {
 }
 
 impl Region {
-    /// Domaine qui contient la region ; `None` pour `Any`.
+    /// Domaines dont la region peut porter des donnees (R-480) ; vide pour `Any`, qui les
+    /// recouvre tous. Un chunk porte blocs, fluides, lumiere, block entities et donnees
+    /// de chunk ; une entite, son etat, son inventaire et ses capabilities.
     #[must_use]
-    pub fn domain(self) -> Option<Domain> {
+    pub fn domains(&self) -> &[Domain] {
         match self {
-            Self::Chunk { .. } => Some(Domain::WorldBlocks),
-            Self::Entity(_) => Some(Domain::EntityState),
-            Self::Domain(domain) => Some(domain),
-            Self::Any => None,
+            Self::Chunk { .. } => &[
+                Domain::WorldBlocks,
+                Domain::WorldFluids,
+                Domain::WorldLighting,
+                Domain::ChunkData,
+                Domain::ChunkStatus,
+                Domain::BlockEntityState,
+                Domain::Capabilities,
+            ],
+            Self::Entity(_) => &[
+                Domain::EntityState,
+                Domain::EntityInventory,
+                Domain::Capabilities,
+            ],
+            Self::Domain(domain) => std::slice::from_ref(domain),
+            Self::Any => &[],
         }
     }
 
@@ -259,7 +295,7 @@ impl Region {
             return true;
         }
         match (self, other) {
-            (Self::Domain(d), r) | (r, Self::Domain(d)) => r.domain() == Some(d),
+            (Self::Domain(d), r) | (r, Self::Domain(d)) => r.domains().contains(&d),
             _ => false,
         }
     }
@@ -315,6 +351,60 @@ mod tests {
             dim: OVERWORLD,
             id: 9
         })));
+    }
+
+    #[test]
+    fn a_chunk_covers_every_domain_stored_in_it() {
+        let chunk = Region::Chunk {
+            dim: OVERWORLD,
+            cx: 0,
+            cz: 0,
+        };
+        for domain in [
+            Domain::WorldBlocks,
+            Domain::WorldFluids,
+            Domain::WorldLighting,
+            Domain::ChunkData,
+            Domain::BlockEntityState,
+        ] {
+            assert!(chunk.overlaps(Region::Domain(domain)), "{domain:?}");
+        }
+    }
+
+    /// ADR-104 : une commande dont l'effet n'est pas borne ecrit tout.
+    #[test]
+    fn only_bounded_commands_write_a_fine_region() {
+        let pos = BlockPos { x: 15, y: 64, z: 0 };
+        let entity = EntityKey {
+            dim: OVERWORLD,
+            id: 3,
+        };
+        let set = Command::SetBlock {
+            dim: OVERWORLD,
+            pos,
+            state: BlockStateId(1),
+            flags: 3,
+        };
+        let update = Command::UpdateEntity {
+            entity,
+            patch: EntityPatch(BlobRef { offset: 0, len: 0 }),
+        };
+        let remove = Command::RemoveEntity { entity, reason: 0 };
+        for command in [set, update, remove] {
+            assert_eq!(command.written(), Region::Any, "{command:?}");
+        }
+        let tick = Command::ScheduleTick {
+            dim: OVERWORLD,
+            pos,
+            delay: 1,
+            priority: 0,
+        };
+        assert_eq!(tick.written(), tick.region());
+        assert_eq!(
+            update.region(),
+            Region::Entity(entity),
+            "la visee reste fine"
+        );
     }
 
     #[test]

@@ -158,8 +158,12 @@ impl CommandBuffer {
     /// [`BufferError::NotOpen`] si le buffer n'est plus ouvert.
     pub fn note_read(&mut self, region: Region) -> Result<(), BufferError> {
         self.require_open()?;
-        let domain = region.domain().unwrap_or(rfx_model::Domain::Unknown);
-        self.read_set.domains = self.read_set.domains.with(domain);
+        if region.domains().is_empty() {
+            self.read_set.domains = self.read_set.domains.with(rfx_model::Domain::Unknown);
+        }
+        for domain in region.domains() {
+            self.read_set.domains = self.read_set.domains.with(*domain);
+        }
         if !self.read_regions.contains(&region) {
             self.read_regions.push(region);
         }
@@ -281,7 +285,7 @@ impl CommandBuffer {
     pub fn write_regions(&self) -> Vec<Region> {
         let mut regions: Vec<Region> = Vec::new();
         for command in &self.commands {
-            let region = command.region();
+            let region = command.written();
             if !regions.contains(&region) {
                 regions.push(region);
             }
@@ -304,7 +308,7 @@ pub fn sort_for_commit(buffers: &mut [CommandBuffer]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rfx_model::{BlockPos, BlockStateId, DimId, EntityKey, EntityPatch};
+    use rfx_model::{BlockPos, BlockStateId, DimId, EntityKey};
 
     fn set_block(x: i32) -> Command {
         Command::SetBlock {
@@ -460,14 +464,19 @@ mod tests {
             .read_set()
             .domains
             .contains(rfx_model::Domain::EntityState));
-        buffer.push(set_block(1)).unwrap();
-        buffer.push(set_block(2)).unwrap();
+        let dirty = Command::MarkChunkDirty {
+            dim: DimId(0),
+            cx: 0,
+            cz: 0,
+        };
+        buffer.push(dirty).unwrap();
+        buffer.push(dirty).unwrap();
         buffer
-            .push(Command::UpdateEntity {
-                entity,
-                patch: EntityPatch(BlobRef { offset: 0, len: 0 }),
+            .push(Command::SendPacket {
+                target: rfx_model::PacketTarget::All,
+                payload: BlobRef { offset: 0, len: 0 },
             })
             .unwrap();
-        assert_eq!(buffer.write_regions().len(), 2, "un chunk et une entite");
+        assert_eq!(buffer.write_regions().len(), 2, "un chunk et le reseau");
     }
 }

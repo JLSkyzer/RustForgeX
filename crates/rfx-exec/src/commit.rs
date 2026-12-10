@@ -22,7 +22,7 @@ pub trait Applicator {
     /// Jeton qui permet d'annuler une commande appliquee.
     type Undo;
 
-    /// `true` si la region est chargee ; une commande vers une region dechargee est
+    /// `true` si la region visee est chargee ; une commande vers une region dechargee est
     /// rejetee, jamais l'occasion d'un chargement (R-471).
     fn is_loaded(&self, region: Region) -> bool;
 
@@ -198,7 +198,7 @@ mod tests {
     use crate::buffer::{OrderKey, DEFAULT_MAX_COMMANDS};
     use crate::conflict::DEFAULT_MAX_CHECKS;
     use crate::Epoch;
-    use rfx_model::{BlobRef, BlockPos, BlockStateId, DimId, JavaCallbackId};
+    use rfx_model::{BlobRef, BlockPos, DimId, JavaCallbackId};
     use std::collections::{BTreeMap, BTreeSet};
 
     /// Monde factice : des blocs, des chunks charges, des pannes injectables.
@@ -227,13 +227,15 @@ mod tests {
 
         fn validate(&self, command: &Command, _: &CommandBuffer) -> bool {
             match command {
-                Command::SetBlock { pos, .. } => (-64..320).contains(&pos.y),
+                Command::SetBlock { pos, .. } | Command::ScheduleTick { pos, .. } => {
+                    (-64..320).contains(&pos.y)
+                }
                 _ => true,
             }
         }
 
         fn compensable(&self, command: &Command) -> bool {
-            matches!(command, Command::SetBlock { .. })
+            matches!(command, Command::ScheduleTick { .. })
         }
 
         fn apply(
@@ -243,17 +245,21 @@ mod tests {
         ) -> Result<Option<Self::Undo>, ()> {
             self.external.extend(self.on_apply);
             match *command {
-                Command::SetBlock { pos, state, .. } => {
+                // Le monde factice range les ticks programmes comme des blocs : un effet
+                // borne a son chunk (ADR-104).
+                Command::ScheduleTick {
+                    pos, delay: state, ..
+                } => {
                     if self.unloaded.contains(&(pos.x >> 4)) {
                         // Ne doit jamais arriver : le commit l'a filtre (R-471).
                         self.loads_requested += 1;
                     }
-                    if self.fail_on_state == Some(state.0) {
+                    if self.fail_on_state == Some(state) {
                         return Err(());
                     }
                     let key = (pos.x, pos.y, pos.z);
-                    let previous = self.blocks.insert(key, state.0);
-                    self.log.push((pos.x, state.0));
+                    let previous = self.blocks.insert(key, state);
+                    self.log.push((pos.x, state));
                     Ok(Some((key, previous)))
                 }
                 Command::CallbackJava { .. } => {
@@ -277,11 +283,11 @@ mod tests {
     }
 
     fn set(x: i32, state: u32) -> Command {
-        Command::SetBlock {
+        Command::ScheduleTick {
             dim: DimId(0),
             pos: BlockPos { x, y: 64, z: 0 },
-            state: BlockStateId(state),
-            flags: 3,
+            delay: state,
+            priority: 0,
         }
     }
 
@@ -339,6 +345,30 @@ mod tests {
             cx,
             cz: 0,
         }
+    }
+
+    /// ADR-104 : poser un bloc n'est pas borne a son chunk ; un lecteur du chunk voisin
+    /// est rejete.
+    #[test]
+    fn a_block_write_rejects_a_reader_of_a_neighbour_chunk() {
+        let block = Command::SetBlock {
+            dim: DimId(0),
+            pos: BlockPos { x: 15, y: 64, z: 0 },
+            state: rfx_model::BlockStateId(1),
+            flags: 3,
+        };
+        let mut buffers = vec![
+            sealed(1, 1, 0, &[], &[block]),
+            sealed(2, 2, 0, &[chunk(1)], &[set(32, 2)]),
+        ];
+        let report = run(&mut World::default(), &mut buffers, &mut EpochTable::new());
+        assert_eq!(
+            report.outcomes,
+            vec![
+                (WorkId(1), Outcome::Applied),
+                (WorkId(2), Outcome::Discarded(DiscardReason::Conflict)),
+            ]
+        );
     }
 
     /// T-310 : le commit est deterministe, quel que soit l'ordre de remise des buffers.
@@ -547,15 +577,15 @@ mod tests {
     #[test]
     fn invalid_commands_discard_the_whole_buffer_before_any_effect() {
         let mut world = World::default();
-        let below = Command::SetBlock {
+        let below = Command::ScheduleTick {
             dim: DimId(0),
             pos: BlockPos {
                 x: 0,
                 y: -100,
                 z: 0,
             },
-            state: BlockStateId(1),
-            flags: 3,
+            delay: 1,
+            priority: 0,
         };
         let mut buffers = vec![sealed(1, 1, 10, &[], &[set(16, 1), below])];
         let report = run(&mut world, &mut buffers, &mut EpochTable::new());
@@ -602,7 +632,7 @@ mod tests {
             }
             fn apply(&mut self, command: &Command, _: &CommandBuffer) -> Result<Option<()>, ()> {
                 match command {
-                    Command::SetBlock { state, .. } if state.0 == 2 => Err(()),
+                    Command::ScheduleTick { delay: 2, .. } => Err(()),
                     _ => Ok(None),
                 }
             }
