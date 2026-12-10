@@ -1527,12 +1527,12 @@ commit, détection de conflits, validation, exécution fantôme, retour arrière
 Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test qui échouait.
 
 - [x] Analyseur 1 : pile abstraite non bornée par `max_stack` ; pile au-delà refusée (test)
-- [ ] Analyseur 2 : recopie des chaînes du réservoir de constantes, mémoire (`class.rs`)
-- [ ] Analyseur 3 : objet relu d'un conteneur local puis publié reste « local »
-- [ ] Analyseur 4 : référence de méthode virtuelle liée, captures non échappées (ADR-055)
-- [ ] Analyseur 5 : `ldc` d'une constante dynamique, amorce invisible
-- [ ] Analyseur 6 : `<clinit>` implicite absent du graphe
-- [ ] Analyseur 7 : `ACC_SYNCHRONIZED` ne pose pas `locks`
+- [x] Analyseur 2 : recopie des chaînes du réservoir de constantes, mémoire (`class.rs`)
+- [x] Analyseur 3 : objet relu d'un conteneur local puis publié reste « local »
+- [x] Analyseur 4 : référence de méthode virtuelle liée, captures non échappées (ADR-055)
+- [x] Analyseur 5 : `ldc` d'une constante dynamique, amorce invisible
+- [x] Analyseur 6 : `<clinit>` implicite absent du graphe
+- [x] Analyseur 7 : `ACC_SYNCHRONIZED` ne pose pas `locks`
 - [x] Analyseur 8 : ralentissement mesuré à score positif pour un genre hors du fil (ADR-102, test)
 - [ ] Exécution 1 : écriture postérieure à la capture dans le même tick jamais périmée
 - [ ] Exécution 2 : l'oracle ne compare pas le contenu des blobs
@@ -1659,5 +1659,8 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
 ## Reprise (2026-12-05 ~06:15, limite d'usage atteinte)
 
 - [ ] Essai « deux-mondes » lancé à 06:13 : relire `rfx-essai/resultats/<horodatage>-deux-mondes/` et latest.log, vérifier que le verrou est vidé, puis commiter le scénario (tools/essai-client, non commité).
-- [ ] Agent analyseur terminé, non intégré : branche `worktree-agent-aabb85e7d2e3e1457` (relire, cherry-pick, exclure tests/zz_measure_tmp.rs, vérifier ADR et version d'analyse, tester).
+- [x] Lot analyseur intégré le 2026-12-10 (Analyseur 2 à 7, ADR-108).
+- [ ] Analyseur 9 : exception levée puis rattrapée dans la même méthode, valeur publiée non échappée (à reproduire).
+- [ ] Mesurer en jeu le coût des arêtes `<clinit>` (ADR-108) : durée d'analyse, unités inconnues avec cibles de mixin ; relancer les acceptances C-07 de rfx-bench.
+- [ ] `mutf8.rs` : `sun/nio/cs/GB18030` du JDK 17 refusée (observé, cause supposée : demi-codet isolé).
 - [x] Analyseur 8 corrigé le 2026-12-10 (ADR-102).

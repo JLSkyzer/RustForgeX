@@ -61,6 +61,11 @@ transformé en rien.
 
 #### Corrigé
 
+- Analyseur : valeurs relues d'un conteneur, références de méthode liées, constantes
+  dynamiques, méthodes synchronisées et initialiseurs statiques ne sont plus sous-estimés
+  (C-07, C-11, ADR-108).
+- Lecture des classes : les chaînes recopiées sont bornées, une classe hostile ne peut plus
+  épuiser la mémoire (C-07, FM-15).
 - C-15 : un genre hors du fil mesuré plus lent que Java ne reçoit plus le crédit du fil
   autoritatif soulagé, et ne peut donc plus s'activer (ADR-102).
 - C-40 : `artifactVerify` refuse un JAR sans le natif de la plateforme (sauf `-PsansNatif`)
