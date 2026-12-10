@@ -176,6 +176,24 @@ pub enum Command {
 }
 
 impl Command {
+    /// Plage de donnees que la commande designe dans son buffer, s'il y en a une.
+    #[must_use]
+    pub fn blob(&self) -> Option<BlobRef> {
+        match *self {
+            Self::UpdateEntity {
+                patch: EntityPatch(blob),
+                ..
+            } => Some(blob),
+            Self::SpawnEntity { nbt, .. } => nbt,
+            Self::SendPacket { payload, .. } | Self::Custom { payload, .. } => Some(payload),
+            Self::CallbackJava { arg, .. } => Some(arg),
+            Self::SetBlock { .. }
+            | Self::RemoveEntity { .. }
+            | Self::ScheduleTick { .. }
+            | Self::MarkChunkDirty { .. } => None,
+        }
+    }
+
     /// Region que la commande ecrit (PARTIE 5.23). Un rappel Java ou une commande du SDK
     /// peut ecrire n'importe quoi : `Any`, au sens prudent (R-480).
     #[must_use]

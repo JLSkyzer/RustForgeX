@@ -51,13 +51,34 @@ pub struct Thrown {
     pub condition: u32,
 }
 
+/// Une commande produite, avec le contenu qu'elle designe.
+#[derive(Debug, Clone)]
+pub struct Emitted {
+    /// Cle d'ordre du buffer qui la porte.
+    pub order: (i32, u64, u32),
+    /// Rang dans ce buffer.
+    pub rank: u32,
+    /// La commande.
+    pub command: Command,
+    /// Les octets que designe son [`Command::blob`] ; vide sans plage. Une longueur qui
+    /// ne correspond pas a la plage rend l'execution incomparable : divergence.
+    pub payload: Vec<u8>,
+}
+
+impl Emitted {
+    fn is_complete(&self) -> bool {
+        let announced = self.command.blob().map_or(0, |blob| blob.len);
+        u32::try_from(self.payload.len()) == Ok(announced)
+    }
+}
+
 /// Ce qu'une execution a produit.
 #[derive(Debug, Clone, Default)]
 pub struct Outcome {
     /// Valeurs rendues.
     pub returned: Vec<Value>,
-    /// Commandes, chacune avec la cle d'ordre de son buffer et son rang dans le buffer.
-    pub commands: Vec<((i32, u64, u32), u32, Command)>,
+    /// Commandes produites.
+    pub commands: Vec<Emitted>,
     /// Empreinte de chaque region ecrite.
     pub region_hashes: Vec<(Region, u64)>,
     /// Exception levee, s'il y en a une.
@@ -71,7 +92,8 @@ pub struct Outcome {
 pub enum Mismatch {
     /// Les valeurs rendues different.
     Returned,
-    /// Les sequences de commandes different, apres tri par cle d'ordre.
+    /// Les sequences de commandes different, apres tri par cle d'ordre, contenu des
+    /// plages de donnees compris, ou un contenu manque.
     Commands,
     /// Une region ecrite differe, ou l'ensemble des regions ecrites.
     Regions,
@@ -109,9 +131,9 @@ pub fn same_command(a: &Command, b: &Command) -> bool {
     }
 }
 
-fn sorted_commands(outcome: &Outcome) -> Vec<&((i32, u64, u32), u32, Command)> {
+fn sorted_commands(outcome: &Outcome) -> Vec<&Emitted> {
     let mut sorted: Vec<_> = outcome.commands.iter().collect();
-    sorted.sort_by_key(|(key, rank, _)| (*key, *rank));
+    sorted.sort_by_key(|emitted| (emitted.order, emitted.rank));
     sorted
 }
 
@@ -155,9 +177,13 @@ pub fn compare(reference: &Outcome, candidate: &Outcome) -> Result<(), Mismatch>
     }
     let (a, b) = (sorted_commands(reference), sorted_commands(candidate));
     let commands = a.len() == b.len()
-        && a.iter()
-            .zip(&b)
-            .all(|(x, y)| x.0 == y.0 && x.1 == y.1 && same_command(&x.2, &y.2));
+        && a.iter().zip(&b).all(|(x, y)| {
+            x.order == y.order
+                && x.rank == y.rank
+                && same_command(&x.command, &y.command)
+                && x.is_complete()
+                && x.payload == y.payload
+        });
     if !commands {
         return Err(Mismatch::Commands);
     }
@@ -176,7 +202,9 @@ pub fn compare(reference: &Outcome, candidate: &Outcome) -> Result<(), Mismatch>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rfx_model::{BlockPos, BlockStateId, DimId, EntityProtoId};
+    use rfx_model::{
+        BlobRef, BlockPos, BlockStateId, DimId, EntityKey, EntityPatch, EntityProtoId,
+    };
 
     fn set_block(x: i32) -> Command {
         Command::SetBlock {
@@ -196,10 +224,19 @@ mod tests {
         }
     }
 
+    fn emitted(key: u64, command: Command, payload: &[u8]) -> Emitted {
+        Emitted {
+            order: (0, key, 0),
+            rank: 0,
+            command,
+            payload: payload.to_vec(),
+        }
+    }
+
     fn outcome() -> Outcome {
         Outcome {
             returned: vec![Value::Int(4), Value::Double(0.1 + 0.2)],
-            commands: vec![((0, 1, 0), 0, set_block(1)), ((0, 2, 0), 0, set_block(2))],
+            commands: vec![emitted(1, set_block(1), &[]), emitted(2, set_block(2), &[])],
             region_hashes: vec![(Region::Any, 7)],
             thrown: None,
             events: vec![1, 2],
@@ -256,18 +293,41 @@ mod tests {
             "l'ordre d'arrivee ne compte pas"
         );
         let mut changed = outcome();
-        changed.commands[1].2 = set_block(3);
+        changed.commands[1].command = set_block(3);
         assert_eq!(compare(&outcome(), &changed), Err(Mismatch::Commands));
         let mut missing = outcome();
         missing.commands.pop();
         assert_eq!(compare(&outcome(), &missing), Err(Mismatch::Commands));
         let mut reordered = outcome();
-        reordered.commands[0].0 = (0, 3, 0);
+        reordered.commands[0].order = (0, 3, 0);
         assert_eq!(
             compare(&outcome(), &reordered),
             Err(Mismatch::Commands),
             "meme contenu, autre ordre au commit"
         );
+    }
+
+    /// T-332 : le contenu des plages de donnees se compare ; la meme plage ne suffit pas.
+    #[test]
+    fn blob_contents_are_compared() {
+        let patch = Command::UpdateEntity {
+            entity: EntityKey {
+                dim: DimId(0),
+                id: 7,
+            },
+            patch: EntityPatch(BlobRef { offset: 0, len: 4 }),
+        };
+        let with = |payload: &[u8]| Outcome {
+            commands: vec![emitted(1, patch, payload)],
+            ..Outcome::default()
+        };
+        assert_eq!(compare(&with(&[1, 2, 3, 4]), &with(&[1, 2, 3, 4])), Ok(()));
+        assert_eq!(
+            compare(&with(&[1, 2, 3, 4]), &with(&[1, 2, 3, 5])),
+            Err(Mismatch::Commands)
+        );
+        // Un contenu absent des deux cotes ne se compare pas : divergence.
+        assert_eq!(compare(&with(&[]), &with(&[])), Err(Mismatch::Commands));
     }
 
     #[test]
