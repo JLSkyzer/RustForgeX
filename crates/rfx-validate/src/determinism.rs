@@ -34,11 +34,12 @@ impl DeterminismCheck {
         }
     }
 
-    /// Enregistre une execution fantome faite sur les entrees d'empreinte `inputs`. La
-    /// premiere devient la reference. Une execution sur d'autres entrees n'apprend rien
-    /// et est ignoree ; apres une divergence, plus rien n'est lu.
-    pub fn record(&mut self, inputs: u64, outcome: &Outcome) {
-        if self.mismatch.is_some() {
+    /// Enregistre une execution fantome du code d'empreinte `fingerprint`, faite sur les
+    /// entrees d'empreinte `inputs`. La premiere devient la reference. Une execution d'un
+    /// autre code ou sur d'autres entrees n'apprend rien et est ignoree ; apres une
+    /// divergence, plus rien n'est lu.
+    pub fn record(&mut self, fingerprint: u64, inputs: u64, outcome: &Outcome) {
+        if fingerprint != self.fingerprint || self.mismatch.is_some() {
             return;
         }
         match &self.reference {
@@ -123,10 +124,10 @@ mod tests {
         let mut check = DeterminismCheck::new(1);
         assert_eq!(check.verdict(), Tri::Unknown);
         for _ in 0..DETERMINISM_RUNS - 1 {
-            check.record(7, &outcome(42));
+            check.record(1, 7, &outcome(42));
             assert_eq!(check.verdict(), Tri::Unknown);
         }
-        check.record(7, &outcome(42));
+        check.record(1, 7, &outcome(42));
         assert_eq!(DETERMINISM_RUNS, 32);
         assert_eq!(check.verified_runs(), 32);
         assert_eq!(check.verdict(), Tri::Yes);
@@ -138,13 +139,13 @@ mod tests {
         for identical_before in [1, DETERMINISM_RUNS + 5] {
             let mut check = DeterminismCheck::new(1);
             for _ in 0..identical_before {
-                check.record(7, &outcome(42));
+                check.record(1, 7, &outcome(42));
             }
-            check.record(7, &outcome(43));
+            check.record(1, 7, &outcome(43));
             assert_eq!(check.verdict(), Tri::No);
             assert_eq!(check.mismatch(), Some(Mismatch::Returned));
             for _ in 0..DETERMINISM_RUNS * 2 {
-                check.record(7, &outcome(42));
+                check.record(1, 7, &outcome(42));
             }
             assert_eq!(check.verdict(), Tri::No);
             assert_eq!(check.verified_runs(), identical_before);
@@ -157,25 +158,38 @@ mod tests {
     #[test]
     fn runs_on_other_inputs_prove_nothing() {
         let mut check = DeterminismCheck::new(1);
-        check.record(7, &outcome(42));
+        check.record(1, 7, &outcome(42));
         for _ in 0..DETERMINISM_RUNS * 2 {
-            check.record(8, &outcome(42));
-            check.record(9, &outcome(1));
+            check.record(1, 8, &outcome(42));
+            check.record(1, 9, &outcome(1));
         }
         assert_eq!(check.verified_runs(), 1);
         assert_eq!(check.verdict(), Tri::Unknown);
+    }
+
+    /// Une execution de l'ancien code ne devient pas la reference du nouveau.
+    #[test]
+    fn a_run_of_another_fingerprint_is_ignored() {
+        let mut check = DeterminismCheck::new(1);
+        check.on_fingerprint(2);
+        check.record(1, 7, &outcome(42));
+        assert_eq!(check.verified_runs(), 0);
+        check.record(2, 7, &outcome(43));
+        check.record(1, 7, &outcome(44));
+        assert_eq!(check.verified_runs(), 1);
+        assert_eq!(check.mismatch(), None);
     }
 
     /// Un code qui change repart de zero.
     #[test]
     fn a_new_fingerprint_starts_over() {
         let mut check = DeterminismCheck::new(1);
-        check.record(7, &outcome(42));
-        check.record(7, &outcome(43));
+        check.record(1, 7, &outcome(42));
+        check.record(1, 7, &outcome(43));
         check.on_fingerprint(2);
         assert_eq!(check.verdict(), Tri::Unknown);
         assert_eq!(check.verified_runs(), 0);
-        check.record(8, &outcome(1));
+        check.record(2, 8, &outcome(1));
         assert_eq!(check.verified_runs(), 1, "nouvelle reference");
     }
 
@@ -188,7 +202,7 @@ mod tests {
             ..DeterminismFacts::default()
         };
         let mut check = DeterminismCheck::new(1);
-        check.record(7, &outcome(42));
+        check.record(1, 7, &outcome(42));
         for statique in [Tri::Yes, Tri::Unknown, Tri::No] {
             let seen = check.apply(facts(statique));
             assert_eq!(seen.verified_runs, 1);
@@ -201,12 +215,12 @@ mod tests {
             assert_eq!(seen.deterministic, expected, "{statique:?} non verifie");
         }
         for _ in 1..DETERMINISM_RUNS {
-            check.record(7, &outcome(42));
+            check.record(1, 7, &outcome(42));
         }
         assert_eq!(check.apply(facts(Tri::Yes)).deterministic, Tri::Yes);
         assert_eq!(check.apply(facts(Tri::Unknown)).deterministic, Tri::Unknown);
         assert_eq!(check.apply(facts(Tri::No)).deterministic, Tri::No);
-        check.record(7, &outcome(43));
+        check.record(1, 7, &outcome(43));
         let seen = check.apply(facts(Tri::Yes));
         assert_eq!((seen.deterministic, seen.mismatches), (Tri::No, 1));
     }

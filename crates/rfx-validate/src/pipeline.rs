@@ -73,6 +73,8 @@ pub enum Refusal {
 pub struct Pipeline {
     stage: Stage,
     fingerprint: u64,
+    /// Invocations canary conformes constatees.
+    canary_samples: u32,
 }
 
 /// Brassage de 64 bits (`splitmix64`), pour choisir le trafic de canary.
@@ -90,6 +92,7 @@ impl Pipeline {
         Self {
             stage: Stage::Candidate,
             fingerprint,
+            canary_samples: 0,
         }
     }
 
@@ -130,18 +133,30 @@ impl Pipeline {
         Ok(())
     }
 
-    /// Enregistre une execution fantome. Une divergence bannit (R-490) ; au bout de
-    /// [`SHADOW_RUNS`] executions conformes, le canary commence si le gain estime est
-    /// confirme. Sans effet hors de l'etat `SHADOW`.
-    pub fn record_shadow(&mut self, run: Result<(), Mismatch>, gain_confirmed: bool, tick: u64) {
+    /// Enregistre une execution fantome du code d'empreinte `fingerprint`. Une divergence
+    /// bannit (R-490) ; au bout de [`SHADOW_RUNS`] executions conformes, le canary
+    /// commence si le gain estime est confirme. Sans effet hors de l'etat `SHADOW`, ou
+    /// pour une autre empreinte : une execution partie avant un rechargement ne dit rien
+    /// du code present.
+    pub fn record_shadow(
+        &mut self,
+        fingerprint: u64,
+        run: Result<(), Mismatch>,
+        gain_confirmed: bool,
+        tick: u64,
+    ) {
         let Stage::Shadow { matched } = self.stage else {
             return;
         };
+        if fingerprint != self.fingerprint {
+            return;
+        }
         match run {
             Err(mismatch) => self.stage = Stage::Banned(BanCause::Mismatch(mismatch)),
             Ok(()) => {
                 let matched = matched.saturating_add(1);
                 self.stage = if matched >= SHADOW_RUNS && gain_confirmed {
+                    self.canary_samples = 0;
                     Stage::Canary { since: tick }
                 } else {
                     Stage::Shadow { matched }
@@ -161,26 +176,30 @@ impl Pipeline {
         }
     }
 
-    /// Enregistre une invocation canary : une divergence ou un depassement de delai
-    /// bannissent. Sans effet hors du canary.
-    pub fn record_canary(&mut self, run: Result<(), Mismatch>, timed_out: bool) {
-        if !matches!(self.stage, Stage::Canary { .. }) {
+    /// Enregistre une invocation canary du code d'empreinte `fingerprint` : une divergence
+    /// ou un depassement de delai bannissent. Sans effet hors du canary, ou pour une autre
+    /// empreinte.
+    pub fn record_canary(&mut self, fingerprint: u64, run: Result<(), Mismatch>, timed_out: bool) {
+        if !matches!(self.stage, Stage::Canary { .. }) || fingerprint != self.fingerprint {
             return;
         }
         if let Err(mismatch) = run {
             self.stage = Stage::Banned(BanCause::Mismatch(mismatch));
         } else if timed_out {
             self.stage = Stage::Banned(BanCause::Timeout);
+        } else {
+            self.canary_samples = self.canary_samples.saturating_add(1);
         }
     }
 
-    /// Clot le canary a `tick` s'il a dure [`CANARY_TICKS`] : active si le gain mesure
-    /// est positif, bannie sinon (R-492). Une estimation ne compte pas.
+    /// Clot le canary a `tick` s'il a dure [`CANARY_TICKS`] **et** qu'au moins une
+    /// invocation canary a ete constatee : active si le gain mesure est positif, bannie
+    /// sinon (R-492). Une estimation ne compte pas ; sans invocation, le canary continue.
     pub fn close_canary(&mut self, tick: u64, measured_gain_ns: Option<f64>) {
         let Stage::Canary { since } = self.stage else {
             return;
         };
-        if tick.saturating_sub(since) < CANARY_TICKS {
+        if tick.saturating_sub(since) < CANARY_TICKS || self.canary_samples == 0 {
             return;
         }
         self.stage = match measured_gain_ns {
@@ -219,8 +238,14 @@ mod tests {
 
     fn through_shadow(p: &mut Pipeline) {
         for _ in 0..SHADOW_RUNS {
-            p.record_shadow(Ok(()), true, 1_000);
+            p.record_shadow(42, Ok(()), true, 1_000);
         }
+    }
+
+    /// Fantome conforme puis une invocation canary conforme.
+    fn through_canary_sample(p: &mut Pipeline) {
+        through_shadow(p);
+        p.record_canary(42, Ok(()), false);
     }
 
     /// T-330 : une divergence injectee, meme a la derniere execution, bannit.
@@ -228,14 +253,14 @@ mod tests {
     fn an_injected_mismatch_bans() {
         let mut p = started();
         for _ in 0..SHADOW_RUNS - 1 {
-            p.record_shadow(Ok(()), true, 0);
+            p.record_shadow(42, Ok(()), true, 0);
         }
-        p.record_shadow(Err(Mismatch::Returned), true, 0);
+        p.record_shadow(42, Err(Mismatch::Returned), true, 0);
         assert_eq!(
             p.stage(),
             Stage::Banned(BanCause::Mismatch(Mismatch::Returned))
         );
-        p.record_shadow(Ok(()), true, 0);
+        p.record_shadow(42, Ok(()), true, 0);
         assert!(
             !p.is_active() && !p.admits(1),
             "bannie, elle n'execute plus rien"
@@ -243,7 +268,7 @@ mod tests {
 
         let mut canary = started();
         through_shadow(&mut canary);
-        canary.record_canary(Err(Mismatch::Commands), false);
+        canary.record_canary(42, Err(Mismatch::Commands), false);
         assert_eq!(
             canary.stage(),
             Stage::Banned(BanCause::Mismatch(Mismatch::Commands))
@@ -255,7 +280,7 @@ mod tests {
     fn no_promotion_without_a_measured_gain() {
         for gain in [None, Some(0.0), Some(-5.0), Some(f64::NAN)] {
             let mut p = started();
-            through_shadow(&mut p);
+            through_canary_sample(&mut p);
             p.close_canary(1_000 + CANARY_TICKS, gain);
             assert_eq!(
                 p.stage(),
@@ -264,7 +289,7 @@ mod tests {
             );
         }
         let mut p = started();
-        through_shadow(&mut p);
+        through_canary_sample(&mut p);
         p.close_canary(1_000 + CANARY_TICKS - 1, Some(10.0));
         assert!(
             matches!(p.stage(), Stage::Canary { .. }),
@@ -274,11 +299,37 @@ mod tests {
         assert!(p.is_active());
     }
 
+    /// PARTIE 5.24 : « aucun mismatch » sur un echantillon vide ne prouve rien.
+    #[test]
+    fn no_promotion_without_a_canary_invocation() {
+        let mut p = started();
+        through_shadow(&mut p);
+        p.close_canary(1_000 + CANARY_TICKS, Some(10.0));
+        assert!(matches!(p.stage(), Stage::Canary { .. }), "{:?}", p.stage());
+    }
+
+    /// Une execution d'un autre code, terminee apres un rechargement, ne compte pas.
+    #[test]
+    fn a_run_of_another_fingerprint_counts_for_nothing() {
+        let mut p = started();
+        p.on_fingerprint(43);
+        p.begin(true, true, TransformationLevel::Tl4).unwrap();
+        p.record_shadow(42, Ok(()), true, 0);
+        p.record_shadow(42, Err(Mismatch::Events), true, 0);
+        assert_eq!(p.stage(), Stage::Shadow { matched: 0 });
+
+        let mut canary = started();
+        through_shadow(&mut canary);
+        canary.record_canary(41, Ok(()), false);
+        canary.close_canary(1_000 + CANARY_TICKS, Some(1.0));
+        assert!(matches!(canary.stage(), Stage::Canary { .. }));
+    }
+
     #[test]
     fn the_shadow_needs_all_runs_and_a_confirmed_estimate() {
         let mut p = started();
         for _ in 0..SHADOW_RUNS {
-            p.record_shadow(Ok(()), false, 0);
+            p.record_shadow(42, Ok(()), false, 0);
         }
         assert_eq!(
             p.stage(),
@@ -286,11 +337,11 @@ mod tests {
                 matched: SHADOW_RUNS
             }
         );
-        p.record_shadow(Ok(()), true, 7);
+        p.record_shadow(42, Ok(()), true, 7);
         assert_eq!(p.stage(), Stage::Canary { since: 7 });
         let mut short = started();
         for _ in 0..SHADOW_RUNS - 1 {
-            short.record_shadow(Ok(()), true, 0);
+            short.record_shadow(42, Ok(()), true, 0);
         }
         assert!(matches!(short.stage(), Stage::Shadow { .. }));
     }
@@ -306,6 +357,7 @@ mod tests {
             (9_000..11_000).contains(&admitted),
             "{admitted} sur 100 000"
         );
+        p.record_canary(42, Ok(()), false);
         p.close_canary(1_000 + CANARY_TICKS, Some(1.0));
         assert!(
             (0..1_000_u64).all(|i| p.admits(i)),
@@ -317,7 +369,7 @@ mod tests {
     fn a_timeout_or_a_regression_bans_and_a_new_fingerprint_rehabilitates() {
         let mut p = started();
         through_shadow(&mut p);
-        p.record_canary(Ok(()), true);
+        p.record_canary(42, Ok(()), true);
         assert_eq!(p.stage(), Stage::Banned(BanCause::Timeout));
         p.on_fingerprint(42);
         assert_eq!(p.stage(), Stage::Banned(BanCause::Timeout), "meme code");
@@ -325,7 +377,7 @@ mod tests {
         assert_eq!(p.stage(), Stage::Candidate);
 
         let mut active = started();
-        through_shadow(&mut active);
+        through_canary_sample(&mut active);
         active.close_canary(2_000, Some(3.0));
         active.regress();
         assert_eq!(active.stage(), Stage::Banned(BanCause::Regressed));
@@ -361,7 +413,9 @@ mod tests {
         };
         let mut activations = 0;
         for _ in 0..2_000 {
-            let mut p = Pipeline::new(next());
+            let fingerprint = next();
+            let mut p = Pipeline::new(fingerprint);
+            let mut sampled = false;
             let _ = p.begin(true, true, TransformationLevel::Tl4);
             let (mut conform, mut canary_start, mut tick) = (0_u32, None, 0_u64);
             let mut positive_close = false;
@@ -372,6 +426,7 @@ mod tests {
                         let ok = next() % 500 != 0;
                         let before = p.stage();
                         p.record_shadow(
+                            fingerprint,
                             if ok { Ok(()) } else { Err(Mismatch::Events) },
                             next() % 4 != 0,
                             tick,
@@ -383,7 +438,10 @@ mod tests {
                             canary_start = Some(tick);
                         }
                     }
-                    3 => p.record_canary(Ok(()), next() % 50 == 0),
+                    3 => {
+                        sampled |= matches!(p.stage(), Stage::Canary { .. });
+                        p.record_canary(fingerprint, Ok(()), next() % 50 == 0);
+                    }
                     _ => {
                         let gain = match next() % 3 {
                             0 => None,
@@ -402,6 +460,7 @@ mod tests {
                     let start = canary_start.expect("passee par le canary");
                     assert!(tick - start >= CANARY_TICKS);
                     assert!(positive_close, "gain mesure positif");
+                    assert!(sampled, "echantillon canary");
                     activations += 1;
                     break;
                 }
