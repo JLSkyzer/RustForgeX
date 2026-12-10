@@ -646,4 +646,34 @@ class ProbeSinkTest {
         assertEquals(2, bridge.flushes.size(), "le tampon est vidé à chaque fois");
         assertEquals(2, sink.recordsWritten());
     }
+
+    /**
+     * L'appel à {@code enter} précède le {@code try} injecté : une exception qui s'en
+     * échapperait remonterait dans le code du jeu.
+     */
+    @Test
+    @DisplayName("R-310 : enter() ne lève jamais, même si le natif lève")
+    void enterNeverThrows() {
+        int[] acquisitions = {0};
+        FakeBridge bridge = new FakeBridge() {
+            @Override
+            public ByteBuffer probeBufferAcquire(long handle, int threadId) {
+                acquisitions[0]++;
+                throw new UnsatisfiedLinkError("natif absent");
+            }
+        };
+        ProbeSink sink = new ProbeSink(bridge, HANDLE);
+        RfxProbes.install(sink, new byte[] {1});
+        try {
+            long failedBefore = RfxProbes.failedRecords();
+
+            assertEquals(0L, RfxProbes.enter(0));
+            assertEquals(0L, RfxProbes.enter(0));
+
+            assertTrue(RfxProbes.failedRecords() > failedBefore, "le défaut se compte");
+            assertEquals(1, acquisitions[0], "un fil en échec ne retente qu'au tick suivant");
+        } finally {
+            RfxProbes.uninstall();
+        }
+    }
 }

@@ -669,14 +669,27 @@ public final class ProbeSink {
         if (previous != null && previous.epoch == epoch) {
             return null;
         }
-        ThreadState created = attach();
+        ThreadState created;
+        try {
+            created = attach();
+        } catch (RuntimeException | LinkageError e) {
+            // Un natif qui lève est un refus : sans marqueur, ce fil retenterait à
+            // chaque appel sondé.
+            refuse(previous, epoch);
+            throw e;
+        }
         if (created != null) {
             return created;
         }
+        refuse(previous, epoch);
+        return null;
+    }
+
+    /** Retient qu'un fil a été refusé pendant {@code epoch}. */
+    private void refuse(ThreadState previous, long epoch) {
         ThreadState marker = previous != null ? previous : ThreadState.refused();
         marker.epoch = epoch;
         state.set(marker);
-        return null;
     }
 
     /**

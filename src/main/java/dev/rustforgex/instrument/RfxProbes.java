@@ -175,7 +175,13 @@ public final class RfxProbes {
             // « plus un » faisait exactement ce que R-700 interdit.
             ProbeSink current = sink;
             if (current != null) {
-                current.count(probeId);
+                try {
+                    current.count(probeId);
+                } catch (RuntimeException | LinkageError e) {
+                    // L'appel injecté précède le `try` de la méthode sondée : rien ne
+                    // doit en sortir.
+                    UNKNOWN_PROBES.incrementAndGet();
+                }
             }
             return 0L;
         }
