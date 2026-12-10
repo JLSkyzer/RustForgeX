@@ -981,3 +981,7 @@ conclure qu'un écart vient du jeu, relire ce que le test lui-même rend variabl
 - [2026-12-10] | les essais tournaient dans l'instance CurseForge avec laquelle Killian joue ; il a dû en retirer le mod, et un essai tué (12-05) n'avait rien restauré | l'accord « essais sur l'instance » a été pris pour acquis, et la remise en état ne tenait qu'à un bloc `finally` | un essai tourne toujours sur une copie hors de CurseForge (le script refuse sinon) ; un vrai modpack ne s'ouvre qu'en lecture
 
 - [2026-12-10] | un test de référence liée écrit avec `b::noop` pouvait masquer le défaut | javac ajoute `Objects.requireNonNull`, non résolu sans JDK dans l'index, ce qui rend déjà l'unité inconnue | écrire le cas avec `this::m` et vérifier le bytecode de la classe de test par `javap` avant de conclure
+
+- [2026-12-10] | une écriture du même tick, après la capture, passait pour « vue », et les essais reprenaient la même prémisse | le numéro de tick servait d'epoch | une péremption se juge sur un rang par écriture, jamais sur une horloge plus grossière que l'ordre des écritures ; vérifier l'ordre des phases avant d'écrire l'essai
+
+- [2026-12-10] | des régions écrites étaient sous-déclarées | une même méthode `region()` servait à la région visée et à la région écrite | distinguer ce qu'une commande vise de ce que son application peut modifier ; un effet non borné par sa définition écrit tout

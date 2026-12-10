@@ -61,6 +61,12 @@ transformé en rien.
 
 #### Corrigé
 
+- Socle d'exécution (jamais appelé en jeu) : péremption par rang d'écriture et écritures
+  Java [R-441, INV-09] ; oracle comparant les données des commandes [R-490] ; régions
+  écrites non sous-déclarées [R-480] ; échec partiel fatal publié et banni [FM-30, FM-31] ;
+  canary et mesures liés à des preuves et à l'empreinte [SM-03, R-401] ; cache de résultats
+  révoqué au retour arrière [C-32] ; buffers fantômes non commitables [INV-03] ;
+  bannissements levés seulement par un nouveau code [R-512]. ADR-103 à ADR-105.
 - Analyseur : valeurs relues d'un conteneur, références de méthode liées, constantes
   dynamiques, méthodes synchronisées et initialiseurs statiques ne sont plus sous-estimés
   (C-07, C-11, ADR-108).

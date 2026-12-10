@@ -1534,14 +1534,16 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [x] Analyseur 6 : `<clinit>` implicite absent du graphe
 - [x] Analyseur 7 : `ACC_SYNCHRONIZED` ne pose pas `locks`
 - [x] Analyseur 8 : ralentissement mesuré à score positif pour un genre hors du fil (ADR-102, test)
-- [ ] Exécution 1 : écriture postérieure à la capture dans le même tick jamais périmée
-- [ ] Exécution 2 : l'oracle ne compare pas le contenu des blobs
-- [ ] Exécution 3 : régions écrites sous-déclarées (domaines, voisins, déplacement)
-- [ ] Exécution 4 : échec fatal ou partiel sans publication ni bannissement
-- [ ] Exécution 5 : canary fermé sans invocation ; mesures sans empreinte
-- [ ] Exécution 6 : le cache de résultats survit au retour arrière
-- [ ] Exécution 7 : un buffer fantôme scellé reste commitable
-- [ ] Exécution 8 : `Ledger::on_fingerprint` ne compare aucune empreinte
+- [x] Exécution 1 : epoch = rang d'écriture, écritures Java relevées par l'applicateur (ADR-103)
+- [x] Exécution 2 : l'oracle compare le contenu des blobs
+- [x] Exécution 3 : `Command::written()`, domaines d'un chunk et d'une entité (ADR-104)
+- [x] Exécution 4 : échec partiel signalé, publié, `Uncompensable` définitif (ADR-105)
+- [x] Exécution 5 : pas de canary clos sans invocation ; mesures liées à l'empreinte
+- [x] Exécution 6 : `ResultCache::revoke` au retour arrière
+- [x] Exécution 7 : buffer fantôme non commitable
+- [x] Exécution 8 : `Ledger` compare les empreintes
+- [ ] Préalable à tout branchement : hook Java des écritures du monde alimentant `drain_external_writes` (ADR-103)
+- [ ] `finish_run` compte une violation pour un buffer fantôme déjà jeté (R-462)
 - [x] FFI 1 : en `HALTED`, le côté Java arrête sondes, tick, analyse et base (T-362 côté
       Java ; pas encore vérifié en jeu)
 - [x] FFI 2 : un tampon remis à Java n'est jamais libéré (test)
