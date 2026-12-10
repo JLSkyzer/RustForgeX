@@ -72,6 +72,8 @@ pub struct RollbackPlan {
     pub cancel_in_flight: bool,
     /// Jeter leurs buffers non appliques.
     pub discard_buffers: bool,
+    /// Revoquer les resultats memoises du workload (C-32) : le motif est de correction.
+    pub purge_results: bool,
     /// Strategie restauree.
     pub restore: StrategyKind,
     /// Strategie bannie pour l'empreinte courante, si le motif est de correction.
@@ -166,6 +168,7 @@ impl Ledger {
             reason,
             cancel_in_flight: true,
             discard_buffers: true,
+            purge_results: reason.is_correctness(),
             restore: StrategyKind::JavaOnly,
             banned,
             permanent: state.permanent,
@@ -303,6 +306,7 @@ mod tests {
         assert!(!ledger.allows(W, StrategyKind::RustOffload));
         assert!(ledger.allows(W, StrategyKind::JavaOnly));
         assert!(plan.cancel_in_flight && plan.discard_buffers);
+        assert!(!plan.purge_results, "le resultat n'est pas en cause");
         assert_eq!(plan.restore, StrategyKind::JavaOnly);
         assert_eq!(plan.banned, None, "un depassement de delai ne bannit pas");
         ledger.reinstate(W);
@@ -316,6 +320,7 @@ mod tests {
         let mut ledger = Ledger::new();
         let first = ledger.rollback(W, StrategyKind::RustOffload, RollbackReason::Mismatch);
         assert_eq!(first.banned, Some(StrategyKind::RustOffload));
+        assert!(first.purge_results);
         assert!(!first.permanent);
         ledger.reinstate(W);
         assert!(

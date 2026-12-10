@@ -8,6 +8,8 @@
 //! - La cle porte les entrees **entieres**, comparees octet par octet : aucune collision
 //!   de hachage ne peut rendre le resultat d'un autre calcul.
 //! - Une ecriture appliquee a une region lue apres le calcul perime l'entree.
+//! - Un incident de correction [`ResultCache::revoke`] l'unite : plus rien d'elle n'est
+//!   rendu ni retenu tant que son code ne change pas (ADR-105).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -178,6 +180,8 @@ pub struct ResultCache {
     bytes: usize,
     hot: usize,
     stats: ResultCacheStats,
+    /// Empreintes revoquees apres un incident de correction ; jamais evincees.
+    revoked: HashMap<WorkId, Vec<Fingerprint>>,
     window_start: Option<u64>,
     window_hits: u64,
     window_lookups: u64,
@@ -196,6 +200,7 @@ impl ResultCache {
             bytes: 0,
             hot: 0,
             stats: ResultCacheStats::default(),
+            revoked: HashMap::new(),
             window_start: None,
             window_hits: 0,
             window_lookups: 0,
@@ -231,6 +236,27 @@ impl ResultCache {
     #[must_use]
     pub fn disabled(&self) -> bool {
         self.disabled
+    }
+
+    /// Retour arriere de correction ou divergence de determinisme (R-490) : purge toutes
+    /// les sorties de l'unite, quelle que soit la strategie qui les a produites, et
+    /// refuse d'en retenir pour l'empreinte `fingerprint` : un [`Grant`] deja delivre, tenu
+    /// par une tache en vol, ne remet rien.
+    pub fn revoke(&mut self, work_id: WorkId, fingerprint: Fingerprint) {
+        let revoked = self.revoked.entry(work_id).or_default();
+        if !revoked.contains(&fingerprint) {
+            revoked.push(fingerprint);
+        }
+        let purged: Vec<Key> = self
+            .entries
+            .keys()
+            .filter(|key| key.work_id == work_id)
+            .cloned()
+            .collect();
+        for key in &purged {
+            self.remove(key);
+            self.stats.invalidations += 1;
+        }
     }
 
     /// Le resultat de ce calcul sur ces entrees, s'il vaut encore. `last_write` rend
@@ -284,7 +310,11 @@ impl ResultCache {
 
     /// Retient un resultat. `false` s'il n'a pas pu tenir dans les bornes.
     pub fn insert(&mut self, grant: &Grant, computed: Computed, tick: u64) -> bool {
-        if self.judge_rate(tick) {
+        let revoked = self
+            .revoked
+            .get(&grant.work_id)
+            .is_some_and(|list| list.contains(&grant.fingerprint));
+        if self.judge_rate(tick) || revoked {
             return false;
         }
         let key = Key {
@@ -566,6 +596,27 @@ mod tests {
         let before = cache.bytes();
         assert!(cache.insert(&granted(1), computed(&[31], &[0; 100]), 0));
         assert_eq!(cache.bytes(), before);
+    }
+
+    /// R-490 : apres un incident de correction, les sorties de l'unite ne sont plus
+    /// rendues ni retenues, quelle que soit la strategie reprise ensuite.
+    #[test]
+    fn a_revoked_unit_returns_and_keeps_nothing_until_its_code_changes() {
+        let mut cache = ResultCache::new(ResultCacheConfig::default());
+        cache.insert(&granted(1), computed(b"a", b"faux"), 0);
+        cache.insert(&granted(2), computed(b"a", b"sain"), 0);
+        cache.revoke(WorkId(1), fingerprint(1));
+        assert_eq!(cache.lookup(&granted(1), b"a", 0, unwritten), None);
+        assert!(
+            !cache.insert(&granted(1), computed(b"a", b"faux"), 0),
+            "une tache en vol ne remet rien"
+        );
+        assert!(cache.lookup(&granted(2), b"a", 0, unwritten).is_some());
+        assert_eq!(cache.stats().invalidations, 1);
+
+        let rebuilt = grant(WorkId(1), fingerprint(2), flags(), Precision::Exact).unwrap();
+        assert!(cache.insert(&rebuilt, computed(b"a", b"neuf"), 0));
+        assert!(!cache.insert(&granted(1), computed(b"b", b"faux"), 0));
     }
 
     /// R-544 : sous 5 % de succes sur une fenetre, le cache s'eteint et rend sa memoire.
