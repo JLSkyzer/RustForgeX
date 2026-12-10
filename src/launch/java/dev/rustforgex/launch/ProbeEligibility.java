@@ -3,7 +3,11 @@ package dev.rustforgex.launch;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.IincInsnNode;
+import org.objectweb.asm.tree.LookupSwitchInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TableSwitchInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 import java.util.List;
 
@@ -55,6 +59,19 @@ public final class ProbeEligibility {
      */
     public static final int MIN_SYNCHRONIZED_INSTRUCTIONS = 20;
 
+    /**
+     * Taille de code au-delà de laquelle HotSpot ne compile plus une méthode
+     * ({@code HugeMethodLimit}). Une méthode que la sonde ferait la dépasser n'est pas
+     * sondée (ADR-106) ; la limite du format, 65 535 octets, est couverte avec.
+     */
+    public static final int MAX_PROBED_CODE_BYTES = 8_000;
+
+    /** Octets ajoutés par l'entrée et le gestionnaire d'exception, au plus. */
+    private static final int PROBE_FRAME_BYTES = 24;
+
+    /** Octets ajoutés avant chaque retour, au plus. */
+    private static final int PROBE_RETURN_BYTES = 10;
+
     /** Préfixes de paquets appartenant au chargeur de démarrage (R-312). */
     private static final List<String> BOOTSTRAP_PACKAGES =
             List.of("java/", "javax/", "jdk/", "sun/", "com/sun/", "org/w3c/", "org/xml/");
@@ -76,7 +93,9 @@ public final class ProbeEligibility {
         /** Corps trop court pour que la mesure ait un sens. */
         TOO_SHORT,
         /** Méthode synchronisée et courte. */
-        SHORT_SYNCHRONIZED
+        SHORT_SYNCHRONIZED,
+        /** La sonde porterait la méthode au-delà de {@link #MAX_PROBED_CODE_BYTES}. */
+        TOO_LARGE
     }
 
     private ProbeEligibility() {
@@ -132,6 +151,9 @@ public final class ProbeEligibility {
         if (instructions < floor) {
             return Refusal.TOO_SHORT;
         }
+        if (estimatedProbedSize(method) > MAX_PROBED_CODE_BYTES) {
+            return Refusal.TOO_LARGE;
+        }
         return Refusal.NONE;
     }
 
@@ -159,6 +181,50 @@ public final class ProbeEligibility {
             }
         }
         return count;
+    }
+
+    /** Taille du code une fois la sonde posée, par excès. */
+    private static long estimatedProbedSize(MethodNode method) {
+        long size = PROBE_FRAME_BYTES;
+        for (AbstractInsnNode instruction : method.instructions) {
+            int opcode = instruction.getOpcode();
+            size += maxByteSize(instruction);
+            if (opcode >= Opcodes.IRETURN && opcode <= Opcodes.RETURN) {
+                size += PROBE_RETURN_BYTES;
+            }
+        }
+        return size;
+    }
+
+    /**
+     * Taille d'une instruction dans le fichier de classe, par excès là où elle dépend de
+     * la réserve de constantes ou de l'alignement.
+     */
+    private static int maxByteSize(AbstractInsnNode instruction) {
+        if (instruction instanceof VarInsnNode variable) {
+            return variable.var < 4 && variable.getOpcode() != Opcodes.RET ? 1
+                    : variable.var < 256 ? 2 : 4;
+        }
+        if (instruction instanceof IincInsnNode iinc) {
+            return iinc.var < 256 && iinc.incr == (byte) iinc.incr ? 3 : 6;
+        }
+        if (instruction instanceof TableSwitchInsnNode table) {
+            return 16 + 4 * table.labels.size();
+        }
+        if (instruction instanceof LookupSwitchInsnNode lookup) {
+            return 12 + 8 * lookup.labels.size();
+        }
+        return switch (instruction.getType()) {
+            case AbstractInsnNode.LABEL, AbstractInsnNode.LINE, AbstractInsnNode.FRAME -> 0;
+            case AbstractInsnNode.INSN -> 1;
+            case AbstractInsnNode.INT_INSN ->
+                    instruction.getOpcode() == Opcodes.SIPUSH ? 3 : 2;
+            case AbstractInsnNode.MULTIANEWARRAY_INSN -> 4;
+            case AbstractInsnNode.INVOKE_DYNAMIC_INSN -> 5;
+            case AbstractInsnNode.METHOD_INSN ->
+                    instruction.getOpcode() == Opcodes.INVOKEINTERFACE ? 5 : 3;
+            default -> 3;
+        };
     }
 
     /**
