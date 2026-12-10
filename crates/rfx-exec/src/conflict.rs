@@ -6,8 +6,9 @@
 //!
 //! Deux mecanismes :
 //!
-//! - **la peremption** : chaque region garde l'epoch de sa derniere ecriture appliquee ;
-//!   un buffer dont une region lue a ete ecrite apres son snapshot est perime ;
+//! - **la peremption** : chaque region garde le rang de sa derniere ecriture, qu'elle
+//!   vienne d'un commit ou de Java ; un buffer dont une region lue **ou ecrite** a ete
+//!   ecrite apres son snapshot est perime (ADR-103) ;
 //! - **le conflit dans le tick** : dans l'ordre du commit, un buffer qui lit ou ecrit ce
 //!   qu'un buffer accepte avant lui a ecrit est rejete. Le premier en ordre gagne.
 //!
@@ -29,7 +30,7 @@ pub const DEFAULT_MAX_CHECKS: u64 = 1_000_000;
 pub enum Verdict {
     /// Applicable.
     Accept,
-    /// Une region lue a ete ecrite apres le snapshot (R-441).
+    /// Une region lue ou ecrite par le buffer a ete ecrite apres le snapshot (R-441).
     Stale(Region),
     /// Une region lue ou ecrite l'a deja ete par un buffer accepte avant lui.
     Conflict(Region),
@@ -37,7 +38,7 @@ pub enum Verdict {
     CheckBudgetExceeded,
 }
 
-/// Epoch de la derniere ecriture appliquee, par region et par domaine.
+/// Rang de la derniere ecriture, par region et par domaine.
 #[derive(Debug, Default, Clone)]
 pub struct EpochTable {
     exact: HashMap<Region, Epoch>,
@@ -45,7 +46,7 @@ pub struct EpochTable {
     by_domain: HashMap<Domain, Epoch>,
     /// Derniere ecriture qui recouvre tout (`Any`, `Domain::Unknown`).
     wide: Epoch,
-    /// Derniere ecriture, toutes regions confondues.
+    /// Derniere ecriture, toutes regions confondues : c'est aussi l'horloge des rangs.
     latest: Epoch,
 }
 
@@ -60,16 +61,24 @@ impl EpochTable {
         Self::default()
     }
 
-    /// Enregistre une ecriture appliquee a `epoch`.
-    pub fn record(&mut self, region: Region, epoch: Epoch) {
-        let raise = |slot: &mut Epoch| *slot = (*slot).max(epoch);
-        raise(self.exact.entry(region).or_default());
-        raise(&mut self.latest);
+    /// Rang de la derniere ecriture : ce qu'une capture releve avant de copier.
+    #[must_use]
+    pub fn now(&self) -> Epoch {
+        self.latest
+    }
+
+    /// Enregistre une ecriture, d'un commit ou de Java, et rend son rang. Chaque ecriture
+    /// avance le rang : elle est posterieure a toute capture deja faite.
+    pub fn record(&mut self, region: Region) -> Epoch {
+        let epoch = Epoch(self.latest.0.saturating_add(1));
+        self.latest = epoch;
+        self.exact.insert(region, epoch);
         if is_wide(region) {
-            raise(&mut self.wide);
+            self.wide = epoch;
         } else if let Some(domain) = region.domain() {
-            raise(self.by_domain.entry(domain).or_default());
+            self.by_domain.insert(domain, epoch);
         }
+        epoch
     }
 
     /// Derniere ecriture qui a pu toucher `region`.
@@ -129,10 +138,18 @@ impl<'a> ConflictDetector<'a> {
         self.checks
     }
 
-    /// Regions ecrites par les buffers acceptes, dans l'ordre.
+    /// Regions ecrites pendant ce commit, dans l'ordre : celles des buffers acceptes et
+    /// celles notees par [`Self::note_written`].
     #[must_use]
     pub fn written(&self) -> &[Region] {
         &self.written
+    }
+
+    /// Note une ecriture faite pendant ce commit hors des commandes declarees (code de
+    /// mod appele par une application) : les buffers suivants qui la touchent sont en
+    /// conflit.
+    pub fn note_written(&mut self, region: Region) {
+        self.written.push(region);
     }
 
     fn spend(&mut self, n: usize) -> bool {
@@ -152,13 +169,15 @@ impl<'a> ConflictDetector<'a> {
             return Verdict::Accept;
         }
         let reads = buffer.read_regions();
-        let cost = reads.len() + (reads.len() + writes.len()) * (self.written.len() + 1);
+        let cost = (reads.len() + writes.len()) * (self.written.len() + 2);
         if !self.spend(cost) {
             return Verdict::CheckBudgetExceeded;
         }
-        for read in reads {
-            if self.epochs.last_write(*read) > buffer.epoch() {
-                return Verdict::Stale(*read);
+        // Les ecritures aussi : un effet calcule sur le snapshot ne doit pas ecraser une
+        // modification posterieure, meme d'une region que la tache n'a pas notee lue.
+        for region in reads.iter().chain(&writes) {
+            if self.epochs.last_write(*region) > buffer.epoch() {
+                return Verdict::Stale(*region);
             }
         }
         for region in reads.iter().chain(&writes) {
@@ -287,29 +306,49 @@ mod tests {
     #[test]
     fn a_stale_read_is_detected() {
         let mut epochs = EpochTable::new();
-        epochs.record(entity(1), Epoch(8));
-        epochs.record(Region::Domain(Domain::WorldBlocks), Epoch(6));
+        let first = epochs.record(entity(1));
+        epochs.record(Region::Domain(Domain::WorldBlocks));
         let mut detector = ConflictDetector::new(&epochs, DEFAULT_MAX_CHECKS);
         assert_eq!(
-            detector.check(&buffer(1, 7, &[entity(1)], &[chunk(9)])),
+            detector.check(&buffer(1, 0, &[entity(1)], &[entity(9)])),
             Verdict::Stale(entity(1))
         );
         assert_eq!(
-            detector.check(&buffer(2, 8, &[entity(1)], &[chunk(9)])),
+            detector.check(&buffer(2, epochs.now().0, &[entity(1)], &[chunk(9)])),
             Verdict::Accept,
-            "ecrite au tick du snapshot : vue par lui"
+            "ecrite avant la capture : vue par elle"
         );
         assert_eq!(
-            detector.check(&buffer(3, 5, &[chunk(4)], &[entity(2)])),
+            detector.check(&buffer(3, first.0, &[chunk(4)], &[entity(2)])),
             Verdict::Stale(chunk(4)),
             "le domaine entier a ete ecrit apres le snapshot"
+        );
+    }
+
+    /// R-441, ADR-103 : dans un tick, une ecriture posterieure a la capture perime le
+    /// buffer, et une ecriture sans lecture notee n'ecrase rien non plus.
+    #[test]
+    fn a_write_after_the_capture_is_stale_even_in_the_same_tick() {
+        let mut epochs = EpochTable::new();
+        epochs.record(entity(7));
+        let captured = epochs.now().0;
+        epochs.record(entity(7));
+        let mut detector = ConflictDetector::new(&epochs, DEFAULT_MAX_CHECKS);
+        assert_eq!(
+            detector.check(&buffer(1, captured, &[entity(7)], &[entity(7)])),
+            Verdict::Stale(entity(7))
+        );
+        assert_eq!(
+            detector.check(&buffer(2, captured, &[], &[entity(7)])),
+            Verdict::Stale(entity(7)),
+            "ecriture aveugle"
         );
     }
 
     #[test]
     fn a_buffer_without_commands_is_harmless() {
         let mut epochs = EpochTable::new();
-        epochs.record(Region::Any, Epoch(100));
+        epochs.record(Region::Any);
         let mut detector = ConflictDetector::new(&epochs, DEFAULT_MAX_CHECKS);
         assert_eq!(
             detector.check(&buffer(1, 1, &[Region::Any], &[])),
@@ -380,8 +419,8 @@ mod tests {
     }
 
     /// Oracle naif, ecrit a part : un buffer est sain si aucune ecriture passee posterieure
-    /// a son snapshot ne recouvre une region qu'il lit, et si aucun buffer accepte avant
-    /// lui dans le commit n'ecrit une region qu'il lit ou ecrit.
+    /// a son snapshot ne recouvre une region qu'il lit ou ecrit, et si aucun buffer accepte
+    /// avant lui dans le commit n'ecrit une region qu'il lit ou ecrit.
     fn oracle_sound(
         history: &[(Region, u64)],
         accepted: &[CommandBuffer],
@@ -391,17 +430,17 @@ mod tests {
             return true;
         }
         let epoch = candidate.epoch().0;
-        let stale = candidate.read_regions().iter().any(|read| {
-            history
-                .iter()
-                .any(|(written, at)| *at > epoch && written.overlaps(*read))
-        });
         let touched: Vec<Region> = candidate
             .read_regions()
             .iter()
             .copied()
             .chain(candidate.commands().iter().map(Command::region))
             .collect();
+        let stale = touched.iter().any(|region| {
+            history
+                .iter()
+                .any(|(written, at)| *at > epoch && written.overlaps(*region))
+        });
         let conflict = accepted.iter().any(|earlier| {
             earlier
                 .commands()
@@ -424,8 +463,8 @@ mod tests {
             let mut epochs = EpochTable::new();
             let mut history = Vec::new();
             for _ in 0..rng.below(4) {
-                let (region, at) = (rng.region(), 1 + rng.below(10));
-                epochs.record(region, Epoch(at));
+                let region = rng.region();
+                let at = epochs.record(region).0;
                 history.push((region, at));
             }
             let mut detector = ConflictDetector::new(&epochs, DEFAULT_MAX_CHECKS);
@@ -434,7 +473,7 @@ mod tests {
                 let reads = rng.regions(3);
                 let writes = rng.regions(3);
                 #[allow(clippy::cast_possible_truncation)]
-                let candidate = buffer(task as u32, rng.below(12), &reads, &writes);
+                let candidate = buffer(task as u32, rng.below(5), &reads, &writes);
                 let sound = oracle_sound(&history, &accepted, &candidate);
                 decisions += 1;
                 match detector.check(&candidate) {

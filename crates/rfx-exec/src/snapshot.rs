@@ -191,11 +191,12 @@ impl SnapshotTaker {
         }
     }
 
-    /// Ouvre un tick : le budget est remis a zero, l'epoch courante est fixee. Une
-    /// capture faite apres cet appel porte cette epoch.
-    pub fn begin_tick(&mut self, tick: u64, epoch: Epoch) {
+    /// Ouvre un tick : le budget est remis a zero, et le rang d'ecriture courant de
+    /// `epochs` est releve **avant** toute copie. Les captures du tick le portent : toute
+    /// ecriture enregistree ensuite les perime (ADR-103).
+    pub fn begin_tick(&mut self, tick: u64, epochs: &EpochTable) {
         self.tick = tick;
-        self.epoch = epoch;
+        self.epoch = epochs.now();
         self.used_bytes = 0;
     }
 
@@ -334,9 +335,9 @@ mod tests {
         }
     }
 
-    fn taker(tick: u64, epoch: u64) -> SnapshotTaker {
+    fn taker(tick: u64) -> SnapshotTaker {
         let mut taker = SnapshotTaker::default();
-        taker.begin_tick(tick, Epoch(epoch));
+        taker.begin_tick(tick, &EpochTable::new());
         taker
     }
 
@@ -344,7 +345,10 @@ mod tests {
     #[test]
     fn t280_a_snapshot_equals_the_state_at_capture_and_stays_so() {
         let world = World::with(&[chunk(0)]);
-        let mut taker = taker(42, 7);
+        let mut epochs = EpochTable::new();
+        let written = epochs.record(chunk(0));
+        let mut taker = SnapshotTaker::default();
+        taker.begin_tick(42, &epochs);
         let mut state = vec![1_u8, 2, 3, 4];
         let snapshot = taker
             .take(SnapshotKind::BlockRegion, &[chunk(0)], &state, &world)
@@ -352,7 +356,7 @@ mod tests {
         // L'etat autoritatif change apres la capture : le snapshot, non.
         state[0] = 99;
         assert_eq!(snapshot.data(), &[1, 2, 3, 4]);
-        assert_eq!(snapshot.epoch(), Epoch(7));
+        assert_eq!(snapshot.epoch(), written);
         assert_eq!(snapshot.taken_at_tick(), 42);
         assert_eq!(snapshot.kind(), SnapshotKind::BlockRegion);
         assert_eq!(snapshot.regions(), &[chunk(0)]);
@@ -364,7 +368,7 @@ mod tests {
     fn t281_the_tick_budget_is_respected_and_a_refusal_costs_nothing() {
         let world = World::with(&[chunk(0)]);
         let mut taker = SnapshotTaker::new(100);
-        taker.begin_tick(1, Epoch(1));
+        taker.begin_tick(1, &EpochTable::new());
         assert!(taker
             .take(SnapshotKind::ChunkMeta, &[chunk(0)], &[0; 60], &world)
             .is_ok());
@@ -382,7 +386,7 @@ mod tests {
         assert_eq!(taker.used_bytes(), 100);
         assert_eq!(taker.stats().rejected_for(Refusal::BudgetExceeded), 1);
         assert_eq!(taker.stats().bytes_of(SnapshotKind::ChunkMeta), 100);
-        taker.begin_tick(2, Epoch(2));
+        taker.begin_tick(2, &EpochTable::new());
         assert_eq!(taker.used_bytes(), 0);
         assert!(taker
             .take(SnapshotKind::ChunkMeta, &[chunk(0)], &[0; 100], &world)
@@ -394,7 +398,7 @@ mod tests {
     #[test]
     fn t282_a_snapshot_is_a_value_with_no_reference_to_its_source() {
         let world = World::with(&[entity(5)]);
-        let mut taker = taker(1, 1);
+        let mut taker = taker(1);
         let source = vec![9_u8; 64];
         let snapshot = taker
             .take(SnapshotKind::EntitySet, &[entity(5)], &source, &world)
@@ -411,7 +415,12 @@ mod tests {
     #[test]
     fn t283_staleness_follows_writes_to_covered_regions_only() {
         let world = World::with(&[chunk(0), chunk(1), entity(3)]);
-        let mut taker = taker(10, 5);
+        let mut epochs = EpochTable::new();
+        // Une ecriture anterieure a la capture : la capture la voit.
+        epochs.record(chunk(0));
+        let at_capture = epochs.clone();
+        let mut taker = SnapshotTaker::default();
+        taker.begin_tick(10, &epochs);
         let snapshot = taker
             .take(
                 SnapshotKind::EntitySet,
@@ -420,22 +429,18 @@ mod tests {
                 &world,
             )
             .expect("pris");
-        let mut epochs = EpochTable::new();
-        assert!(taker.validate(&snapshot, &epochs), "rien d'ecrit");
+        assert!(taker.validate(&snapshot, &epochs), "rien depuis la capture");
         // Ecriture ailleurs : pas perime.
-        epochs.record(chunk(1), Epoch(9));
-        epochs.record(entity(4), Epoch(9));
-        assert!(taker.validate(&snapshot, &epochs));
-        // Ecriture a la meme epoch que la capture : pas perime (la capture la voit).
-        epochs.record(chunk(0), Epoch(5));
+        epochs.record(chunk(1));
+        epochs.record(entity(4));
         assert!(taker.validate(&snapshot, &epochs));
         // Ecriture posterieure sur une region couverte : perime.
-        epochs.record(entity(3), Epoch(6));
+        epochs.record(entity(3));
         assert!(!taker.validate(&snapshot, &epochs));
         assert_eq!(taker.stats().stale_at_commit, 1);
         // Une ecriture sur tout le domaine des blocs perime aussi le chunk couvert.
-        let mut wide = EpochTable::new();
-        wide.record(Region::Domain(Domain::WorldBlocks), Epoch(8));
+        let mut wide = at_capture;
+        wide.record(Region::Domain(Domain::WorldBlocks));
         assert!(snapshot.is_stale(&wide));
     }
 
@@ -444,7 +449,7 @@ mod tests {
     #[test]
     fn t284_an_unloaded_region_is_refused_and_never_forced() {
         let world = World::with(&[chunk(0)]);
-        let mut taker = taker(1, 1);
+        let mut taker = taker(1);
         assert_eq!(
             taker.take(
                 SnapshotKind::ChunkMeta,
@@ -466,7 +471,7 @@ mod tests {
     #[test]
     fn there_is_no_global_snapshot() {
         let world = World::with(&[chunk(0)]);
-        let mut taker = taker(1, 1);
+        let mut taker = taker(1);
         for regions in [
             vec![],
             vec![Region::Any],
@@ -484,7 +489,7 @@ mod tests {
     #[test]
     fn a_block_region_is_capped_at_128_kib() {
         let world = World::with(&[chunk(0)]);
-        let mut taker = taker(1, 1);
+        let mut taker = taker(1);
         assert!(taker
             .take(
                 SnapshotKind::BlockRegion,
@@ -510,7 +515,7 @@ mod tests {
     fn a_budget_refusal_asks_the_world_nothing() {
         let world = World::with(&[chunk(0)]);
         let mut taker = SnapshotTaker::new(4);
-        taker.begin_tick(1, Epoch(1));
+        taker.begin_tick(1, &EpochTable::new());
         assert_eq!(
             taker.take(SnapshotKind::ChunkMeta, &[chunk(0)], &[0; 8], &world),
             Err(Refusal::BudgetExceeded)

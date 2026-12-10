@@ -16,8 +16,10 @@ pub mod conflict;
 pub mod shadow;
 pub mod snapshot;
 
-/// Version de l'etat autoritatif : le numero du tick au moment d'une capture ou d'une
-/// ecriture (PARTIE 5.23).
+/// Version de l'etat autoritatif : le rang de la derniere ecriture enregistree par
+/// [`conflict::EpochTable`] (PARTIE 5.23 : l'epoch d'une region avance a chaque ecriture).
+/// Ce n'est pas un numero de tick : dans un tick, une capture precede des ecritures
+/// (PARTIE 3.5), que seul un rang par ecriture distingue (ADR-103).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct Epoch(pub u64);
 

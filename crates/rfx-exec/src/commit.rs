@@ -13,7 +13,6 @@ use rfx_model::{Command, Region, WorkId};
 
 use crate::buffer::{sort_for_commit, BufferState, CommandBuffer, DiscardReason};
 use crate::conflict::{ConflictDetector, EpochTable, Verdict};
-use crate::Epoch;
 
 /// Budget de commit par tick, par defaut (`commit.max_ns_per_tick`, R-470) : 2 ms.
 pub const DEFAULT_MAX_NS: u64 = 2_000_000;
@@ -48,6 +47,13 @@ pub trait Applicator {
 
     /// Annule une commande appliquee.
     fn compensate(&mut self, undo: Self::Undo);
+
+    /// Regions ecrites par Java (jeu et mods) depuis le dernier appel : le commit les
+    /// inscrit avant de valider et apres chaque application (ADR-103).
+    ///
+    /// Un applicateur qui ne sait pas observer ces ecritures **doit** rendre
+    /// `Region::Any` : plus rien de capture avant ne se commite.
+    fn drain_external_writes(&mut self) -> Vec<Region>;
 }
 
 /// Issue d'un buffer au commit.
@@ -73,12 +79,11 @@ pub struct CommitReport {
     pub budget_exceeded: u64,
 }
 
-/// Commite les buffers scelles de `buffers` a l'epoch `tick` (PARTIE 5.22). Les buffers
-/// qui ne sont pas scelles sont ignores. `now_ns` lit une horloge monotone.
+/// Commite les buffers scelles de `buffers` (PARTIE 5.22). Les buffers qui ne sont pas
+/// scelles sont ignores. `now_ns` lit une horloge monotone.
 pub fn commit<A: Applicator>(
     buffers: &mut [CommandBuffer],
     epochs: &mut EpochTable,
-    tick: Epoch,
     applicator: &mut A,
     now_ns: &mut dyn FnMut() -> u64,
     max_ns: u64,
@@ -86,6 +91,10 @@ pub fn commit<A: Applicator>(
 ) -> CommitReport {
     let start = now_ns();
     sort_for_commit(buffers);
+    // Les ecritures de Java depuis la capture comptent avant toute validation.
+    for region in applicator.drain_external_writes() {
+        epochs.record(region);
+    }
     let mut report = CommitReport::default();
     let mut written: Vec<Region> = Vec::new();
     {
@@ -104,11 +113,16 @@ pub fn commit<A: Applicator>(
                 _ => {}
             }
             report.outcomes.push((buffer.work(), outcome));
+            // Ce qu'une application a fait ecrire hors de ses commandes (code de mod).
+            for region in applicator.drain_external_writes() {
+                detector.note_written(region);
+                written.push(region);
+            }
         }
     }
-    // Publication : les regions ecrites prennent l'epoch du tick.
+    // Publication : chaque region ecrite prend un rang posterieur a toute capture faite.
     for region in written {
-        epochs.record(region, tick);
+        epochs.record(region);
     }
     report
 }
@@ -183,6 +197,7 @@ mod tests {
     use super::*;
     use crate::buffer::{OrderKey, DEFAULT_MAX_COMMANDS};
     use crate::conflict::DEFAULT_MAX_CHECKS;
+    use crate::Epoch;
     use rfx_model::{BlobRef, BlockPos, BlockStateId, DimId, JavaCallbackId};
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -194,6 +209,10 @@ mod tests {
         fail_on_state: Option<u32>,
         log: Vec<(i32, u32)>,
         loads_requested: u32,
+        /// Ecritures de Java pas encore relevees.
+        external: Vec<Region>,
+        /// Ecriture que le code d'un mod fait a chaque application.
+        on_apply: Option<Region>,
     }
 
     impl Applicator for World {
@@ -222,6 +241,7 @@ mod tests {
             command: &Command,
             _: &CommandBuffer,
         ) -> Result<Option<Self::Undo>, ()> {
+            self.external.extend(self.on_apply);
             match *command {
                 Command::SetBlock { pos, state, .. } => {
                     if self.unloaded.contains(&(pos.x >> 4)) {
@@ -249,6 +269,10 @@ mod tests {
                 Some(state) => self.blocks.insert(key, state),
                 None => self.blocks.remove(&key),
             };
+        }
+
+        fn drain_external_writes(&mut self) -> Vec<Region> {
+            std::mem::take(&mut self.external)
         }
     }
 
@@ -302,7 +326,6 @@ mod tests {
         commit(
             buffers,
             epochs,
-            Epoch(10),
             world,
             &mut now,
             DEFAULT_MAX_NS,
@@ -348,12 +371,12 @@ mod tests {
     #[test]
     fn stale_and_conflicting_buffers_are_discarded() {
         let mut epochs = EpochTable::new();
-        epochs.record(chunk(5), Epoch(9));
+        let written = epochs.record(chunk(5));
         let mut world = World::default();
         let mut buffers = vec![
-            sealed(1, 1, 8, &[chunk(5)], &[set(0, 1)]),
-            sealed(2, 2, 10, &[], &[set(32, 2)]),
-            sealed(3, 3, 10, &[], &[set(33, 3)]),
+            sealed(1, 1, 0, &[chunk(5)], &[set(0, 1)]),
+            sealed(2, 2, written.0, &[], &[set(32, 2)]),
+            sealed(3, 3, written.0, &[], &[set(33, 3)]),
         ];
         let report = run(&mut world, &mut buffers, &mut epochs);
         assert_eq!(
@@ -365,7 +388,64 @@ mod tests {
             ]
         );
         assert_eq!(world.log, vec![(32, 2)]);
-        assert_eq!(epochs.last_write(chunk(2)), Epoch(10), "epoch publiee");
+        assert!(epochs.last_write(chunk(2)) > written, "epoch publiee");
+    }
+
+    /// ADR-103 : l'ecriture de Java entre la capture et le commit, dans le meme tick,
+    /// perime le buffer.
+    #[test]
+    fn a_java_write_between_capture_and_commit_is_stale() {
+        let mut epochs = EpochTable::new();
+        let captured = epochs.now().0;
+        let mut world = World {
+            external: vec![chunk(0)],
+            ..World::default()
+        };
+        let mut buffers = vec![sealed(1, 1, captured, &[chunk(0)], &[set(0, 1)])];
+        let report = run(&mut world, &mut buffers, &mut epochs);
+        assert_eq!(
+            report.outcomes,
+            vec![(WorkId(1), Outcome::Discarded(DiscardReason::Stale))]
+        );
+        assert!(world.log.is_empty());
+    }
+
+    /// ADR-103 : un commit perime les captures anterieures, y compris au commit suivant du
+    /// meme tick (`Deadline::Ticks`).
+    #[test]
+    fn an_applied_buffer_stales_older_captures_at_the_next_commit() {
+        let mut epochs = EpochTable::new();
+        let captured = epochs.now().0;
+        let mut world = World::default();
+        let mut first = vec![sealed(1, 1, captured, &[], &[set(0, 1)])];
+        run(&mut world, &mut first, &mut epochs);
+        let mut late = vec![sealed(2, 1, captured, &[chunk(0)], &[set(16, 2)])];
+        let report = run(&mut world, &mut late, &mut epochs);
+        assert_eq!(
+            report.outcomes,
+            vec![(WorkId(2), Outcome::Discarded(DiscardReason::Stale))]
+        );
+    }
+
+    /// ADR-103 : ce qu'un mod ecrit pendant une application vaut pour les buffers
+    /// suivants du meme commit.
+    #[test]
+    fn a_write_triggered_by_an_application_rejects_later_readers() {
+        let mut epochs = EpochTable::new();
+        let mut world = World {
+            on_apply: Some(chunk(7)),
+            ..World::default()
+        };
+        let mut buffers = vec![
+            sealed(1, 1, 0, &[], &[set(0, 1)]),
+            sealed(2, 2, 0, &[chunk(7)], &[set(32, 2)]),
+        ];
+        let report = run(&mut world, &mut buffers, &mut epochs);
+        assert_eq!(
+            report.outcomes[1],
+            (WorkId(2), Outcome::Discarded(DiscardReason::Conflict))
+        );
+        assert!(epochs.last_write(chunk(7)) > Epoch(0), "publiee");
     }
 
     /// T-313 : atomicite par buffer. Une commande qui echoue fait defaire les
@@ -424,7 +504,6 @@ mod tests {
         let report = commit(
             &mut buffers,
             &mut EpochTable::new(),
-            Epoch(10),
             &mut world,
             &mut now,
             DEFAULT_MAX_NS,
@@ -528,6 +607,9 @@ mod tests {
                 }
             }
             fn compensate(&mut self, (): ()) {}
+            fn drain_external_writes(&mut self) -> Vec<Region> {
+                Vec::new()
+            }
         }
         let mut buffers = vec![sealed(1, 1, 10, &[], &[set(0, 1), set(16, 2)])];
         let mut clock = 0_u64;
@@ -538,7 +620,6 @@ mod tests {
         let report = commit(
             &mut buffers,
             &mut EpochTable::new(),
-            Epoch(10),
             &mut Fragile,
             &mut now,
             DEFAULT_MAX_NS,
