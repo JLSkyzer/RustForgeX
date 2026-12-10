@@ -155,6 +155,31 @@ fn the_intraprocedural_phase_sees_a_synchronized_method_lock() {
 }
 
 #[test]
+fn an_implicit_static_initializer_is_part_of_the_unit() {
+    // Chaque initialiseur ecrit un element d'un tableau partage : domaine `Unknown`.
+    let missed: Vec<&str> = [
+        ("readStatic", "()I"),
+        ("writeStatic", "()V"),
+        ("construct", "()V"),
+        ("callStatic", "()V"),
+        ("constructChild", "()V"),
+        ("callMarker", "()V"),
+        ("referenceStatic", "()Ljava/lang/Runnable;"),
+        ("referenceConstructor", "()Ljava/util/function/Supplier;"),
+    ]
+    .into_iter()
+    .filter(|(name, descriptor)| {
+        !effects("Inits", name, descriptor)
+            .writes
+            .domains
+            .contains(Domain::Unknown)
+    })
+    .map(|(name, _)| name)
+    .collect();
+    assert!(missed.is_empty(), "initialiseur absent : {missed:?}");
+}
+
+#[test]
 fn contents_never_read_back_stay_local() {
     for name in ["keptInside", "calleeOnlyWrites"] {
         let found = effects("Containers", name, "()V");

@@ -22,6 +22,16 @@
 //! aucune implementation, reflexion, autre `invokedynamic` — est une arete non
 //! resolue, comptee.
 //!
+//! # Initialisation statique implicite
+//!
+//! `new`, `getstatic`, `putstatic`, `invokestatic` et les references de methode statique
+//! ou de constructeur peuvent executer un `<clinit>` (JVMS §5.5), que le bytecode
+//! n'ecrit pas comme un appel. Chaque initialiseur de la classe visee, de ses
+//! super-classes et de ses super-interfaces est une arete (`Resolution::Initializer`),
+//! sauf pour la classe de la methode et ses super-classes, deja initialisees ou en
+//! cours de l'etre. L'etat reel de la JVM n'est pas connu : une classe deja initialisee
+//! en jeu est tenue pour initialisable. Une classe illisible donne une arete non resolue.
+//!
 //! # Interfaces ouvertes
 //!
 //! Une interface peut etre implementee par des classes que l'index ne verra jamais :
@@ -31,11 +41,13 @@
 //! methode privee de l'interface, qui ne peut pas etre redefinie (ADR-051).
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::Instant;
 
-use rfx_bytecode::{access, CallSite, CallTarget, InvokeKind, MemberRef};
+use rfx_bytecode::{
+    access, CallSite, CallTarget, Instruction, InvokeKind, MemberRef, MethodHandleRef, Op,
+};
 
 use crate::hierarchy::{
     side_conditional, ClassIndex, MethodRef, Selection, OBJECT, OBJECT_METHODS,
@@ -87,6 +99,8 @@ pub enum Resolution {
     Polymorphic,
     /// Methode d'implementation d'une lambda ou d'une reference de methode.
     Lambda,
+    /// Initialiseur statique qu'une instruction peut declencher (JVMS §5.5).
+    Initializer,
 }
 
 /// Pourquoi un appel n'est pas resolu.
@@ -122,6 +136,8 @@ pub enum Unresolved {
     /// La methode resolue est de paquet, et la methode trouvee pour un receveur est d'un
     /// autre paquet : elle ne la redefinit peut-etre pas (JVMS §5.4.5, ADR-059).
     PackagePrivate,
+    /// Une classe qu'une instruction peut initialiser n'est pas lisible.
+    Initializer,
 }
 
 /// Attribut d'une arete (PARTIE 5.7).
@@ -252,11 +268,14 @@ impl CallGraph {
                 graph.nodes[id].external = true;
                 continue;
             };
-            let Ok(sites) = class.call_sites(method) else {
+            let (Ok(sites), Ok(instructions)) =
+                (class.call_sites(method), class.instructions(method))
+            else {
                 graph.push_unresolved(id, None, None, Unresolved::Malformed);
                 continue;
             };
-            if sites.is_empty() {
+            let initializers = initializers(classes, &node.method.owner, &instructions, &sites);
+            if sites.is_empty() && initializers.is_empty() {
                 continue;
             }
             if node.depth >= limits.max_call_depth {
@@ -266,6 +285,7 @@ impl CallGraph {
             for site in sites {
                 graph.add_site(&resolver, id, &site, node.depth + 1, limits, &mut queue);
             }
+            graph.add_initializers(id, initializers, node.depth + 1, limits, &mut queue);
         }
         graph.mark_recursion();
         graph.build_ns = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
@@ -353,6 +373,45 @@ impl CallGraph {
         }
     }
 
+    /// Aretes vers les initialiseurs statiques que le noeud `from` peut declencher ;
+    /// `None` pour une classe illisible. Elles n'ont pas de position : ce ne sont pas des
+    /// sites d'appel.
+    fn add_initializers(
+        &mut self,
+        from: usize,
+        initializers: Vec<Option<MethodRef>>,
+        depth: u32,
+        limits: Limits,
+        queue: &mut VecDeque<usize>,
+    ) {
+        for initializer in initializers {
+            let Some(target) = initializer else {
+                self.push_unresolved(from, None, None, Unresolved::Initializer);
+                continue;
+            };
+            let to = match self.by_method.get(&target) {
+                Some(&known) => known,
+                // Graphe tronque : l'unite entiere est alors inconnue.
+                None if self.nodes.len() >= limits.max_nodes => {
+                    self.truncated = true;
+                    continue;
+                }
+                None => {
+                    let added = self.add_node(target, depth);
+                    queue.push_back(added);
+                    added
+                }
+            };
+            self.edges.push(Edge {
+                from,
+                to: Some(to),
+                reference: None,
+                offset: None,
+                kind: EdgeKind::Resolved(Resolution::Initializer),
+            });
+        }
+    }
+
     /// Fusionne une arete observee a l'execution (PARTIE 5.7, etape 6). Rend `false`
     /// si elle etait deja connue, ou si le plafond de noeuds l'empeche.
     pub fn add_observed(&mut self, from: &MethodRef, to: &MethodRef, limits: Limits) -> bool {
@@ -431,7 +490,8 @@ impl CallGraph {
         self.resolved_calls
     }
 
-    /// Sites d'appel non resolus.
+    /// Sites d'appel non resolus, plus un par methode dont un initialiseur statique est
+    /// illisible : ses dependances ne sont pas connues.
     #[must_use]
     pub fn unresolved_calls(&self) -> u32 {
         self.unresolved_calls
@@ -478,6 +538,107 @@ impl CallGraph {
     }
 }
 
+/// Classes que le code peut initialiser (JVMS §5.5) : `new`, `getstatic`, `putstatic`,
+/// `invokestatic`, et les references de methode statique ou de constructeur d'un site
+/// `LambdaMetafactory`, dont l'appel initialise la classe visee et dont les effets
+/// comptent au site de creation.
+fn initialized_classes<'a>(
+    instructions: &'a [Instruction],
+    sites: &'a [CallSite],
+) -> impl Iterator<Item = &'a str> {
+    let direct = instructions.iter().filter_map(|insn| match &insn.op {
+        Op::New(class) => Some(class),
+        Op::GetStatic(member) | Op::PutStatic(member) => Some(&member.owner),
+        Op::Invoke {
+            kind: InvokeKind::Static,
+            target: CallTarget::Member(member),
+            ..
+        } => Some(&member.owner),
+        _ => None,
+    });
+    let referenced = sites.iter().filter_map(|site| match &site.target {
+        CallTarget::Dynamic {
+            bootstrap,
+            handle_arguments,
+            ..
+        } if is_lambda_factory(bootstrap) => handle_arguments
+            .first()
+            // invokeStatic, newInvokeSpecial.
+            .filter(|implementation| matches!(implementation.kind, 6 | 8))
+            .map(|implementation| &implementation.member.owner),
+        _ => None,
+    });
+    direct
+        .chain(referenced)
+        .map(String::as_str)
+        .filter(|class| !class.starts_with('['))
+}
+
+fn is_lambda_factory(bootstrap: &MethodHandleRef) -> bool {
+    bootstrap.member.owner == LAMBDA_FACTORY
+        && matches!(
+            bootstrap.member.name.as_str(),
+            "metafactory" | "altMetafactory"
+        )
+}
+
+/// Classes deja initialisees, ou en cours d'initialisation, quand une methode de
+/// `owner` s'execute : elle-meme et ses super-classes.
+fn initialized_with<'a>(classes: &'a ClassIndex, owner: &'a str) -> HashSet<&'a str> {
+    let mut out = HashSet::from([OBJECT]);
+    let mut current = Some(owner);
+    while let Some(name) = current {
+        if !out.insert(name) {
+            break;
+        }
+        current = classes
+            .class(name)
+            .and_then(|class| class.super_name.as_deref());
+    }
+    out
+}
+
+/// Initialiseurs statiques qu'une methode de `owner` peut executer : ceux des classes
+/// que son code initialise, de leurs super-classes et de leurs super-interfaces, chacun
+/// une fois. `None`, une fois au plus : une classe concernee n'est pas lisible, son
+/// initialisation est inconnue. Surapproximation : la JVM n'initialise une
+/// super-interface que si elle declare une methode par defaut, ou le champ accede.
+fn initializers(
+    classes: &ClassIndex,
+    owner: &str,
+    instructions: &[Instruction],
+    sites: &[CallSite],
+) -> Vec<Option<MethodRef>> {
+    let mut pending: Vec<&str> = initialized_classes(instructions, sites).collect();
+    if pending.is_empty() {
+        return Vec::new();
+    }
+    pending.reverse();
+    let mut seen = initialized_with(classes, owner);
+    let mut found = Vec::new();
+    let mut unreadable = false;
+    while let Some(name) = pending.pop() {
+        if !seen.insert(name) {
+            continue;
+        }
+        let Some(class) = classes.class(name) else {
+            unreadable = true;
+            continue;
+        };
+        if class.method("<clinit>", "()V").is_some() {
+            found.push(Some(MethodRef::new(name, "<clinit>", "()V")));
+        }
+        if !class.is_interface() {
+            pending.extend(class.super_name.as_deref());
+        }
+        pending.extend(class.interfaces.iter().map(String::as_str));
+    }
+    if unreadable {
+        found.push(None);
+    }
+    found
+}
+
 fn reference_of(member: &MemberRef) -> MethodRef {
     MethodRef::new(&member.owner, &member.name, &member.descriptor)
 }
@@ -508,11 +669,7 @@ fn resolve(
             },
             _,
         ) => {
-            let lambda = bootstrap.member.owner == LAMBDA_FACTORY
-                && matches!(
-                    bootstrap.member.name.as_str(),
-                    "metafactory" | "altMetafactory"
-                );
+            let lambda = is_lambda_factory(bootstrap);
             let Some(implementation) = handle_arguments.first().filter(|_| lambda) else {
                 return Err(Unresolved::Dynamic);
             };

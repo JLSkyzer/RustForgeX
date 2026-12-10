@@ -16,7 +16,10 @@
 //! - constante dynamique (`ldc`, ou argument statique d'un `invokedynamic`) : sa methode
 //!   d'amorcage est arbitraire, le site est non resolu, concatenation comprise ;
 //! - tout le reste — site non resolu, site non explore (borne de profondeur), cible
-//!   sans code ou non analysable — est inconnu (R-380).
+//!   sans code ou non analysable — est inconnu (R-380) ;
+//! - initialiseur statique implicite (`Resolution::Initializer`) : il n'est le plan
+//!   d'aucun site, son resume s'ajoute a celui de la methode ; illisible, la methode
+//!   est inconnue.
 //!
 //! Les resumes partent de « aucun effet » et ne font que croitre jusqu'au point fixe :
 //! une recursion converge vers ses effets reels. Faute de convergence sous la borne de
@@ -34,7 +37,7 @@ use super::effects::{union, WORLD};
 use super::facts::{CallFact, MethodFacts};
 use super::interp::DataflowLimits;
 use super::summary::Summary;
-use crate::callgraph::{CallGraph, Edge, EdgeKind, Resolution};
+use crate::callgraph::{CallGraph, Edge, EdgeKind, Resolution, Unresolved};
 use crate::hierarchy::{ClassIndex, MethodRef, OBJECT};
 
 /// Passages au plus par methode avant de renoncer au point fixe.
@@ -279,12 +282,29 @@ pub fn workload_effects_from(
 
     // 2. Plan de chaque site d'appel.
     let mut by_site: HashMap<(usize, u32), Vec<&Edge>> = HashMap::new();
+    let mut callers: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    // Initialiseurs de chaque methode : leurs effets s'ajoutent aux siens ; `None` pour
+    // une classe illisible, d'initialisation inconnue.
+    let mut initializers: Vec<Vec<Option<usize>>> = vec![Vec::new(); nodes.len()];
     for edge in graph.edges() {
-        if let Some(offset) = edge.offset {
-            by_site.entry((edge.from, offset)).or_default().push(edge);
+        match edge.kind {
+            EdgeKind::Resolved(Resolution::Initializer) => {
+                if let Some(to) = edge.to {
+                    callers[to].push(edge.from);
+                }
+                initializers[edge.from].push(edge.to);
+            }
+            EdgeKind::VirtualUnresolved(Unresolved::Initializer) => {
+                causes.unresolved_sites += 1;
+                initializers[edge.from].push(None);
+            }
+            _ => {
+                if let Some(offset) = edge.offset {
+                    by_site.entry((edge.from, offset)).or_default().push(edge);
+                }
+            }
         }
     }
-    let mut callers: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
     let mut plans: Vec<Vec<(u32, Plan)>> = Vec::with_capacity(nodes.len());
     for (id, method_facts) in facts.iter().enumerate() {
         let mut plan = Vec::new();
@@ -375,7 +395,13 @@ pub fn workload_effects_from(
                 (*offset, summary)
             })
             .collect();
-        let computed = summarize(method_facts, params[id], &sites, index, table);
+        let mut computed = summarize(method_facts, params[id], &sites, index, table);
+        for initializer in &initializers[id] {
+            match initializer {
+                Some(to) => computed.join(&summaries[*to]),
+                None => computed.join(&Summary::top(0)),
+            };
+        }
         if summaries[id].join(&computed) {
             for &caller in &callers[id] {
                 if !queued[caller] {

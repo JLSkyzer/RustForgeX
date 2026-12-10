@@ -199,11 +199,11 @@ fn t161_lambdas_resolve_to_their_implementation() {
     // La reference de methode `Integer::parseInt`, l'emballage `Integer.valueOf`,
     // `Function.apply` deux fois et le deballage `Integer.intValue` deux fois : classes
     // du JDK, absentes de l'index, donc non resolues (FM-15 ; ADR-053 : plus de repli
-    // sur la reference ecrite). Sites verifies par javap.
-    assert_eq!(
-        unresolved_from(&graph, &lambda),
-        vec![Unresolved::UnknownClass; 6]
-    );
+    // sur la reference ecrite). Sites verifies par javap. `java/lang/Integer` peut en
+    // outre s'initialiser, et son `<clinit>` est illisible : un seul constat par methode.
+    let mut expected = vec![Unresolved::UnknownClass; 6];
+    expected.push(Unresolved::Initializer);
+    assert_eq!(unresolved_from(&graph, &lambda), expected);
     // Le corps de la lambda appelle `helper` : l'exploration le suit.
     assert!(graph.find(&method("Calls", "helper", "(I)I")).is_some());
 
@@ -350,9 +350,10 @@ fn absent_classes_never_break_the_build() {
         "(Ljava/lang/String;)Ljava/lang/String;",
     );
     assert!(graph.find(&target).is_none());
+    // L'appel, puis l'initialisation de `java/lang/System`, elle aussi illisible.
     assert_eq!(
         unresolved_from(&graph, &outside),
-        vec![Unresolved::UnknownClass]
+        vec![Unresolved::UnknownClass, Unresolved::Initializer]
     );
 
     let missing_root = MethodRef::new("absent/Classe", "run", "()V");
