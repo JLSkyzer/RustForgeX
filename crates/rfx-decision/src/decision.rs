@@ -235,8 +235,9 @@ pub fn score(strategy: StrategyKind, inputs: &DecisionInputs<'_>) -> Scored {
     // R-410 : sans mesure, le speedup vaut 1,0, et le gain est nul.
     let speedup = measured.unwrap_or(1.0);
     let saved = cost * (1.0 - 1.0 / speedup);
-    // Le fil autoritatif soulage ne compte que mesure, comme le reste.
-    let main_thread = if off_thread(strategy) && measured.is_some() {
+    // Le fil autoritatif soulage ne compte que mesure, comme le reste, et jamais pour un
+    // genre mesure plus lent : le credit masquerait le ralentissement (ADR-102, FM-22).
+    let main_thread = if off_thread(strategy) && measured.is_some_and(|s| s >= 1.0) {
         cost * (MAINTHREAD_WEIGHT - 1.0)
     } else {
         0.0
@@ -706,6 +707,23 @@ mod tests {
         // Un genre hors du fil paie ses soumissions de taches.
         let off = score(StrategyKind::JavaParallel, &heavier);
         assert!(off.score_ns < off.gain_ns);
+    }
+
+    /// R-410, FM-22 : un genre mesure plus lent n'est pas credite du fil soulage.
+    #[test]
+    fn a_measured_slowdown_never_activates_a_strategy_off_thread() {
+        let r = risk(0.0, Blast::World);
+        for speedup in [0.4, 0.5, 0.9, 0.99] {
+            let speedups = [(StrategyKind::JavaParallel, speedup)];
+            for mode in MODES {
+                let mut inputs = batchable_inputs(&r, &speedups, mode);
+                inputs.calls_per_tick = 1.0e5;
+                inputs.cpu_ns_p50 = 1.0e5;
+                let s = score(StrategyKind::JavaParallel, &inputs);
+                assert!(s.gain_ns < 0.0, "speedup {speedup} : gain {}", s.gain_ns);
+                assert_eq!(decide(&inputs).strategy, StrategyKind::JavaOnly, "{mode:?}");
+            }
+        }
     }
 
     /// T-242 : sans speedup mesure, aucune strategie ne s'active, quels que soient la

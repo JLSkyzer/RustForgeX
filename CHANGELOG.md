@@ -61,6 +61,8 @@ transformé en rien.
 
 #### Corrigé
 
+- C-15 : un genre hors du fil mesuré plus lent que Java ne reçoit plus le crédit du fil
+  autoritatif soulagé, et ne peut donc plus s'activer (ADR-102).
 - C-40 : `artifactVerify` refuse un JAR sans le natif de la plateforme (sauf `-PsansNatif`)
   ou sans ses entrées obligatoires ; un binaire périmé n'est plus repris ; la CI et
   `buildNative` utilisent `--locked`.

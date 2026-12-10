@@ -1533,7 +1533,7 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [ ] Analyseur 5 : `ldc` d'une constante dynamique, amorce invisible
 - [ ] Analyseur 6 : `<clinit>` implicite absent du graphe
 - [ ] Analyseur 7 : `ACC_SYNCHRONIZED` ne pose pas `locks`
-- [ ] Analyseur 8 : ralentissement mesuré à score positif pour un genre hors du fil
+- [x] Analyseur 8 : ralentissement mesuré à score positif pour un genre hors du fil (ADR-102, test)
 - [ ] Exécution 1 : écriture postérieure à la capture dans le même tick jamais périmée
 - [ ] Exécution 2 : l'oracle ne compare pas le contenu des blobs
 - [ ] Exécution 3 : régions écrites sous-déclarées (domaines, voisins, déplacement)
@@ -1660,4 +1660,4 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
 
 - [ ] Essai « deux-mondes » lancé à 06:13 : relire `rfx-essai/resultats/<horodatage>-deux-mondes/` et latest.log, vérifier que le verrou est vidé, puis commiter le scénario (tools/essai-client, non commité).
 - [ ] Agent analyseur terminé, non intégré : branche `worktree-agent-aabb85e7d2e3e1457` (relire, cherry-pick, exclure tests/zz_measure_tmp.rs, vérifier ADR et version d'analyse, tester).
-- [ ] Analyseur 8 : `score()` de rfx-decision donne un gain positif à un ralentissement hors du fil (test d'abord, ADR-102).
+- [x] Analyseur 8 corrigé le 2026-12-10 (ADR-102).
