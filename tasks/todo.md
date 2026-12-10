@@ -1548,7 +1548,7 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
       Java ; pas encore vérifié en jeu)
 - [x] FFI 2 : un tampon remis à Java n'est jamais libéré (test)
 - [~] FFI 3 : voir Java 1
-- [ ] FFI 4 : `runtime.panic_threshold` déclaré, jamais lu
+- [x] FFI 4 : `runtime.panic_threshold` appliqué par sous-système (ADR-110) ; pas vérifié en jeu
 - [ ] FFI 5 : publication de l'analyse sous le verrou global (connu)
 - [x] FFI 6 et 7 : `HALTED` relu tous les 600 ticks, symboles JNI sous garde (ADR-107) ; reste la panic isolée d'un point d'entrée à tableau, non consignée
 - [ ] À vérifier en jeu : sur client CurseForge, les classes `net/minecraftforge/**` semblent n'être jamais ciblées (déduit du code)
@@ -1671,3 +1671,5 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
 - [ ] Second monde non atteint (OutOfMemoryError à 8 Go dans un mod du modpack, puis blocage d'un autre) : essai relancé à 10 Go.
 - [ ] `rustforgex-launch` avertit « Archive … forge-1.20.1-47.4.20.jar illisible » pour le jar factice de 10 octets de CurseForge : ne pas avertir sur une archive vide.
 - [x] Ordonnanceur 5 : le fil qui attend n'aide que son groupe (ADR-109, option A choisie par Killian). Reste assumé : tâche du groupe non coopérative (R-434) ou sans échéance `THIS_TICK`, pas d'escalade FM-24 hors graphe.
+- [ ] ADR-110 : capturer les panics du fil dédié de `rfx-cache` (ordonnanceur non démarré)
+- [ ] M4 : une analyse désactivée doit ramener les décisions appliquées à `JAVA_ONLY`

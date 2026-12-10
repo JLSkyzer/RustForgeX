@@ -989,3 +989,5 @@ conclure qu'un écart vient du jeu, relire ce que le test lui-même rend variabl
 - [2026-12-10] | `./gradlew --stop` a coupé les builds en cours de deux autres sessions | la commande arrête tous les démons de la même version de Gradle sur la machine | jamais de `gradlew --stop` sur ce PC partagé ; n'arrêter que ses propres processus, par identifiant ; le dire dans le brief des agents
 
 - [2026-12-10] | le fil autoritatif « aidait » en prenant la tête d'une file globale et pouvait exécuter un travail qu'il n'attendait pas | aide pensée par priorité seulement | un fil qui aide en attendant ne prend que le travail de ce qu'il attend
+
+- [2026-12-10] | couper un sous-système au milieu d'un tick aurait laissé la fenêtre critique ouverte, et la base n'aurait plus jamais écrit | `tick_begin` ouvre un état que seul `tick_end` referme | désactiver un composant, c'est aussi relâcher chaque état global qu'il a posé ; l'écrire en test

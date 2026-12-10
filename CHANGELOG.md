@@ -61,6 +61,10 @@ transformé en rien.
 
 #### Corrigé
 
+- C-27 : `runtime.panic_threshold` est appliqué. Au seuil, seul le sous-système qui panique
+  est désactivé (mesure, analyse, base des unités, relevé de charge, rapports) ; le reste et
+  le jeu continuent. `/rfx status` et le journal le disent. L'arrêt `HALTED` à 10 panics en
+  60 s reste le filet (ADR-110, R-523).
 - C-17 : le fil qui attend un graphe n'exécute plus que les tâches `CRITICAL` de ce graphe ;
   celles des autres groupes restent aux workers, à leur rang [FM-24, INV-08] (ADR-109).
 - Instrumentation : un répertoire de bibliothèques partagé ne fait plus croire à la présence
