@@ -61,6 +61,12 @@ transformé en rien.
 
 #### Corrigé
 
+- Instrumentation : un répertoire de bibliothèques partagé ne fait plus croire à la présence
+  de types d'autres versions ; les méthodes trop grandes, le code client de Forge sur serveur
+  et les cibles de coremods ne sont plus sondés ; une défaillance du profilage ne remonte plus
+  par `enter()` (ADR-106).
+- Runtime natif : un arrêt `HALTED` provoqué par les points d'entrée à tableau est consigné et
+  arrête le côté Java ; tous les symboles JNI sont sous garde (ADR-107).
 - Socle d'exécution (jamais appelé en jeu) : péremption par rang d'écriture et écritures
   Java [R-441, INV-09] ; oracle comparant les données des commandes [R-490] ; régions
   écrites non sous-déclarées [R-480] ; échec partiel fatal publié et banni [FM-30, FM-31] ;

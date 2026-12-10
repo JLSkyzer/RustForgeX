@@ -1550,8 +1550,8 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [~] FFI 3 : voir Java 1
 - [ ] FFI 4 : `runtime.panic_threshold` déclaré, jamais lu
 - [ ] FFI 5 : publication de l'analyse sous le verrou global (connu)
-- [ ] FFI 6 et 7, mineur : tableaux qui confondent panic et rien (ADR-091), code hors
-      `catch_unwind`, section `# Safety` tronquée
+- [x] FFI 6 et 7 : `HALTED` relu tous les 600 ticks, symboles JNI sous garde (ADR-107) ; reste la panic isolée d'un point d'entrée à tableau, non consignée
+- [ ] À vérifier en jeu : sur client CurseForge, les classes `net/minecraftforge/**` semblent n'être jamais ciblées (déduit du code)
 - [x] Outils 1 : une restauration ratée vide son journal et annonce un succès
 - [x] Outils 2 : `--restaurer` rejoue du plus ancien au plus récent ; aucun refus de démarrer
       avec une sauvegarde en attente ; aucun contrôle d'un jeu ouvert
@@ -1582,11 +1582,9 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [~] Instrumentation 1 : mixins des JAR imbriqués non lus, leurs cibles restaient sondées
       (5 classes constatées sur l'instance par l'audit) — corrigé et testé ; compte à relire au
       prochain essai
-- [ ] Instrumentation 2 : bibliothèques partagées, 26 classes de mods ciblées grâce à
-      d'autres versions (comptage approché de l'audit)
-- [ ] Instrumentation 3 (latent) : aucune borne de taille de méthode avant injection
-- [ ] Instrumentation 4 à 7, mineur : côté non filtré pour Forge, coremods, `enter()` sans
-      `try`, allocations au rattachement d'un fil (FFI 2 recoupe la course à l'arrêt)
+- [x] Instrumentation 2 : univers des types = celui du lancement (ADR-106) ; compte de cibles à relire au prochain essai
+- [x] Instrumentation 3 : pas de sonde au-delà de 8 000 octets une fois sondée (ADR-106)
+- [x] Instrumentation 4 à 7 : côté serveur de la plateforme, coremods, `enter()`, tableaux repris (ADR-106, ADR-107)
 
 ---
 

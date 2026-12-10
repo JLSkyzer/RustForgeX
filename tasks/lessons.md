@@ -985,3 +985,5 @@ conclure qu'un écart vient du jeu, relire ce que le test lui-même rend variabl
 - [2026-12-10] | une écriture du même tick, après la capture, passait pour « vue », et les essais reprenaient la même prémisse | le numéro de tick servait d'epoch | une péremption se juge sur un rang par écriture, jamais sur une horloge plus grossière que l'ordre des écritures ; vérifier l'ordre des phases avant d'écrire l'essai
 
 - [2026-12-10] | des régions écrites étaient sous-déclarées | une même méthode `region()` servait à la région visée et à la région écrite | distinguer ce qu'une commande vise de ce que son application peut modifier ; un effet non borné par sa définition écrit tout
+
+- [2026-12-10] | `./gradlew --stop` a coupé les builds en cours de deux autres sessions | la commande arrête tous les démons de la même version de Gradle sur la machine | jamais de `gradlew --stop` sur ce PC partagé ; n'arrêter que ses propres processus, par identifiant ; le dire dans le brief des agents
