@@ -50,7 +50,12 @@ fn a_correctness_rollback_survives_the_session_and_a_new_fingerprint_lifts_it() 
         LoadedQuarantines::Missing
     ));
 
-    let plan = Ledger::new().rollback(WORK, StrategyKind::RustBatch, RollbackReason::Mismatch);
+    let plan = Ledger::new().rollback(
+        WORK,
+        StrategyKind::RustBatch,
+        RollbackReason::Mismatch,
+        current.bytecode_hash,
+    );
     let mut quarantines = Quarantines::new();
     quarantines.insert(
         WORK,
@@ -95,7 +100,7 @@ fn only_correctness_rollbacks_quarantine() {
     let current = fingerprint(1, 100);
     let quarantined = |reason| {
         Ledger::new()
-            .rollback(WORK, StrategyKind::RustBatch, reason)
+            .rollback(WORK, StrategyKind::RustBatch, reason, current.bytecode_hash)
             .quarantine(5, current)
             .map(|q| (q.reason, q.verdict))
     };

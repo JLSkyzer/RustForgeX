@@ -119,6 +119,8 @@ struct WorkState {
     permanent: bool,
     /// FM-30 : rien ne leve, pas meme un changement d'empreinte.
     definitive: bool,
+    /// Empreintes sous lesquelles un retour arriere a eu lieu : aucune ne leve rien.
+    fingerprints: Vec<u64>,
     banned: Vec<StrategyKind>,
 }
 
@@ -137,16 +139,20 @@ impl Ledger {
         Self::default()
     }
 
-    /// Retour arriere du workload `work`, qui executait `strategy`. La revocation est
-    /// immediate (R-510).
+    /// Retour arriere du workload `work`, qui executait `strategy` sur le code d'empreinte
+    /// `fingerprint`. La revocation est immediate (R-510).
     pub fn rollback(
         &mut self,
         work: WorkId,
         strategy: StrategyKind,
         reason: RollbackReason,
+        fingerprint: u64,
     ) -> RollbackPlan {
         let state = self.works.entry(work).or_default();
         state.revoked = true;
+        if !state.fingerprints.contains(&fingerprint) {
+            state.fingerprints.push(fingerprint);
+        }
         let mut banned = None;
         if reason.is_correctness() {
             state.correctness_incidents = state.correctness_incidents.saturating_add(1);
@@ -201,10 +207,15 @@ impl Ledger {
             .is_none_or(|s| !s.revoked && !s.permanent && !s.banned.contains(&strategy))
     }
 
-    /// Nouvelle empreinte du code du workload : bannissements et incidents valaient pour
-    /// l'ancien code (R-512, SM-03).
-    pub fn on_fingerprint(&mut self, work: WorkId) {
-        if !self.works.get(&work).is_some_and(|s| s.definitive) {
+    /// Empreinte courante du code du workload. Bannissements et incidents ne sont leves
+    /// que si elle differe de toutes celles sous lesquelles ils sont survenus (R-512,
+    /// SM-03) ; un echec [`RollbackReason::Uncompensable`] ne se leve pas (FM-30).
+    pub fn on_fingerprint(&mut self, work: WorkId, fingerprint: u64) {
+        let keep = self
+            .works
+            .get(&work)
+            .is_some_and(|s| s.definitive || s.fingerprints.contains(&fingerprint));
+        if !keep {
             self.works.remove(&work);
         }
     }
@@ -294,6 +305,8 @@ mod tests {
     use super::*;
 
     const W: WorkId = WorkId(7);
+    /// Empreinte du code au moment des incidents.
+    const CODE: u64 = 100;
 
     /// T-350 et T-351 : la revocation est immediate, et le plan annule les taches en
     /// vol, jette leurs buffers et restaure `JAVA_ONLY`.
@@ -301,7 +314,7 @@ mod tests {
     fn a_rollback_is_immediate_and_complete() {
         let mut ledger = Ledger::new();
         assert!(ledger.allows(W, StrategyKind::RustOffload));
-        let plan = ledger.rollback(W, StrategyKind::RustOffload, RollbackReason::Timeouts);
+        let plan = ledger.rollback(W, StrategyKind::RustOffload, RollbackReason::Timeouts, CODE);
         assert!(ledger.is_revoked(W), "visible des la demande");
         assert!(!ledger.allows(W, StrategyKind::RustOffload));
         assert!(ledger.allows(W, StrategyKind::JavaOnly));
@@ -318,7 +331,7 @@ mod tests {
     #[test]
     fn three_correctness_incidents_ban_permanently() {
         let mut ledger = Ledger::new();
-        let first = ledger.rollback(W, StrategyKind::RustOffload, RollbackReason::Mismatch);
+        let first = ledger.rollback(W, StrategyKind::RustOffload, RollbackReason::Mismatch, CODE);
         assert_eq!(first.banned, Some(StrategyKind::RustOffload));
         assert!(first.purge_results);
         assert!(!first.permanent);
@@ -331,19 +344,19 @@ mod tests {
             ledger.allows(W, StrategyKind::RustBatch),
             "une autre reste possible"
         );
-        ledger.rollback(W, StrategyKind::RustBatch, RollbackReason::Fault);
+        ledger.rollback(W, StrategyKind::RustBatch, RollbackReason::Fault, CODE);
         ledger.reinstate(W);
         // Un motif hors correction ne compte pas.
-        ledger.rollback(W, StrategyKind::JavaBatch, RollbackReason::Conflicts);
+        ledger.rollback(W, StrategyKind::JavaBatch, RollbackReason::Conflicts, CODE);
         ledger.reinstate(W);
         assert!(ledger.allows(W, StrategyKind::JavaBatch));
-        let third = ledger.rollback(W, StrategyKind::JavaBatch, RollbackReason::Corruption);
+        let third = ledger.rollback(W, StrategyKind::JavaBatch, RollbackReason::Corruption, CODE);
         assert!(third.permanent);
         ledger.reinstate(W);
         assert!(!ledger.allows(W, StrategyKind::RustParallel), "permanent");
         assert_eq!(ledger.permanent_bans(), 1);
         assert_eq!(ledger.rollbacks(), 4);
-        ledger.on_fingerprint(W);
+        ledger.on_fingerprint(W, CODE + 1);
         assert!(
             ledger.allows(W, StrategyKind::RustOffload),
             "code change : rehabilite"
@@ -354,16 +367,36 @@ mod tests {
     #[test]
     fn an_uncompensable_failure_is_java_only_for_good() {
         let mut ledger = Ledger::new();
-        let plan = ledger.rollback(W, StrategyKind::RustOffload, RollbackReason::Uncompensable);
+        let plan = ledger.rollback(
+            W,
+            StrategyKind::RustOffload,
+            RollbackReason::Uncompensable,
+            CODE,
+        );
         assert!(plan.permanent);
         ledger.reinstate(W);
         assert!(!ledger.allows(W, StrategyKind::RustBatch));
-        ledger.on_fingerprint(W);
+        ledger.on_fingerprint(W, CODE + 1);
         assert!(
             !ledger.allows(W, StrategyKind::RustBatch),
             "meme apres rechargement"
         );
         assert_eq!(ledger.permanent_bans(), 1);
+    }
+
+    /// R-512 : « jusqu'a changement de fingerprint » ; un rechargement du meme code ne
+    /// leve rien.
+    #[test]
+    fn the_same_fingerprint_lifts_nothing() {
+        let mut ledger = Ledger::new();
+        for _ in 0..PERMANENT_AFTER {
+            ledger.rollback(W, StrategyKind::RustOffload, RollbackReason::Mismatch, CODE);
+        }
+        ledger.reinstate(W);
+        ledger.on_fingerprint(W, CODE);
+        assert!(!ledger.allows(W, StrategyKind::RustBatch), "meme code");
+        ledger.on_fingerprint(W, CODE + 1);
+        assert!(ledger.allows(W, StrategyKind::RustBatch));
     }
 
     #[test]
