@@ -96,6 +96,17 @@ public final class TargetScanner {
         "net/minecraft/client/", "com/mojang/blaze3d/"
     };
 
+    /**
+     * Paquet de plateforme propre au client, écarté sur un serveur dédié (ADR-106).
+     */
+    private static final String PLATFORM_CLIENT_PACKAGE = "net/minecraftforge/client/";
+
+    private static final String ONLY_IN_ANNOTATION =
+            "Lnet/minecraftforge/api/distmarker/OnlyIn;";
+
+    private static final byte[] ONLY_IN_MARKER =
+            ONLY_IN_ANNOTATION.getBytes(StandardCharsets.UTF_8);
+
     /** Suffixe des entrées de classe dans une archive. */
     private static final String CLASS_SUFFIX = ".class";
 
@@ -219,7 +230,7 @@ public final class TargetScanner {
             scanModsDirectory(gameDirectory.resolve("mods"), targets, dedicatedServer,
                     mixinTargets, universe);
         }
-        scanLegacyClassPath(targets);
+        scanLegacyClassPath(targets, dedicatedServer);
 
         // En production, le JAR du jeu ne figure pas sur le classpath : FML le localise
         // par son propre mécanisme. Sans cette seconde source, l'énumération ne trouve
@@ -227,12 +238,13 @@ public final class TargetScanner {
         for (Path libraries : librariesRoots(gameDirectory)) {
             if (launch.identified()) {
                 for (Path version : launch.gameDirectories(libraries)) {
-                    scanGameLibraries(version, targets);
+                    scanGameLibraries(version, targets, dedicatedServer);
                 }
             } else {
                 // Une classe d'une autre version n'est jamais chargée : la désigner ne
                 // coûte que de la mémoire, ne pas désigner le jeu coûterait la mesure.
-                scanGameLibraries(libraries.resolve("net").resolve("minecraft"), targets);
+                scanGameLibraries(libraries.resolve("net").resolve("minecraft"), targets,
+                        dedicatedServer);
             }
         }
 
@@ -449,7 +461,8 @@ public final class TargetScanner {
      * disposition diffère entre un client et un serveur, et entre deux versions de
      * l'installeur. Le filtre de paquets fait le tri.
      */
-    private static void scanGameLibraries(Path root, Set<String> targets) {
+    private static void scanGameLibraries(
+            Path root, Set<String> targets, boolean dedicatedServer) {
         if (!Files.isDirectory(root)) {
             return;
         }
@@ -457,7 +470,8 @@ public final class TargetScanner {
             paths.filter(Files::isRegularFile)
                     .filter(p -> p.toString().toLowerCase(Locale.ROOT).endsWith(".jar"))
                     .forEach(jar ->
-                            collectFromArchive(jar, targets, true, false, false, null, null));
+                            collectFromArchive(
+                                    jar, targets, true, false, dedicatedServer, null, null));
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Bibliothèques du jeu illisibles sous {} : les classes du jeu ne "
                     + "seront pas sondées.", root);
@@ -485,7 +499,7 @@ public final class TargetScanner {
     }
 
     /** Énumère les classes de plateforme trouvées sur le classpath d'amorçage. */
-    private static void scanLegacyClassPath(Set<String> targets) {
+    private static void scanLegacyClassPath(Set<String> targets, boolean dedicatedServer) {
         String classPath = System.getProperty("legacyClassPath", "");
         if (classPath.isBlank()) {
             return;
@@ -496,9 +510,9 @@ public final class TargetScanner {
             }
             Path path = Path.of(entry);
             if (Files.isDirectory(path)) {
-                collectFromDirectory(path, targets);
+                collectFromDirectory(path, targets, dedicatedServer);
             } else if (entry.toLowerCase(Locale.ROOT).endsWith(".jar")) {
-                collectFromArchive(path, targets, true, false, false, null, null);
+                collectFromArchive(path, targets, true, false, dedicatedServer, null, null);
             }
         }
     }
@@ -541,11 +555,53 @@ public final class TargetScanner {
                     // Le compteur est tenu par `mustSkip`, qui seul sait pour quel motif.
                     continue;
                 }
+                if (platformOnly && dedicatedServer && isClientPlatform(zip, entry, internal)) {
+                    skippedForSide++;
+                    continue;
+                }
                 targets.add(internal);
             }
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Archive {} illisible : ses classes ne seront pas sondées.", archive);
         }
+    }
+
+    /**
+     * Indique si une classe de plateforme est propre au client : paquet client de Forge,
+     * ou annotation {@code @OnlyIn(Dist.CLIENT)} sur la classe elle-même.
+     *
+     * <p>Le filtre par références des mods n'est pas appliqué ici : il écarterait des
+     * classes communes de Forge (ADR-106). Une entrée illisible est écartée.
+     */
+    private static boolean isClientPlatform(ZipFile zip, ZipEntry entry, String internal) {
+        if (internal.startsWith(PLATFORM_CLIENT_PACKAGE)) {
+            return true;
+        }
+        try (InputStream stream = zip.getInputStream(entry)) {
+            byte[] bytes = stream.readAllBytes();
+            return contains(bytes, ONLY_IN_MARKER) && isAnnotatedClientOnly(bytes);
+        } catch (IOException | RuntimeException | LinkageError e) {
+            return true;
+        }
+    }
+
+    private static boolean isAnnotatedClientOnly(byte[] bytes) {
+        boolean[] clientOnly = {false};
+        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                if (!ONLY_IN_ANNOTATION.equals(descriptor)) {
+                    return null;
+                }
+                return new AnnotationVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visitEnum(String name, String type, String value) {
+                        clientOnly[0] |= "CLIENT".equals(value);
+                    }
+                };
+            }
+        }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return clientOnly[0];
     }
 
     /**
@@ -744,12 +800,14 @@ public final class TargetScanner {
     }
 
     /** Ajoute les classes d'un répertoire de sortie, forme du développement. */
-    private static void collectFromDirectory(Path root, Set<String> targets) {
+    private static void collectFromDirectory(
+            Path root, Set<String> targets, boolean dedicatedServer) {
         try (var paths = Files.walk(root)) {
             paths.filter(Files::isRegularFile).forEach(file -> {
                 String relative = root.relativize(file).toString().replace(File.separatorChar, '/');
                 String internal = internalName(relative);
-                if (internal != null && accepts(internal, false) && targets.size() < MAX_TARGETS) {
+                if (internal != null && accepts(internal, false) && targets.size() < MAX_TARGETS
+                        && !(dedicatedServer && internal.startsWith(PLATFORM_CLIENT_PACKAGE))) {
                     targets.add(internal);
                 }
             });
