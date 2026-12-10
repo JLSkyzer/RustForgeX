@@ -309,6 +309,17 @@ impl ConstantPool {
     ///
     /// Si l'indice ne designe pas une reference de membre.
     pub fn member(&self, index: u16) -> Result<MemberRef, ParseError> {
+        let (owner, name, descriptor, interface) = self.member_parts(index)?;
+        Ok(MemberRef {
+            owner: owner.to_owned(),
+            name: name.to_owned(),
+            descriptor: descriptor.to_owned(),
+            interface,
+        })
+    }
+
+    /// Classe, nom, descripteur et nature d'une reference de membre, sans copie.
+    pub(crate) fn member_parts(&self, index: u16) -> Result<(&str, &str, &str, bool), ParseError> {
         let (class, name_and_type, interface) = match self.get(index)? {
             Constant::FieldRef {
                 class,
@@ -330,12 +341,7 @@ impl ConstantPool {
             }
         };
         let (name, descriptor) = self.name_and_type(name_and_type)?;
-        Ok(MemberRef {
-            owner: self.class_name(class)?.to_owned(),
-            name: name.to_owned(),
-            descriptor: descriptor.to_owned(),
-            interface,
-        })
+        Ok((self.class_name(class)?, name, descriptor, interface))
     }
 
     /// Handle de methode a un indice.

@@ -5,6 +5,7 @@
 //! un site d'appel manque serait pire qu'une methode refusee, car l'analyse en
 //! deduirait une methode qui n'appelle rien.
 
+use crate::budget::Budget;
 use crate::class::BootstrapMethod;
 use crate::constant::{Constant, ConstantPool, MemberRef, MethodHandleRef};
 use crate::cursor::Cursor;
@@ -101,6 +102,79 @@ const fn lengths() -> [u8; 256] {
         op += 1;
     }
     table
+}
+
+/// Decompte de `budget` les chaines que `call_sites` et `insn::decode` recopieront de ce
+/// code. S'arrete sans erreur a la premiere instruction illisible : la lecture du code la
+/// signalera, apres n'avoir recopie que ce qui la precede.
+pub(crate) fn charge(
+    code: &[u8],
+    pool: &ConstantPool,
+    bootstraps: &[BootstrapMethod],
+    budget: &mut Budget,
+) -> Result<(), ParseError> {
+    let mut offset = 0_usize;
+    while let Some(len) = instruction_length(code, offset) {
+        let Some(instruction) = code.get(offset..offset + len) else {
+            break;
+        };
+        let index = || u16::from_be_bytes([instruction[1], instruction[2]]);
+        match instruction[0] {
+            0x12 => charge_dynamic(pool, bootstraps, u16::from(instruction[1]), budget)?,
+            0x13 | 0x14 | 0xba => charge_dynamic(pool, bootstraps, index(), budget)?,
+            0xb2..=0xb9 => budget.charge(member_len(pool, index()))?,
+            0xbb => budget.charge(pool.class_name(index()).map_or(0, str::len))?,
+            _ => {}
+        }
+        offset += len;
+    }
+    Ok(())
+}
+
+/// Longueur des chaines d'une reference de membre ; 0 si elle est incoherente.
+fn member_len(pool: &ConstantPool, index: u16) -> usize {
+    pool.member_parts(index)
+        .map_or(0, |(owner, name, descriptor, _)| {
+            owner.len() + name.len() + descriptor.len()
+        })
+}
+
+/// Chaines d'un site dynamique (`invokedynamic`, ou `ldc` d'une constante dynamique) :
+/// son nom, son descripteur, son amorce et chaque argument statique.
+fn charge_dynamic(
+    pool: &ConstantPool,
+    bootstraps: &[BootstrapMethod],
+    index: u16,
+    budget: &mut Budget,
+) -> Result<(), ParseError> {
+    let Ok(
+        Constant::Dynamic {
+            bootstrap,
+            name_and_type,
+        }
+        | Constant::InvokeDynamic {
+            bootstrap,
+            name_and_type,
+        },
+    ) = pool.get(index)
+    else {
+        return Ok(());
+    };
+    let handle_len = |index: u16| match pool.get(index) {
+        Ok(Constant::MethodHandle { reference, .. }) => member_len(pool, *reference),
+        _ => 0,
+    };
+    let (name, descriptor) = pool.name_and_type(*name_and_type).unwrap_or_default();
+    budget.charge(name.len() + descriptor.len())?;
+    let Some(bootstrap) = bootstraps.get(usize::from(*bootstrap)) else {
+        return Ok(());
+    };
+    budget.charge(handle_len(bootstrap.method))?;
+    for &argument in &bootstrap.arguments {
+        // Un octet par argument : le nombre de tours est borne, lui aussi.
+        budget.charge(1 + handle_len(argument))?;
+    }
+    Ok(())
 }
 
 /// Sites d'appel d'un code, dans l'ordre : les `invoke*`, et les `ldc` d'une constante

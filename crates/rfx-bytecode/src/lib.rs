@@ -15,8 +15,10 @@
 //! Les octets viennent d'un mod quelconque, eventuellement transforme par d'autres :
 //! toute incoherence rend une [`ParseError`], jamais une panic. Un compteur lu dans le
 //! fichier ne sert jamais a reserver plus de memoire que les octets restants ne peuvent
-//! en remplir.
+//! en remplir. Les chaines du reservoir, recopiees a chaque reference, sont bornees
+//! lineairement par la taille du fichier (`budget`).
 
+mod budget;
 pub mod class;
 pub mod code;
 pub mod constant;

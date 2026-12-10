@@ -1,6 +1,7 @@
 //! Fichier `.class` (JVMS §4.1) : hierarchie, methodes, code, methodes d'amorcage,
 //! types des annotations.
 
+use crate::budget::Budget;
 use crate::code::{self, CallSite};
 use crate::constant::ConstantPool;
 use crate::cursor::Cursor;
@@ -164,16 +165,17 @@ impl ClassFile {
         let major_version = cursor.u16()?;
         let pool = ConstantPool::parse(&mut cursor)?;
         let access = cursor.u16()?;
-        let name = pool.class_name(cursor.u16()?)?.to_owned();
+        let mut budget = Budget::for_class(bytes.len());
+        let name = budget.copy(pool.class_name(cursor.u16()?)?)?;
         let super_name = match cursor.u16()? {
             0 => None,
-            index => Some(pool.class_name(index)?.to_owned()),
+            index => Some(budget.copy(pool.class_name(index)?)?),
         };
 
         let interface_count = usize::from(cursor.u16()?);
         let mut interfaces = Vec::with_capacity(cursor.capacity_for(interface_count, 2));
         for _ in 0..interface_count {
-            interfaces.push(pool.class_name(cursor.u16()?)?.to_owned());
+            interfaces.push(budget.copy(pool.class_name(cursor.u16()?)?)?);
         }
 
         // Champs : drapeaux, nom, descripteur et annotations ; les autres attributs sont
@@ -182,8 +184,8 @@ impl ClassFile {
         let mut fields = Vec::with_capacity(cursor.capacity_for(field_count, 8));
         for _ in 0..field_count {
             let access = cursor.u16()?;
-            let name = pool.utf8(cursor.u16()?)?.to_owned();
-            let descriptor = pool.utf8(cursor.u16()?)?.to_owned();
+            let name = budget.copy(pool.utf8(cursor.u16()?)?)?;
+            let descriptor = budget.copy(pool.utf8(cursor.u16()?)?)?;
             let mut annotations = Vec::new();
             let attribute_count = cursor.u16()?;
             for _ in 0..attribute_count {
@@ -191,7 +193,7 @@ impl ClassFile {
                 let len = cursor.u32()? as usize;
                 let body = cursor.take(len)?;
                 if is_annotation_attribute(attribute_name) {
-                    annotations.extend(parse_annotation_types(body, &pool)?);
+                    annotations.extend(parse_annotation_types(body, &pool, &mut budget)?);
                 }
             }
             fields.push(FieldInfo {
@@ -205,7 +207,7 @@ impl ClassFile {
         let method_count = usize::from(cursor.u16()?);
         let mut methods = Vec::with_capacity(cursor.capacity_for(method_count, 8));
         for _ in 0..method_count {
-            methods.push(parse_method(&mut cursor, &pool)?);
+            methods.push(parse_method(&mut cursor, &pool, &mut budget)?);
         }
 
         let mut bootstrap_methods = Vec::new();
@@ -219,12 +221,16 @@ impl ClassFile {
             if attribute_name == "BootstrapMethods" {
                 bootstrap_methods = parse_bootstrap_methods(body)?;
             } else if is_annotation_attribute(attribute_name) {
-                annotations.extend(parse_annotation_types(body, &pool)?);
+                annotations.extend(parse_annotation_types(body, &pool, &mut budget)?);
             }
             nested |= attribute_name == "NestHost" || attribute_name == "NestMembers";
         }
         if cursor.remaining() != 0 {
             return Err(ParseError::Malformed("octets apres la fin de la classe"));
+        }
+        // Ce que `call_sites` et `instructions` recopieront, methode par methode.
+        for code in methods.iter().filter_map(|method| method.code.as_deref()) {
+            code::charge(code, &pool, &bootstrap_methods, &mut budget)?;
         }
 
         Ok(Self {
@@ -323,12 +329,16 @@ fn is_annotation_attribute(name: &str) -> bool {
 }
 
 /// Types des annotations d'un attribut `Runtime(In)VisibleAnnotations`.
-fn parse_annotation_types(body: &[u8], pool: &ConstantPool) -> Result<Vec<String>, ParseError> {
+fn parse_annotation_types(
+    body: &[u8],
+    pool: &ConstantPool,
+    budget: &mut Budget,
+) -> Result<Vec<String>, ParseError> {
     let mut cursor = Cursor::new(body);
     let count = usize::from(cursor.u16()?);
     let mut types = Vec::with_capacity(cursor.capacity_for(count, 4));
     for _ in 0..count {
-        types.push(pool.utf8(cursor.u16()?)?.to_owned());
+        types.push(budget.copy(pool.utf8(cursor.u16()?)?)?);
         skip_element_pairs(&mut cursor, 0)?;
     }
     if cursor.remaining() != 0 {
@@ -374,10 +384,14 @@ fn skip_element_value(cursor: &mut Cursor<'_>, depth: u32) -> Result<(), ParseEr
     Ok(())
 }
 
-fn parse_method(cursor: &mut Cursor<'_>, pool: &ConstantPool) -> Result<MethodInfo, ParseError> {
+fn parse_method(
+    cursor: &mut Cursor<'_>,
+    pool: &ConstantPool,
+    budget: &mut Budget,
+) -> Result<MethodInfo, ParseError> {
     let access = cursor.u16()?;
-    let name = pool.utf8(cursor.u16()?)?.to_owned();
-    let descriptor = pool.utf8(cursor.u16()?)?.to_owned();
+    let name = budget.copy(pool.utf8(cursor.u16()?)?)?;
+    let descriptor = budget.copy(pool.utf8(cursor.u16()?)?)?;
     let mut code: Option<Code> = None;
     let mut annotations = Vec::new();
     let attribute_count = cursor.u16()?;
@@ -391,9 +405,9 @@ fn parse_method(cursor: &mut Cursor<'_>, pool: &ConstantPool) -> Result<MethodIn
             if code.is_some() {
                 return Err(ParseError::Malformed("deux attributs Code"));
             }
-            code = Some(parse_code(body, pool)?);
+            code = Some(parse_code(body, pool, budget)?);
         } else if is_annotation_attribute(attribute_name) {
-            annotations.extend(parse_annotation_types(body, pool)?);
+            annotations.extend(parse_annotation_types(body, pool, budget)?);
         }
     }
     let code = code.unwrap_or_default();
@@ -420,7 +434,7 @@ struct Code {
 
 /// Attribut `Code` (JVMS §4.7.3) : code, bornes et table des exceptions ; ses propres
 /// attributs (`LineNumberTable`, `StackMapTable`…) sont sautes.
-fn parse_code(body: &[u8], pool: &ConstantPool) -> Result<Code, ParseError> {
+fn parse_code(body: &[u8], pool: &ConstantPool, budget: &mut Budget) -> Result<Code, ParseError> {
     let mut cursor = Cursor::new(body);
     let max_stack = cursor.u16()?;
     let max_locals = cursor.u16()?;
@@ -438,7 +452,7 @@ fn parse_code(body: &[u8], pool: &ConstantPool) -> Result<Code, ParseError> {
         let handler = u32::from(cursor.u16()?);
         let catch_type = match cursor.u16()? {
             0 => None,
-            index => Some(pool.class_name(index)?.to_owned()),
+            index => Some(budget.copy(pool.class_name(index)?)?),
         };
         handlers.push(Handler {
             start,
