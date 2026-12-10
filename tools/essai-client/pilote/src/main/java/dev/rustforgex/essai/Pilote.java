@@ -3,6 +3,8 @@ package dev.rustforgex.essai;
 import com.mojang.logging.LogUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -58,6 +60,8 @@ final class Pilote {
     }
 
     private final String scenario;
+    /** Dossier du monde à rouvrir dans le scénario « deux-mondes ». */
+    private final String monde = System.getProperty("rfxessai.monde", "rfx-essai");
     private final Path sortie;
     private final Path chantier = chemin("rfxessai.chantier");
     private final long chauffeS = lire("rfxessai.chauffe", 300);
@@ -73,6 +77,10 @@ final class Pilote {
     private final List<String> legendeTop = new ArrayList<>();
 
     private boolean enMonde;
+    /** Le monde a été quitté par le scénario : à rouvrir depuis le menu, étapes conservées. */
+    private boolean aRouvrir;
+    private boolean rouvert;
+    private long quitteNs;
     private boolean dansEtape;
     private boolean fini;
     private boolean enChantier;
@@ -592,8 +600,41 @@ final class Pilote {
                 etapes.add(taper("rfx status", 3_000));
                 etapes.add(new Etape("attente " + chauffeS + " s", chauffeS * 1_000, () -> { }));
             }
+            case "deux-mondes" -> {
+                // Un monde quitté puis rouvert dans la même session : le runtime doit
+                // continuer de mesurer dans le second.
+                for (int monde = 1; monde <= 2; monde++) {
+                    etapes.add(new Etape("autoriser les commandes", 3_000, this::autoriserCommandes));
+                    etapes.add(taper("rfx status", 3_000));
+                    etapes.add(new Etape("peupler le monde " + monde, 5_000, () -> peupler(40, 40)));
+                    etapes.add(new Etape("chauffe " + chauffeS + " s", chauffeS * 1_000, () -> { }));
+                    etapes.add(taper("rfx top 20", 4_000));
+                    etapes.add(taper("rfx report", 5_000));
+                    etapes.add(taper("rfx status", 3_000));
+                    if (monde == 1) {
+                        etapes.add(new Etape("quitter le monde", 1_000, this::quitterLeMonde));
+                    }
+                }
+            }
             default -> echec = "scénario inconnu : " + scenario;
         }
+    }
+
+    /** Comme le bouton « Sauvegarder et quitter » du menu de pause. */
+    private void quitterLeMonde() {
+        Minecraft mc = Minecraft.getInstance();
+        enMonde = false;
+        aRouvrir = true;
+        quitteNs = System.nanoTime();
+        mc.tell(() -> {
+            if (mc.level != null) {
+                mc.level.disconnect();
+            }
+            mc.clearLevel(new GenericDirtMessageScreen(Component.translatable("menu.savingLevel")));
+            mc.setScreen(new TitleScreen());
+            quitteNs = System.nanoTime();
+            journal("monde quitté, retour au menu");
+        });
     }
 
     // ------------------------------------------------------------------ souris
@@ -700,6 +741,17 @@ final class Pilote {
     }
 
     private void attendreMonde(Minecraft mc, long maintenant) {
+        if (aRouvrir) {
+            // Quinze secondes au menu : le temps que le serveur quitté ait fini d'écrire.
+            if (!rouvert && mc.level == null && maintenant - quitteNs > 15_000_000_000L) {
+                rouvert = true;
+                journal("réouverture du monde " + monde);
+                mc.createWorldOpenFlows().loadLevel(new TitleScreen(), monde);
+            }
+            if (!rouvert) {
+                return;
+            }
+        }
         if (mc.level == null || mc.player == null) {
             return;
         }
@@ -711,6 +763,10 @@ final class Pilote {
         entreeNs = maintenant;
         journal("en jeu après " + String.format(Locale.ROOT, "%.1f", (maintenant - debutNs) / 1e9)
                 + " s");
+        if (aRouvrir) {
+            aRouvrir = false;
+            return;
+        }
         construire();
         if (echec != null) {
             terminer(echec);

@@ -1,9 +1,10 @@
-"""Lance un essai de RUSTFORGE-X dans une instance CurseForge, sans intervention.
+"""Lance un essai de RUSTFORGE-X dans la copie d'un modpack, sans intervention.
 
 Usage :
     python lancer_essai.py essai    [--froid] [--chauffe 300] [--max-min 45]
     python lancer_essai.py reprise  [--chauffe 60]
     python lancer_essai.py demarrage --chauffe 30
+    python lancer_essai.py deux-mondes --chauffe 60  (quitte le monde et le rouvre)
     python lancer_essai.py film                     (filme le chantier, encode un MP4)
     python lancer_essai.py --dry-run essai          (affiche la commande, ne lance rien)
     python lancer_essai.py --restaurer              (annule les changements d'un essai interrompu)
@@ -39,10 +40,13 @@ from pathlib import Path
 
 # Rien de personnel dans le code : tout part du dossier de l'utilisateur de la session, et
 # l'instance se change par la variable d'environnement RFX_INSTANCE.
+# Un essai ne tourne JAMAIS sur une instance CurseForge : ce sont de vrais modpacks. Il lui
+# faut une copie, a cote du depot par defaut.
 MAISON = Path.home()
 INSTALL = MAISON / 'curseforge' / 'minecraft' / 'Install'
+INSTANCES_REELLES = MAISON / 'curseforge' / 'minecraft' / 'Instances'
 INSTANCE = Path(os.environ.get('RFX_INSTANCE')
-                or MAISON / 'curseforge' / 'minecraft' / 'Instances' / 'Skyzer Adventure V2')
+                or Path(__file__).resolve().parents[3] / 'RFX-Instance-Essai')
 VERSION = 'forge-47.4.20'
 JAVA = INSTALL / 'java' / 'java-runtime-gamma' / 'bin' / 'java.exe'
 VERROU = MAISON / '.claude' / 'lancement-minecraft.txt'
@@ -61,7 +65,9 @@ JETON = f'{MARQUE_JETON}{os.getpid()}-{secrets.token_hex(3)}]'
 ATTENTE_S = 30
 DELAI_RELECTURE_S = 2
 
-JVM = ['-Xms2G', '-Xmx8G', '-Xss1M', '-XX:+UseG1GC', '-XX:+ParallelRefProcEnabled',
+# -Xmx : ce que le profil CurseForge du modpack alloue ; a 8G, un essai a fini en
+# OutOfMemoryError (2026-12-10).
+JVM = ['-Xms2G', '-Xmx10G', '-Xss1M', '-XX:+UseG1GC', '-XX:+ParallelRefProcEnabled',
        '-XX:MaxGCPauseMillis=200', '-XX:+UnlockExperimentalVMOptions',
        '-XX:+DisableExplicitGC', '-XX:G1NewSizePercent=40', '-XX:G1MaxNewSizePercent=50',
        '-XX:G1HeapRegionSize=16M', '-XX:G1ReservePercent=15', '-XX:G1HeapWastePercent=5',
@@ -148,15 +154,20 @@ def retirer_de_la_file() -> None:
 
 
 def noter_pid(pid: int) -> None:
-    ligne = lire(VERROU)
-    if est_a_nous(ligne):
-        VERROU.write_text(f"{ligne} — pid {pid}\n", encoding='utf-8')
+    lignes = lire(VERROU).splitlines()
+    if any(map(est_a_nous, lignes)):
+        VERROU.write_text(''.join(
+            (f"{ligne} — pid {pid}" if est_a_nous(ligne) else ligne) + '\n'
+            for ligne in lignes), encoding='utf-8')
 
 
 def liberer_verrou() -> None:
-    """Vide le verrou, seulement s'il est a nous."""
-    if est_a_nous(lire(VERROU)):
-        VERROU.write_text('', encoding='utf-8')
+    """Retire notre ligne du verrou, et elle seule : une session lancee en parallele garde
+    la sienne."""
+    lignes = lire(VERROU).splitlines()
+    if any(map(est_a_nous, lignes)):
+        VERROU.write_text(''.join(ligne + '\n' for ligne in lignes if not est_a_nous(ligne)),
+                          encoding='utf-8')
         log('verrou libere')
 
 
@@ -192,6 +203,14 @@ def exiger_instance_fermee() -> None:
         raise SystemExit(f"impossible de savoir si un jeu est ouvert sur l'instance : {e}")
     if ouverts:
         raise SystemExit(f"un jeu est ouvert sur l'instance (pid {ouverts}) : rien n'est touche")
+
+
+def refuser_instance_reelle() -> None:
+    reelles = INSTANCES_REELLES.resolve()
+    instance = INSTANCE.resolve()
+    if instance == reelles or reelles in instance.parents:
+        raise SystemExit(f"refus : {INSTANCE} est une vraie instance CurseForge ; "
+                         "copier le modpack ailleurs et pointer RFX_INSTANCE sur la copie")
 
 
 # ---------------------------------------------------------------- sauvegarde
@@ -478,13 +497,7 @@ def preparer(sauvegarde: Sauvegarde, args) -> None:
 
     # Le RUSTFORGE-X courant du depot, a la place de celui de l'instance, le temps de l'essai.
     if args.jar_courant:
-        for nom in JARS_RFX:
-            neuf = DEPOT / 'build' / 'libs' / nom
-            if not neuf.exists():
-                raise SystemExit(f"JAR courant absent : {neuf} (./gradlew build)")
-            sauvegarde.copier_original(INSTANCE / 'mods' / nom)
-            shutil.copy2(neuf, INSTANCE / 'mods' / nom)
-            log(f"JAR courant installe : {nom}")
+        installer_jars_courants(sauvegarde)
 
     # Le pilote.
     if not PILOTE.exists():
@@ -492,6 +505,20 @@ def preparer(sauvegarde: Sauvegarde, args) -> None:
     destination = INSTANCE / 'mods' / PILOTE.name
     sauvegarde.ajouter(destination)
     shutil.copy2(PILOTE, destination)
+
+
+def installer_jars_courants(sauvegarde: Sauvegarde) -> None:
+    for nom in JARS_RFX:
+        neuf = DEPOT / 'build' / 'libs' / nom
+        if not neuf.exists():
+            raise SystemExit(f"JAR courant absent : {neuf} (./gradlew build)")
+        destination = INSTANCE / 'mods' / nom
+        if destination.exists():
+            sauvegarde.copier_original(destination)
+        else:
+            sauvegarde.ajouter(destination)
+        shutil.copy2(neuf, destination)
+        log(f"JAR courant installe : {nom}")
 
 
 def derniere_base() -> Path:
@@ -620,7 +647,7 @@ def ecrire_reglages_jfr(destination):
 def main() -> int:
     analyseur = argparse.ArgumentParser()
     analyseur.add_argument('scenario', nargs='?',
-                           choices=['essai', 'reprise', 'demarrage', 'film'])
+                           choices=['essai', 'reprise', 'demarrage', 'film', 'deux-mondes'])
     analyseur.add_argument('--sans-chantier', action='store_true',
                            help='joue dans la grotte du monde de test, sans la plateforme')
     analyseur.add_argument('--base-chaude', metavar='FICHIER',
@@ -647,6 +674,7 @@ def main() -> int:
     racine = INSTANCE / 'rfx-essai'
     if args.restaurer:
         return tout_restaurer()
+    refuser_instance_reelle()
     if not args.scenario:
         analyseur.error('un scenario est requis')
 

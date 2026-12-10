@@ -47,6 +47,49 @@ class Bac(unittest.TestCase):
         return essai.Sauvegarde(self.instance / 'rfx-essai' / 'sauvegarde' / nom)
 
 
+class LancementEnParallele(Bac):
+    def test_la_ligne_d_une_autre_session_n_est_ni_marquee_ni_effacee(self):
+        nous = f'RUSTFORGE-X - essai - {essai.JETON}'
+        voisine = 'AXIONENGINE - EN PARALLELE - GameTests'
+        essai.VERROU.write_text(f'{nous}\n{voisine}\n', encoding='utf-8')
+
+        essai.noter_pid(42)
+        self.assertEqual(essai.lire(essai.VERROU).splitlines(),
+                         [f'{nous} — pid 42', voisine])
+
+        essai.liberer_verrou()
+        self.assertEqual(essai.lire(essai.VERROU).splitlines(), [voisine])
+
+
+class InstanceReelle(Bac):
+    def test_une_instance_curseforge_est_refusee(self):
+        reelles = self.racine / 'curseforge' / 'Instances'
+        for instance in (reelles / 'Pack', reelles / 'Pack' / '..' / 'Autre', reelles):
+            with mock.patch.object(essai, 'INSTANCES_REELLES', reelles), \
+                    mock.patch.object(essai, 'INSTANCE', instance):
+                self.assertRaises(SystemExit, essai.refuser_instance_reelle)
+
+    def test_une_copie_hors_de_curseforge_est_acceptee(self):
+        with mock.patch.object(essai, 'INSTANCES_REELLES',
+                               self.racine / 'curseforge' / 'Instances'):
+            essai.refuser_instance_reelle()
+
+
+class JarAbsent(Bac):
+    def test_un_jar_absent_de_l_instance_est_retire_a_la_fin(self):
+        depot = self.racine / 'depot'
+        (depot / 'build' / 'libs').mkdir(parents=True)
+        for nom in essai.JARS_RFX:
+            (depot / 'build' / 'libs' / nom).write_text('neuf', encoding='utf-8')
+        sauvegarde = self.sauvegarde('s1')
+        with mock.patch.object(essai, 'DEPOT', depot):
+            essai.installer_jars_courants(sauvegarde)
+        self.assertTrue(all((self.instance / 'mods' / n).exists() for n in essai.JARS_RFX))
+
+        self.assertTrue(sauvegarde.restaurer())
+        self.assertFalse(any((self.instance / 'mods' / n).exists() for n in essai.JARS_RFX))
+
+
 class Restauration(Bac):
     def test_une_restauration_ratee_reste_au_journal(self):
         options = self.ecrire('options.txt', 'a')

@@ -1,4 +1,4 @@
-# Essai de RUSTFORGE-X dans un vrai modpack, sans intervention
+# Essai de RUSTFORGE-X dans la copie d'un vrai modpack, sans intervention
 
 Outils de **développement**, hors du mod livré : rien de ce dossier n'est dans les JAR de
 RUSTFORGE-X. Ils servent à mesurer RUSTFORGE-X dans un modpack réel (jalon M4, ADR-073)
@@ -7,8 +7,13 @@ pendant que personne n'est devant l'écran.
 **État** : outils de mesure locaux, écrits pour un poste Windows avec le lanceur CurseForge.
 Aucun chemin ni identifiant personnel n'est dans le code : tout part du dossier de
 l'utilisateur de la session, le joueur est lu dans le `usercache.json` de l'instance, et
-l'instance se change par la variable d'environnement `RFX_INSTANCE`. Le nom de l'instance,
-la version de Forge et celle du monde de test sont en tête de `lancer_essai.py`.
+l'instance se change par la variable d'environnement `RFX_INSTANCE`. Le dossier de
+l'instance, la version de Forge et le nom du monde de test sont en tête de `lancer_essai.py`.
+
+**Jamais sur une instance CurseForge** : ce sont les modpacks de l'utilisateur, avec lesquels
+il joue. L'essai tourne sur une **copie** placée hors de CurseForge (par défaut
+`RFX-Instance-Essai`, à côté du dépôt) ; le script refuse tout dossier sous
+`curseforge/minecraft/Instances`. La copie a son monde source `saves/Test`.
 
 ## Pourquoi un pilote
 
@@ -65,6 +70,8 @@ Scénarios :
 - `reprise` : même monde, base d'unités conservée, `/rfx status`, attente, `/rfx top`,
   `/rfx report`, fermeture. C'est le **démarrage à chaud** (T-384).
 - `demarrage` : entrée en jeu et attente seulement ; pour vérifier que le jeu démarre.
+- `deux-mondes` : un monde mesuré, quitté par le menu, puis rouvert dans la même session et
+  mesuré à nouveau (`--chauffe` vaut pour chacun) ; le runtime doit survivre au premier.
 
 `--jfr` enregistre en plus la JVM du jeu avec Flight Recorder (`essai.jfr` dans le dossier de
 résultats, écrit seulement si le jeu se ferme normalement). Le réglage est `profile` du JDK du
@@ -97,6 +104,7 @@ Tests, sans instance ni jeu : `python -m unittest discover -s tools/essai-client
 | Changement | Défait par |
 |---|---|
 | `options.txt` copié avant, remis après (le jeu le réécrit à la fermeture) | `restaurer` |
+| JAR de RUSTFORGE-X du dépôt installés avec `--jar-courant` (remplacés, ou retirés s'ils n'y étaient pas) | `restaurer` |
 | `CrashAssistant*.jar` déplacé dans `rfx-essai/retires/<horodatage>/` (RUSTFORGE-X refuse d'analyser avec lui, ADR-059) | `restaurer` |
 | `rustforgex/cache/workload.db` déplacé avec `--froid` (démarrage à froid) | `restaurer` |
 | le pilote copié dans `mods/`, retiré ensuite | `restaurer` |
