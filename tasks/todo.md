@@ -1668,7 +1668,9 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
 ## Essai « deux-mondes » du 2026-12-10
 
 - [x] Premier monde quitté : « monde quitté ; le runtime reste en place » au journal.
-- [ ] Second monde non atteint (OutOfMemoryError à 8 Go dans un mod du modpack, puis blocage d'un autre) : essai relancé à 10 Go.
+- [x] Second monde ouvert après le premier, à 10 Go : « le runtime reste en place », pas d'arrêt de RUSTFORGE-X (Java 1).
+- [x] Plantage Embeddium « Buffer mapping is already disposed » à la réouverture : **reproduit sans RUSTFORGE-X** (témoin du 2026-12-10 à 20:13), il vient du modpack.
+- [ ] Mesures du second monde non obtenues (le plantage du modpack arrive 6 à 10 s après l'entrée) : à voir sur un modpack sans ce défaut, ou en retirant ce qu'il faut dans la copie.
 - [ ] `rustforgex-launch` avertit « Archive … forge-1.20.1-47.4.20.jar illisible » pour le jar factice de 10 octets de CurseForge : ne pas avertir sur une archive vide.
 - [x] Ordonnanceur 5 : le fil qui attend n'aide que son groupe (ADR-109, option A choisie par Killian). Reste assumé : tâche du groupe non coopérative (R-434) ou sans échéance `THIS_TICK`, pas d'escalade FM-24 hors graphe.
 - [ ] ADR-110 : capturer les panics du fil dédié de `rfx-cache` (ordonnanceur non démarré)
