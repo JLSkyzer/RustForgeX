@@ -113,7 +113,7 @@ impl GraphState {
             dependents,
             waiting,
             executor,
-            group: TaskGroup::new(),
+            group: TaskGroup::helped(),
             drain_at,
             ready: Mutex::new(VecDeque::new()),
         }
@@ -286,7 +286,8 @@ impl Scheduler {
             for rank in state.roots() {
                 GraphState::dispatch(&state, self.shared(), rank);
             }
-            // FM-24 : le fil qui attend execute le travail CRITICAL laisse en file.
+            // FM-24 : le fil qui attend execute le travail CRITICAL du graphe laisse en
+            // file, et celui-la seul (ADR-109).
             self.shared().wait_helping_critical(&state.group, drain_at);
         }
         let completed = state

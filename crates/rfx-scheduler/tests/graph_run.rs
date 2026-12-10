@@ -522,3 +522,172 @@ fn fm24_a_starving_critical_task_runs_on_the_waiting_thread() {
         "le worker libere la fait"
     );
 }
+
+/// Occupe le seul worker d'un pool avec une tache `CRITICAL`, jusqu'a la destruction de la
+/// porte rendue.
+fn hold_the_worker(pool: &Scheduler) -> OpenOnDrop {
+    let release = Arc::new(AtomicBool::new(false));
+    let started = Arc::new(AtomicBool::new(false));
+    let (flag, gate) = (Arc::clone(&started), Arc::clone(&release));
+    pool.submit(
+        &TaskGroup::new(),
+        JobOptions::new(Priority::Critical),
+        move |_: &mut TaskContext<'_>| {
+            flag.store(true, Ordering::Release);
+            while !gate.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+            TaskOutcome::Success
+        },
+    )
+    .unwrap();
+    while !started.load(Ordering::Acquire) {
+        std::thread::yield_now();
+    }
+    OpenOnDrop(release)
+}
+
+type Runs = Arc<Mutex<Vec<(u64, std::thread::ThreadId)>>>;
+
+/// Executant qui note l'identite de chaque tache et le fil qui l'execute.
+fn recording(runs: &Runs) -> GraphExecutor {
+    let runs = Arc::clone(runs);
+    Arc::new(move |node: &TaskNode, _: &mut TaskContext<'_>| {
+        runs.lock()
+            .unwrap()
+            .push((node.work.0, std::thread::current().id()));
+        TaskOutcome::Success
+    })
+}
+
+/// Soumet hors graphe une tache `CRITICAL` sans echeance qui note son execution.
+fn submit_foreign(pool: &Scheduler, group: &TaskGroup, handle: u64, runs: &Runs) {
+    let runs = Arc::clone(runs);
+    pool.submit(
+        group,
+        JobOptions::new(Priority::Critical),
+        move |_: &mut TaskContext<'_>| {
+            runs.lock()
+                .unwrap()
+                .push((handle, std::thread::current().id()));
+            TaskOutcome::Success
+        },
+    )
+    .unwrap();
+}
+
+/// ADR-109, INV-08 : le fil qui attend un graphe n'execute pas la tache `CRITICAL` d'un
+/// autre groupe. Elle reste en file, a son rang, et un worker la fait : rien n'est perdu.
+#[test]
+fn the_waiting_thread_leaves_foreign_critical_tasks_to_the_workers() {
+    let pool = scheduler(1, false);
+    let held = hold_the_worker(&pool);
+    let runs: Runs = Runs::default();
+    let foreign = TaskGroup::new();
+    // Les deux premieres sont devant la tache du graphe dans la file.
+    submit_foreign(&pool, &foreign, 10, &runs);
+    submit_foreign(&pool, &foreign, 11, &runs);
+    let mut graph = TaskGraph::new();
+    graph.add_task(spec(1, Priority::Critical, Deadline::ThisTick));
+    let caller = std::thread::current().id();
+
+    let run = pool.run_graph(&graph, recording(&runs), GUARD);
+
+    assert!(run.completed());
+    assert_eq!(*runs.lock().unwrap(), vec![(1, caller)]);
+    assert_eq!(foreign.pending(), 2, "les etrangeres attendent un worker");
+    assert_eq!(pool.queue_depth(), 2);
+    assert_eq!(pool.stats().famine_escalations, 1);
+
+    submit_foreign(&pool, &foreign, 12, &runs);
+    drop(held);
+    assert!(foreign.wait(GUARD));
+    let after: Vec<u64> = runs.lock().unwrap()[1..]
+        .iter()
+        .map(|&(handle, thread)| {
+            assert_ne!(thread, caller, "sur un worker");
+            handle
+        })
+        .collect();
+    assert_eq!(after, vec![10, 11, 12], "chacune une fois, dans l'ordre");
+    assert_eq!(pool.queue_depth(), 0);
+    pool.shutdown();
+}
+
+/// ADR-109 : le reste d'un graphe precedent est etranger au graphe attendu.
+#[test]
+fn the_waiting_thread_leaves_another_graphs_critical_tasks_alone() {
+    let pool = scheduler(1, false);
+    let held = hold_the_worker(&pool);
+    let runs: Runs = Runs::default();
+    let mut first = TaskGraph::new();
+    first.add_task(spec(1, Priority::Critical, Deadline::None));
+    let mut second = TaskGraph::new();
+    second.add_task(spec(2, Priority::Critical, Deadline::ThisTick));
+    let caller = std::thread::current().id();
+
+    let left = pool.run_graph(&first, recording(&runs), Duration::ZERO);
+    let run = pool.run_graph(&second, recording(&runs), GUARD);
+
+    assert!(run.completed());
+    assert_eq!(*runs.lock().unwrap(), vec![(2, caller)]);
+
+    drop(held);
+    assert!(left.wait_remaining(GUARD));
+    let all = runs.lock().unwrap().clone();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[1].0, 1);
+    assert_ne!(all[1].1, caller, "sur un worker");
+    assert_eq!(pool.queue_depth(), 0);
+}
+
+/// T-261, ADR-109 : le fil qui attend et les workers prennent en concurrence les taches
+/// `CRITICAL` d'un graphe, melees a des taches etrangeres : chacune s'execute une fois.
+#[test]
+fn t261_critical_graph_tasks_run_exactly_once_under_contention() {
+    let pool = scheduler(2, false);
+    let foreign = TaskGroup::new();
+    let foreign_runs = Arc::new(AtomicU64::new(0));
+    for round in 0..200u64 {
+        let counts: Arc<Vec<AtomicU32>> = Arc::new((0..64).map(|_| AtomicU32::new(0)).collect());
+        let record = Arc::clone(&counts);
+        let executor: GraphExecutor = Arc::new(move |node: &TaskNode, _: &mut TaskContext<'_>| {
+            record[node.work.0 as usize].fetch_add(1, Ordering::Relaxed);
+            // Assez long pour que l'attente depasse parfois le delai de famine.
+            for _ in 0..2_000 {
+                std::hint::spin_loop();
+            }
+            TaskOutcome::Success
+        });
+        let mut graph = TaskGraph::new();
+        for handle in 0..64 {
+            graph.add_task(spec(handle, Priority::Critical, Deadline::None));
+        }
+        for _ in 0..4 {
+            let ran = Arc::clone(&foreign_runs);
+            pool.submit(
+                &foreign,
+                JobOptions::new(Priority::Critical),
+                move |_: &mut TaskContext<'_>| {
+                    ran.fetch_add(1, Ordering::Relaxed);
+                    TaskOutcome::Success
+                },
+            )
+            .unwrap();
+        }
+
+        let run = pool.run_graph(&graph, executor, GUARD);
+
+        assert!(run.completed(), "tour {round}");
+        assert!(
+            counts
+                .iter()
+                .all(|count| count.load(Ordering::Relaxed) == 1),
+            "tour {round}"
+        );
+    }
+    assert!(foreign.wait(GUARD));
+    assert_eq!(foreign_runs.load(Ordering::Relaxed), 800);
+    assert_eq!(pool.queue_depth(), 0);
+    pool.shutdown();
+}

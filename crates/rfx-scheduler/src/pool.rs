@@ -20,6 +20,14 @@
 //! Apres deux tours sans travail il cede le processeur, apres huit il s'endort
 //! (PARTIE 5.17.3).
 //!
+//! # Aider sans prendre le travail des autres (ADR-109)
+//!
+//! Le fil qui attend un groupe execute ses taches `CRITICAL` que personne n'a prises, et
+//! aucune autre. Une file d'injection ne se laisse pas trier : pour un tel groupe, la tache
+//! est rangee dans la file du groupe, et la file `CRITICAL` ne recoit qu'un jeton. Le
+//! worker qui le tire prend la plus ancienne tache du groupe ; si le fil qui attend l'a
+//! deja prise, le jeton est sans objet. Les autres taches gardent leur rang.
+//!
 //! # S'endormir sans perdre un reveil
 //!
 //! Le soumetteur incremente une epoque, puis regarde s'il y a des dormeurs ; le worker
@@ -105,7 +113,8 @@ pub struct SchedulerStats {
     /// `true` si la sur-souscription persistante a fait passer en execution serie
     /// (FM-25).
     pub serial_fallback: bool,
-    /// Taches `CRITICAL` executees par le fil qui attend, faute de worker (FM-24).
+    /// Taches `CRITICAL` du groupe attendu executees par le fil qui attend, faute de
+    /// worker (FM-24).
     pub famine_escalations: u64,
     /// Plus grande reservation d'une arene de tache, en octets
     /// (`rfx.worker.arena_peak_bytes`).
@@ -128,6 +137,14 @@ pub(crate) struct Job {
     pub(crate) on_done: Option<OnDone>,
 }
 
+/// Entree d'une file d'injection.
+enum Queued {
+    /// La tache elle-meme.
+    Job(Job),
+    /// Jeton d'une tache `CRITICAL` rangee dans la file de son groupe (ADR-109).
+    Claim(Arc<GroupState>),
+}
+
 /// Rang de la file d'injection d'une priorite : la plus urgente d'abord.
 fn lane(priority: Priority) -> usize {
     match priority {
@@ -146,7 +163,7 @@ const LOW: usize = 3;
 const BACKGROUND: usize = 4;
 
 /// Attente au-dela de laquelle le fil qui attend execute lui-meme le travail `CRITICAL`
-/// encore en file (FM-24).
+/// de son groupe encore en file (FM-24).
 const FAMINE_GRACE: Duration = Duration::from_millis(1);
 
 /// Releves sur-souscrits consecutifs, a un seul worker, avant l'execution serie (FM-25).
@@ -157,7 +174,7 @@ const SERIAL_FALLBACK_STREAK: u32 = 8;
 const PARK_TIMEOUT: Duration = Duration::from_millis(10);
 
 pub(crate) struct Shared {
-    lanes: [Injector<Job>; 5],
+    lanes: [Injector<Queued>; 5],
     stealers: Vec<Stealer<Job>>,
     queued: AtomicUsize,
     critical_window: AtomicBool,
@@ -209,6 +226,26 @@ impl Shared {
     fn take_from_lane(&self, lane: usize) -> Option<Job> {
         loop {
             match self.lanes[lane].steal() {
+                Steal::Success(Queued::Job(job)) => {
+                    self.queued.fetch_sub(1, Ordering::Relaxed);
+                    return Some(job);
+                }
+                Steal::Success(Queued::Claim(group)) => {
+                    if let Some(job) = self.take_from_group(&group) {
+                        return Some(job);
+                    }
+                }
+                Steal::Empty => return None,
+                Steal::Retry => {}
+            }
+        }
+    }
+
+    /// La plus ancienne tache `CRITICAL` encore en file d'un groupe aide.
+    fn take_from_group(&self, group: &GroupState) -> Option<Job> {
+        let queue = group.awaited.as_ref()?;
+        loop {
+            match queue.steal() {
                 Steal::Success(job) => {
                     self.queued.fetch_sub(1, Ordering::Relaxed);
                     return Some(job);
@@ -312,12 +349,15 @@ impl Shared {
         self.requeue(job);
     }
 
-    /// FM-24 : attend la fin de `group`, au plus jusqu'a `deadline`, sans laisser une
-    /// tache `CRITICAL` en file plus de [`FAMINE_GRACE`].
+    /// FM-24 : attend la fin de `group`, au plus jusqu'a `deadline`, sans laisser une de
+    /// ses taches `CRITICAL` en file plus de [`FAMINE_GRACE`].
     ///
-    /// Passe ce delai, le fil qui attend prend lui-meme le travail `CRITICAL` restant :
-    /// c'est le fil autoritatif, qui n'a rien d'autre a faire que d'attendre son tick. Il
-    /// ne prend jamais une tache d'une autre priorite. L'attente cede le processeur
+    /// Passe ce delai, le fil qui attend prend lui-meme le travail `CRITICAL` restant du
+    /// groupe : c'est le fil autoritatif, qui n'a rien d'autre a faire que d'attendre son
+    /// tick. Il ne prend jamais une tache d'une autre priorite, ni d'un autre groupe : elle
+    /// pourrait le retenir au-dela de `deadline` pour un travail qu'il n'attend pas
+    /// (INV-08, ADR-109). Une tache du groupe qu'il a commencee va a son terme. `group`
+    /// doit etre un groupe aide ([`TaskGroup::helped`]). L'attente cede le processeur
     /// (`yield`) au lieu de dormir : sous Windows, un sommeil d'une milliseconde peut en
     /// durer quinze, et la famine ne serait plus detectee a temps.
     ///
@@ -333,7 +373,7 @@ impl Shared {
                 return false;
             }
             if now.duration_since(started) >= FAMINE_GRACE {
-                if let Some(job) = self.take_from_lane(CRITICAL) {
+                if let Some(job) = self.take_from_group(&group.0) {
                     self.famine_escalations.fetch_add(1, Ordering::Relaxed);
                     self.run(job, None);
                     continue;
@@ -346,7 +386,19 @@ impl Shared {
     /// Remet en file une tache deja comptee dans son groupe.
     fn requeue(&self, job: Job) {
         self.queued.fetch_add(1, Ordering::Relaxed);
-        self.lanes[lane(job.priority)].push(job);
+        let lane = lane(job.priority);
+        if lane == CRITICAL {
+            let group = Arc::clone(&job.group);
+            if let Some(queue) = &group.awaited {
+                // La tache avant son jeton : qui tire le jeton la trouve.
+                queue.push(job);
+                self.lanes[CRITICAL].push(Queued::Claim(Arc::clone(&group)));
+            } else {
+                self.lanes[CRITICAL].push(Queued::Job(job));
+            }
+        } else {
+            self.lanes[lane].push(Queued::Job(job));
+        }
         self.notify();
     }
 

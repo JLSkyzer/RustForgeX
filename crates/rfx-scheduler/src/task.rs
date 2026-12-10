@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use crossbeam_deque::Worker;
+use crossbeam_deque::{Injector, Worker};
 use rfx_memory::Arena;
 use rfx_taskgraph::{CancelToken, Priority};
 
@@ -140,6 +140,9 @@ pub(crate) struct GroupState {
     outcomes: [AtomicU64; 5],
     lock: Mutex<()>,
     done: Condvar,
+    /// Taches `CRITICAL` en file d'un groupe qu'un fil attend en aidant (ADR-109), pour
+    /// qu'il les prenne sans toucher a celles des autres ; `None` pour les autres groupes.
+    pub(crate) awaited: Option<Injector<Job>>,
 }
 
 impl GroupState {
@@ -176,6 +179,14 @@ impl TaskGroup {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Groupe qu'un fil attendra en executant ses taches `CRITICAL` (FM-24, ADR-109).
+    pub(crate) fn helped() -> Self {
+        Self(Arc::new(GroupState {
+            awaited: Some(Injector::new()),
+            ..GroupState::default()
+        }))
     }
 
     /// Taches soumises et non terminees.
