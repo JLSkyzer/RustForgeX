@@ -88,7 +88,7 @@ pub struct CommitReport {
 }
 
 /// Commite les buffers scelles de `buffers` (PARTIE 5.22). Les buffers qui ne sont pas
-/// scelles sont ignores. `now_ns` lit une horloge monotone.
+/// scelles, et les buffers fantomes, sont ignores. `now_ns` lit une horloge monotone.
 pub fn commit<A: Applicator>(
     buffers: &mut [CommandBuffer],
     epochs: &mut EpochTable,
@@ -110,7 +110,9 @@ pub fn commit<A: Applicator>(
     {
         let mut detector = ConflictDetector::new(epochs, max_checks);
         for buffer in buffers.iter_mut() {
-            if buffer.state() != BufferState::Sealed {
+            // Un buffer fantome reste a C-25, qui le jettera : il ne compte ni comme
+            // ecrivain ni comme rejet.
+            if buffer.state() != BufferState::Sealed || buffer.is_shadow() {
                 continue;
             }
             let outcome = if failed.contains(&buffer.work()) {

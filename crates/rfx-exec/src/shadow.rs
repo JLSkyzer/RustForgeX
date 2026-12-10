@@ -313,13 +313,41 @@ impl ShadowGovernor {
 
 #[cfg(test)]
 mod tests {
-    use rfx_model::{BlockPos, BlockStateId, Command, DimId, WorkId};
+    use rfx_model::{BlockPos, BlockStateId, Command, DimId, Region, WorkId};
 
     use super::*;
     use crate::buffer::{BufferState, OrderKey, DEFAULT_MAX_COMMANDS};
+    use crate::commit::{commit, Applicator, ApplyError, DEFAULT_MAX_NS};
+    use crate::conflict::{EpochTable, DEFAULT_MAX_CHECKS};
     use crate::Epoch;
 
     const BUDGET: u64 = 50_000_000;
+
+    /// Applicateur qui compte les commandes appliquees.
+    struct Sink(u32);
+
+    impl Applicator for Sink {
+        type Undo = ();
+        fn is_loaded(&self, _: Region) -> bool {
+            true
+        }
+        fn validate(&self, _: &Command, _: &CommandBuffer) -> bool {
+            true
+        }
+        fn compensable(&self, _: &Command) -> bool {
+            true
+        }
+        fn apply(&mut self, _: &Command, _: &CommandBuffer) -> Result<Option<()>, ApplyError> {
+            self.0 += 1;
+            Ok(None)
+        }
+        fn compensate(&mut self, (): ()) -> bool {
+            true
+        }
+        fn drain_external_writes(&mut self) -> Vec<Region> {
+            Vec::new()
+        }
+    }
 
     fn governor() -> ShadowGovernor {
         ShadowGovernor::new(ShadowConfig::default(), BUDGET)
@@ -384,6 +412,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// T-340, INV-03 : un buffer fantome scelle, ramasse avant `finish_run`, n'atteint
+    /// jamais le monde.
+    #[test]
+    fn t340_a_sealed_shadow_buffer_cannot_be_committed() {
+        let mut buf = CommandBuffer::open_shadow(
+            1,
+            WorkId(1),
+            Epoch(0),
+            OrderKey {
+                priority: 0,
+                key: 1,
+                index: 0,
+            },
+            DEFAULT_MAX_COMMANDS,
+        );
+        buf.push(set_block()).expect("ajoute");
+        buf.seal().expect("scelle");
+        let mut world = Sink(0);
+        let report = commit(
+            std::slice::from_mut(&mut buf),
+            &mut EpochTable::new(),
+            &mut world,
+            &mut || 0,
+            DEFAULT_MAX_NS,
+            DEFAULT_MAX_CHECKS,
+        );
+        assert_eq!(world.0, 0, "aucun effet");
+        assert!(report.outcomes.is_empty());
+        assert_eq!(buf.mark_validated(), Err(BufferError::InvalidTransition));
+        governor()
+            .finish_run(&mut buf, 1, ShadowOutcome::Completed { matched: true })
+            .expect("jete");
+        assert_eq!(buf.state(), BufferState::Discarded(DiscardReason::Shadow));
     }
 
     /// T-340 (suite) : un buffer deja applique est une violation, comptee et rendue, et il

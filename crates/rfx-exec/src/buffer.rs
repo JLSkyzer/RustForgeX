@@ -84,6 +84,8 @@ pub struct CommandBuffer {
     order_key: OrderKey,
     max_commands: usize,
     state: BufferState,
+    /// Origine fantome, fixee a l'ouverture : jamais commitable (C-25).
+    shadow: bool,
 }
 
 impl CommandBuffer {
@@ -108,7 +110,30 @@ impl CommandBuffer {
             order_key,
             max_commands,
             state: BufferState::Open,
+            shadow: false,
         }
+    }
+
+    /// Ouvre le buffer d'une execution fantome (C-25) : ni valide ni applique, quoi qu'il
+    /// arrive, il ne peut qu'etre jete (INV-03, T-340).
+    #[must_use]
+    pub fn open_shadow(
+        owner_task: u32,
+        work: WorkId,
+        epoch: Epoch,
+        order_key: OrderKey,
+        max_commands: usize,
+    ) -> Self {
+        Self {
+            shadow: true,
+            ..Self::open(owner_task, work, epoch, order_key, max_commands)
+        }
+    }
+
+    /// `true` pour le buffer d'une execution fantome.
+    #[must_use]
+    pub fn is_shadow(&self) -> bool {
+        self.shadow
     }
 
     fn require_open(&self) -> Result<(), BufferError> {
@@ -194,8 +219,12 @@ impl CommandBuffer {
     ///
     /// # Erreurs
     ///
-    /// [`BufferError::InvalidTransition`] depuis un autre etat que `SEALED`.
+    /// [`BufferError::InvalidTransition`] depuis un autre etat que `SEALED`, ou pour un
+    /// buffer fantome.
     pub fn mark_validated(&mut self) -> Result<(), BufferError> {
+        if self.shadow {
+            return Err(BufferError::InvalidTransition);
+        }
         self.transition(BufferState::Sealed, BufferState::Validated)
     }
 
