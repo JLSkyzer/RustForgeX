@@ -96,6 +96,7 @@ public final class StatusReport {
         lines.add(Component.translatable(KEY_PREFIX + "abi",
                 longValue(nativeStatus, "abi_version"), stringValue(nativeStatus, "native_version")));
         lines.add(Component.translatable(KEY_PREFIX + "panics", longValue(nativeStatus, "panics")));
+        appendSubsystems(lines, nativeStatus);
 
         Map<String, Object> hardware = mapValue(nativeStatus, "hardware");
         Map<String, Object> coverage = mapValue(nativeStatus, "probe_coverage");
@@ -155,6 +156,23 @@ public final class StatusReport {
             }
         }
         return lines;
+    }
+
+    /** Une ligne par sous-système ayant connu une panic native (R-523, ADR-110). */
+    private static void appendSubsystems(List<Component> lines, Map<String, Object> status) {
+        if (!(status.get("subsystems") instanceof List<?> faults)) {
+            return;
+        }
+        for (Object element : faults) {
+            if (element instanceof Map<?, ?> fault) {
+                String key = Boolean.TRUE.equals(fault.get("disabled"))
+                        ? "subsystem_disabled" : "subsystem_panics";
+                lines.add(Component.translatable(KEY_PREFIX + key,
+                        Component.translatable("rustforgex.subsystem." + fault.get("name")),
+                        String.valueOf(fault.get("panics")),
+                        String.valueOf(fault.get("last_entry"))));
+            }
+        }
     }
 
     /**

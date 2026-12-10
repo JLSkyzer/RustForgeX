@@ -75,8 +75,9 @@ public final class Configuration {
                     "Télémétrie de tick : chronométrage des accroches et journal de tick. "
                             + "Aucune donnée ne quitte la machine", false),
             OptionConfig.integerOption("runtime", "panic_threshold", 3, 1, 100,
-                    "Panics tolérées pour un sous-système avant sa désactivation ; pas "
-                            + "encore appliqué : le runtime s'arrête à 10 panics en 60 s", true),
+                    "Panics natives au bout desquelles le sous-système fautif est désactivé "
+                            + "pour la partie ; les autres continuent. 10 panics en 60 s "
+                            + "arrêtent tout le runtime", true),
             OptionConfig.integerOption("profiler", "max_workloads", 20_000, 1_000, 200_000,
                     "Unités de travail suivies simultanément ; au-delà, la plus froide "
                             + "est évincée", false),

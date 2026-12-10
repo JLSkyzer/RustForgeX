@@ -15,6 +15,7 @@ import dev.rustforgex.diag.ErrorCode;
 import dev.rustforgex.diag.Incident;
 import dev.rustforgex.diag.IncidentRecorder;
 import dev.rustforgex.diag.HaltWatch;
+import dev.rustforgex.diag.SubsystemWatch;
 import dev.rustforgex.forge.ForgeVersions;
 import dev.rustforgex.forge.HookGuard;
 import dev.rustforgex.forge.ModDiscovery;
@@ -133,6 +134,8 @@ public final class RfxRuntime {
     /** Consignation des incidents dans {@code crash/} (C-35, T-411). */
     private final IncidentRecorder incidents;
     private final HaltWatch haltWatch;
+    /** Arrête côté Java ce que le natif a désactivé après des panics (ADR-110). */
+    private final SubsystemWatch subsystemWatch;
     private final StatusDecoder statusDecoder;
 
     /**
@@ -158,8 +161,9 @@ public final class RfxRuntime {
         this.incidents = new IncidentRecorder(root.resolve("crash"), versions, this::metrics,
                 Anonymizer.ofSystem(root), REPORT_WRITER,
                 configuration.getBoolean("diagnostics.report_on_incident"));
+        this.subsystemWatch = new SubsystemWatch(this::stopSubsystem);
         this.haltWatch = new HaltWatch(
-                this::nativeStatus, REPORT_WRITER, this::recordIncident, this::halt);
+                this::watchedStatus, REPORT_WRITER, this::recordIncident, this::halt);
         this.statusDecoder = new StatusDecoder(LOGGER::warn);
         this.configuration = configuration;
         this.report = report;
@@ -866,6 +870,48 @@ public final class RfxRuntime {
         }
         if (eventObserver != null) {
             eventObserver.stop();
+        }
+    }
+
+    /** Le statut, tel que relu après une panic et à intervalle fixe. */
+    private Map<String, Object> watchedStatus() {
+        Map<String, Object> status = nativeStatus();
+        subsystemWatch.observe(status);
+        return status;
+    }
+
+    /**
+     * R-523, ADR-110 : arrête côté Java le seul sous-système désactivé ; le jeu continue
+     * en Java normal. Appelé hors du fil du jeu. Les rapports n'ont rien à arrêter : le
+     * natif les refuse déjà.
+     */
+    private void stopSubsystem(String name) {
+        switch (name) {
+            case "profiling" -> {
+                RfxProbes.uninstall();
+                if (instrumentation != null) {
+                    instrumentation.disarm();
+                }
+                if (tickCycle != null) {
+                    tickCycle.suspendMeasurement();
+                }
+            }
+            case "analysis" -> {
+                if (callGraphLink != null) {
+                    callGraphLink.stop();
+                }
+            }
+            case "database" -> {
+                if (dbLink != null) {
+                    dbLink.stop();
+                }
+            }
+            case "load_report" -> {
+                if (loadReporter != null) {
+                    loadReporter.stop();
+                }
+            }
+            default -> { }
         }
     }
 

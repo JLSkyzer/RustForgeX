@@ -12,24 +12,46 @@
 //! et sa derniere reference ne doit jamais etre lachee par une tache, sur un worker qui
 //! tenterait alors de se rejoindre lui-meme.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use rfx_cache::{Executor, Fork, Work};
 use rfx_scheduler::{JobOptions, Scheduler, TaskContext, TaskGroup, TaskOutcome};
 use rfx_taskgraph::Priority;
 
+/// Compte le travail qui l'a pose s'il se termine par une panic. Le worker la capture
+/// ensuite (R-524) : rien n'est intercepte ici.
+struct PanicTally(Arc<AtomicU64>);
+
+impl Drop for PanicTally {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
 /// Executeur des travaux de la base sur l'ordonnanceur.
 #[derive(Debug)]
 pub struct SchedulerExecutor {
     scheduler: Weak<Scheduler>,
+    /// Travaux et sous-travaux qui ont panique, a imputer par le runtime (R-523).
+    panics: Arc<AtomicU64>,
 }
 
 impl SchedulerExecutor {
     /// Executeur sur `scheduler`.
     #[must_use]
     pub fn new(scheduler: &Arc<Scheduler>) -> Self {
+        Self::counting(scheduler, Arc::default())
+    }
+
+    /// Executeur sur `scheduler`, qui compte dans `panics` les travaux en panic.
+    #[must_use]
+    pub fn counting(scheduler: &Arc<Scheduler>, panics: Arc<AtomicU64>) -> Self {
         Self {
             scheduler: Arc::downgrade(scheduler),
+            panics,
         }
     }
 }
@@ -42,15 +64,18 @@ impl Executor for SchedulerExecutor {
         // La tache prend le travail ; une soumission refusee le rend.
         let slot = Arc::new(Mutex::new(Some(work)));
         let taken = Arc::clone(&slot);
+        let panics = Arc::clone(&self.panics);
         let submitted = scheduler.submit_detached(
             &TaskGroup::new(),
             JobOptions::new(Priority::Background),
             move |ctx: &mut TaskContext<'_>| {
                 let work = taken.lock().unwrap_or_else(PoisonError::into_inner).take();
                 if let Some(work) = work {
+                    let _tally = PanicTally(Arc::clone(&panics));
                     let fork = ContextFork {
                         ctx,
                         group: TaskGroup::new(),
+                        panics: Arc::clone(&panics),
                     };
                     work(&fork);
                 }
@@ -72,13 +97,16 @@ impl Executor for SchedulerExecutor {
 struct ContextFork<'a, 'b> {
     ctx: &'a TaskContext<'b>,
     group: TaskGroup,
+    panics: Arc<AtomicU64>,
 }
 
 impl Fork for ContextFork<'_, '_> {
     fn spawn(&self, work: Box<dyn FnOnce() + Send>) {
         let mut once = Some(work);
+        let panics = Arc::clone(&self.panics);
         self.ctx.spawn(&self.group, move |_: &mut TaskContext<'_>| {
             if let Some(work) = once.take() {
+                let _tally = PanicTally(Arc::clone(&panics));
                 work();
             }
             TaskOutcome::Success
@@ -93,7 +121,7 @@ impl Fork for ContextFork<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
 
     use rfx_scheduler::SchedulerConfig;
@@ -129,6 +157,31 @@ mod tests {
         assert!(executor.execute(work).is_ok());
         assert_eq!(receiver.recv_timeout(Duration::from_secs(30)).unwrap(), 8);
         assert_eq!(done.load(Ordering::Relaxed), 8);
+    }
+
+    /// R-523 : une panic de travail ou de sous-travail est comptee, et le worker survit
+    /// (R-524).
+    #[test]
+    fn a_panicking_work_is_tallied() {
+        let scheduler = scheduler(false);
+        let panics = Arc::new(AtomicU64::new(0));
+        let executor = SchedulerExecutor::counting(&scheduler, Arc::clone(&panics));
+        assert!(executor
+            .execute(Box::new(|_: &dyn Fork| panic!(
+                "panic volontaire de travail"
+            )))
+            .is_ok());
+        assert!(executor
+            .execute(Box::new(|fork: &dyn Fork| {
+                fork.spawn(Box::new(|| panic!("panic volontaire de sous-travail")));
+                fork.join();
+            }))
+            .is_ok());
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while panics.load(Ordering::Relaxed) < 2 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(panics.load(Ordering::Relaxed), 2);
     }
 
     /// En serie, le travail est rendu intact au lieu d'etre execute en ligne ; un

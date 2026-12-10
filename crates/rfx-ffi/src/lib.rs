@@ -20,6 +20,7 @@
 //! pointeur nul, toute longueur aberrante et tout handle inconnu sont rejetes avant
 //! usage.
 
+mod entries;
 pub mod jni_bridge;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -29,6 +30,8 @@ use rfx_core::error::{ErrorCode, OK};
 use rfx_core::tick::{LockUse, TickPhase};
 use rfx_core::{hw, runtime, ABI_VERSION};
 use rfx_model::{RuntimeConfig, RuntimeMode, Side};
+
+use crate::entries::Entry;
 
 /// Taille maximale acceptee pour le blob de configuration, en octets.
 ///
@@ -47,24 +50,33 @@ fn guard(f: impl FnOnce() -> i32) -> i32 {
     }
 }
 
-/// Enveloppe un point d'entree disposant d'un handle : capture toute panic et la
-/// comptabilise dans le runtime concerne (R-523).
+/// Enveloppe un point d'entree disposant d'un handle : refuse un sous-systeme
+/// desactive, capture toute panic et la lui impute (R-522, R-523, ADR-110).
 ///
-/// Le comptage est lui-meme protege : si l'enregistrement echoue (handle deja
-/// invalide, runtime detruit), la panic reste capturee et le code `E-3001` est
-/// renvoye. Aucune panic ne peut donc atteindre la JVM.
-fn guard_with_handle(handle: u64, f: impl FnOnce() -> i32) -> i32 {
-    guard_value(handle, ErrorCode::PanicCaught.ffi_code(), f)
+/// Un appel refuse rend `E-3001`, le code dont l'effet est « sous-systeme desactive »
+/// (annexe A.2) ; il n'execute rien et ne compte pas une panic de plus.
+fn guard_with_handle(handle: u64, entry: Entry, f: impl FnOnce() -> i32) -> i32 {
+    if runtime::is_disabled(handle, entry.subsystem) {
+        return ErrorCode::PanicCaught.ffi_code();
+    }
+    guard_value(handle, entry, ErrorCode::PanicCaught.ffi_code(), f)
 }
 
-/// Meme garde pour un point d'entree qui ne rend pas un code : `fallback` remplace la
-/// valeur perdue. Un handle nul ou invalide ne compte rien.
-fn guard_value<T>(handle: u64, fallback: T, f: impl FnOnce() -> T) -> T {
+/// Capture et impute les panics d'un point d'entree qui ne rend pas un code : `fallback`
+/// remplace la valeur perdue. Un handle nul ou invalide ne compte rien.
+///
+/// Le comptage est lui-meme protege : aucune panic ne peut atteindre la JVM.
+fn guard_value<T>(handle: u64, entry: Entry, fallback: T, f: impl FnOnce() -> T) -> T {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(value) => value,
-        Err(_) => {
-            let _ = catch_unwind(AssertUnwindSafe(|| {
-                let _ = runtime::with(handle, |rt| rt.record_panic(Instant::now()));
+        Err(payload) => {
+            let _ = catch_unwind(AssertUnwindSafe(move || {
+                let message = payload
+                    .downcast_ref::<&str>()
+                    .copied()
+                    .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                    .unwrap_or_default();
+                runtime::record_panic(handle, entry.subsystem, entry.name, message);
             }));
             fallback
         }
@@ -123,9 +135,11 @@ pub unsafe extern "C" fn rfx_init(config_cbor: *const u8, len: usize, out_handle
 /// Detruit l'instance du runtime. Le handle devient definitivement invalide.
 #[no_mangle]
 pub extern "C" fn rfx_shutdown(handle: u64) -> i32 {
-    guard_with_handle(handle, || match runtime::shutdown(handle) {
-        Ok(()) => OK,
-        Err(e) => e.ffi_code(),
+    guard_with_handle(handle, entries::SHUTDOWN, || {
+        match runtime::shutdown(handle) {
+            Ok(()) => OK,
+            Err(e) => e.ffi_code(),
+        }
     })
 }
 
@@ -136,9 +150,11 @@ pub extern "C" fn rfx_shutdown(handle: u64) -> i32 {
 /// handle. Le resultat est publie via [`rfx_hw_set_ffi_costs`].
 #[no_mangle]
 pub extern "C" fn rfx_noop(handle: u64) -> i32 {
-    guard_with_handle(handle, || match runtime::with(handle, |_| ()) {
-        Ok(()) => OK,
-        Err(e) => e.ffi_code(),
+    guard_with_handle(handle, entries::NOOP, || {
+        match runtime::with(handle, |_| ()) {
+            Ok(()) => OK,
+            Err(e) => e.ffi_code(),
+        }
     })
 }
 
@@ -147,7 +163,7 @@ pub extern "C" fn rfx_noop(handle: u64) -> i32 {
 /// Peut etre rappelee pour re-sonder la machine (R-661).
 #[no_mangle]
 pub extern "C" fn rfx_hw_probe(handle: u64) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::HW_PROBE, || {
         let (hardware, coverage) = hw::probe();
         let clock = hw::ThreadClock::calibrate();
         match runtime::with(handle, |rt| {
@@ -172,7 +188,7 @@ pub extern "C" fn rfx_hw_set_ffi_costs(
     jni_call_ns: u32,
     ffi_batch_ns_per_kb: u32,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::HW_SET_FFI_COSTS, || {
         match runtime::with(handle, |rt| {
             rt.set_ffi_costs(jni_call_ns, ffi_batch_ns_per_kb);
         }) {
@@ -189,12 +205,14 @@ pub extern "C" fn rfx_hw_set_ffi_costs(
 /// fil : aucun appel dans le tick (R-700).
 #[no_mangle]
 pub extern "C" fn rfx_sched_report_external_load(handle: u64, runnable_threads: u32) -> i32 {
-    guard_with_handle(handle, || {
-        match runtime::with(handle, |rt| rt.report_external_load(runnable_threads)) {
+    guard_with_handle(
+        handle,
+        entries::SCHED_REPORT_EXTERNAL_LOAD,
+        || match runtime::with(handle, |rt| rt.report_external_load(runnable_threads)) {
             Ok(()) => OK,
             Err(e) => e.ffi_code(),
-        }
-    })
+        },
+    )
 }
 
 /// Ouvre la base des unites de travail (C-09, ADR-049).
@@ -208,7 +226,7 @@ pub extern "C" fn rfx_sched_report_external_load(handle: u64, runnable_threads: 
 /// `open` doit pointer sur au moins `len` octets lisibles.
 #[no_mangle]
 pub unsafe extern "C" fn rfx_db_open(handle: u64, open: *const u8, len: usize) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::DB_OPEN, || {
         if open.is_null() || len == 0 || len > MAX_CONFIG_SIZE {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -236,7 +254,7 @@ pub unsafe extern "C" fn rfx_db_open(handle: u64, open: *const u8, len: usize) -
 /// `out_done` doit pointer sur un `u32` inscriptible.
 #[no_mangle]
 pub unsafe extern "C" fn rfx_db_sync(handle: u64, out_done: *mut u32) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::DB_SYNC, || {
         if out_done.is_null() {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -297,7 +315,7 @@ pub unsafe extern "C" fn rfx_analysis_hierarchy(
     entries: *const u8,
     len: usize,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::ANALYSIS_HIERARCHY, || {
         if entries.is_null() || len == 0 || len > MAX_TRANSFER_SIZE {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -328,7 +346,7 @@ pub unsafe extern "C" fn rfx_analysis_class(
     bytes: *const u8,
     bytes_len: usize,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::ANALYSIS_CLASS, || {
         if name.is_null()
             || name_len == 0
             || name_len > 4_096
@@ -362,7 +380,7 @@ pub unsafe extern "C" fn rfx_analysis_class(
 /// `out_state` doit pointer sur un `u32` inscriptible.
 #[no_mangle]
 pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::ANALYSIS_STEP, || {
         if out_state.is_null() {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -446,7 +464,7 @@ pub unsafe extern "C" fn rfx_analysis_requests(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::ANALYSIS_REQUESTS, || {
         if out_len.is_null() || (out.is_null() && cap > 0) {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -487,7 +505,7 @@ pub unsafe extern "C" fn rfx_transfer_probe(
     len: usize,
     out_checksum: *mut u64,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::TRANSFER_PROBE, || {
         if data.is_null() || out_checksum.is_null() || len > MAX_TRANSFER_SIZE {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -522,12 +540,16 @@ pub unsafe extern "C" fn rfx_status(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::STATUS, || {
         if out_len.is_null() || (out.is_null() && cap > 0) {
             return ErrorCode::InvalidArgument.ffi_code();
         }
 
-        let status = match runtime::with_as(handle, LockUse::Report, |rt| rt.status()) {
+        let status = match runtime::with_as(handle, LockUse::Report, |rt| {
+            // Les panics des travaux de fond se lisent ici, meme sans synchronisation.
+            rt.absorb_worker_panics(Instant::now());
+            rt.status()
+        }) {
             Ok(s) => s,
             Err(e) => return e.ffi_code(),
         };
@@ -562,15 +584,17 @@ pub unsafe extern "C" fn rfx_status(
 /// des que le budget est depasse.
 #[no_mangle]
 pub extern "C" fn rfx_profiler_request_depth(handle: u64, level_code: u8, ticks: u64) -> i32 {
-    guard_with_handle(handle, || {
-        match runtime::with_as(handle, LockUse::Report, |rt| {
+    guard_with_handle(
+        handle,
+        entries::PROFILER_REQUEST_DEPTH,
+        || match runtime::with_as(handle, LockUse::Report, |rt| {
             rt.request_probe_depth(level_code, ticks)
         }) {
             Ok(true) => OK,
             Ok(false) => ErrorCode::InvalidArgument.ffi_code(),
             Err(e) => e.ffi_code(),
-        }
-    })
+        },
+    )
 }
 
 /// Ecrit le classement des unites les plus couteuses dans `out`, en CBOR (C-35).
@@ -598,7 +622,7 @@ pub unsafe extern "C" fn rfx_profiler_top(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::PROFILER_TOP, || {
         if out_len.is_null() || (out.is_null() && cap > 0) {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -647,7 +671,7 @@ pub unsafe extern "C" fn rfx_workload_explain(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::WORKLOAD_EXPLAIN, || {
         if out_len.is_null() || (out.is_null() && cap > 0) {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -725,7 +749,7 @@ fn side_from_code(code: i32) -> Option<Side> {
 /// implicitement et comptee dans `rfx.tick.unbalanced` (R-706).
 #[no_mangle]
 pub extern "C" fn rfx_tick_begin(handle: u64, tick: u64, side: i32) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::TICK_BEGIN, || {
         let Some(side) = side_from_code(side) else {
             return ErrorCode::InvalidArgument.ffi_code();
         };
@@ -743,7 +767,7 @@ pub extern "C" fn rfx_tick_begin(handle: u64, tick: u64, side: i32) -> i32 {
 /// Le refus est visible dans `rfx.tick.invalid_transitions`.
 #[no_mangle]
 pub extern "C" fn rfx_phase(handle: u64, phase: i32) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::PHASE, || {
         let Some(phase) = TickPhase::from_code(phase) else {
             return ErrorCode::InvalidArgument.ffi_code();
         };
@@ -765,7 +789,7 @@ pub extern "C" fn rfx_phase(handle: u64, phase: i32) -> i32 {
 /// veut pas les drapeaux.
 #[no_mangle]
 pub unsafe extern "C" fn rfx_tick_end(handle: u64, out_flags: *mut u64) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::TICK_END, || {
         let mut flags = 0_u64;
         let code = timed_tick_op(handle, rfx_core::HookKind::End, |rt| {
             rt.tick_end(Instant::now());
@@ -808,7 +832,7 @@ pub unsafe extern "C" fn rfx_probe_buffer_acquire(
     out_addr: *mut *mut u8,
     out_cap: *mut usize,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::PROBE_BUFFER_ACQUIRE, || {
         if out_addr.is_null() || out_cap.is_null() {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -836,14 +860,16 @@ pub unsafe extern "C" fn rfx_probe_buffer_acquire(
 /// pas.
 #[no_mangle]
 pub extern "C" fn rfx_probe_buffer_flush(handle: u64, thread_id: i32, used: usize) -> i32 {
-    guard_with_handle(handle, || {
-        match runtime::with_as(handle, LockUse::Probes, |rt| {
+    guard_with_handle(
+        handle,
+        entries::PROBE_BUFFER_FLUSH,
+        || match runtime::with_as(handle, LockUse::Probes, |rt| {
             rt.flush_probe_buffer(thread_id, used)
         }) {
             Ok(_) => OK,
             Err(e) => e.ffi_code(),
-        }
-    })
+        },
+    )
 }
 
 /// Valeur ecrite dans `out_probe_id` quand l'unite de travail ne sera pas sondee.
@@ -870,7 +896,7 @@ pub unsafe extern "C" fn rfx_workload_register(
     len: usize,
     out_probe_id: *mut u32,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::WORKLOAD_REGISTER, || {
         if descriptor.is_null() || out_probe_id.is_null() || len == 0 || len > MAX_TRANSFER_SIZE {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -912,7 +938,7 @@ pub unsafe extern "C" fn rfx_probe_levels(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::PROBE_LEVELS, || {
         if out_len.is_null() || (out.is_null() && cap > 0) {
             return ErrorCode::InvalidArgument.ffi_code();
         }
@@ -960,7 +986,7 @@ pub unsafe extern "C" fn rfx_probe_levels(
 /// ete, les sondes posees dans le bytecode restent eteintes.
 #[no_mangle]
 pub extern "C" fn rfx_profiler_start(handle: u64) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::PROFILER_START, || {
         match runtime::with(handle, rfx_core::Runtime::start_profiler) {
             Ok(()) => OK,
             Err(e) => e.ffi_code(),
@@ -978,7 +1004,7 @@ pub extern "C" fn rfx_profiler_start(handle: u64) -> i32 {
 /// capturee a la frontiere et comptabilisee.
 #[no_mangle]
 pub extern "C" fn rfx_panic_test(handle: u64) -> i32 {
-    guard_with_handle(handle, || {
+    guard_with_handle(handle, entries::PANIC_TEST, || {
         match runtime::with(handle, |rt| rt.config().mode) {
             Ok(RuntimeMode::Debug) => panic!("panic volontaire : verification du confinement FFI"),
             Ok(_) => ErrorCode::InvalidArgument.ffi_code(),
@@ -1857,6 +1883,46 @@ mod tests {
             "une seule panic n'arrete pas le runtime"
         );
 
+        assert_eq!(rfx_shutdown(handle), OK);
+    }
+
+    /// R-523 : au seuil, les points d'entree du sous-systeme fautif refusent d'agir ; les
+    /// autres repondent, et un runtime neuf repart sans rien de desactive.
+    #[test]
+    fn a_disabled_subsystem_refuses_its_entry_points_only() {
+        let _guard = test_lock();
+        let refused = ErrorCode::PanicCaught.ffi_code();
+        let handle = init(&RuntimeConfig::default());
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        for _ in 0..3 {
+            let code = guard_with_handle(handle, entries::DB_SYNC, || {
+                panic!("panic volontaire de la base")
+            });
+            assert_eq!(code, refused);
+        }
+        std::panic::set_hook(hook);
+
+        let mut done = 9_u32;
+        assert_eq!(unsafe { rfx_db_sync(handle, &mut done) }, refused);
+        assert_eq!(done, 9, "rien n'est execute");
+        assert_eq!(open_db(handle, std::path::Path::new("")), refused);
+        assert_eq!(rfx_tick_begin(handle, 1, 1), OK);
+        assert_eq!(rfx_profiler_start(handle), OK);
+
+        let status = read_status(handle);
+        assert_eq!(status.state, "RUNNING");
+        assert_eq!(status.panics, 3, "un refus n'est pas une panic");
+        let fault = &status.subsystems[0];
+        assert!(fault.disabled);
+        assert_eq!(fault.name, "database");
+        assert_eq!(fault.last_entry, "rfx_db_sync");
+        assert_eq!(fault.last_message, "panic volontaire de la base");
+
+        assert_eq!(rfx_shutdown(handle), OK);
+        let handle = init(&RuntimeConfig::default());
+        let mut done = 0_u32;
+        assert_eq!(unsafe { rfx_db_sync(handle, &mut done) }, OK);
         assert_eq!(rfx_shutdown(handle), OK);
     }
 

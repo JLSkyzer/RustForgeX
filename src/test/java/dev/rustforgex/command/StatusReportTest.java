@@ -179,6 +179,37 @@ class StatusReportTest {
     }
 
     @Test
+    @DisplayName("R-523 : un sous-système en panic ou désactivé a sa ligne, traduite")
+    void faultySubsystemsAreReported() throws IOException {
+        Map<String, Object> status = nativeStatus(true, true);
+        status.put("subsystems", List.of(
+                Map.of("name", "database", "panics", 3L, "disabled", Boolean.TRUE,
+                        "last_entry", "rfx_db_sync"),
+                Map.of("name", "analysis", "panics", 1L, "disabled", Boolean.FALSE,
+                        "last_entry", "rfx_analysis_step")));
+
+        List<String> keys = keysOf(StatusReport.compose(
+                readyReport(), Configuration.defaults(), status, false));
+
+        assertTrue(keys.contains("rustforgex.status.subsystem_disabled"), keys.toString());
+        assertTrue(keys.contains("rustforgex.status.subsystem_panics"), keys.toString());
+        assertTrue(keys.contains("rustforgex.subsystem.database"), keys.toString());
+        assertTrue(keys.contains("rustforgex.subsystem.analysis"), keys.toString());
+        for (String file : List.of("fr_fr.json", "en_us.json")) {
+            String language = readLangFile(file);
+            for (String name : List.of(
+                    "core", "profiling", "analysis", "database", "load_report", "reports")) {
+                assertTrue(language.contains("\"rustforgex.subsystem." + name + "\""),
+                        name + " absent de " + file);
+            }
+            for (String key : List.of("subsystem_disabled", "subsystem_panics")) {
+                assertTrue(language.contains("\"rustforgex.status." + key + "\""),
+                        key + " absente de " + file);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("R-660 : un coût non mesuré utilise une clé distincte, jamais un zéro")
     void unmeasuredCostsUseTheirOwnKey() {
         List<String> keys = keysOf(StatusReport.compose(

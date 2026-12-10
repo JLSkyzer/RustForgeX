@@ -229,4 +229,26 @@ class TickCycleTest {
         }
         assertEquals(2, checks[0]);
     }
+
+    @Test
+    @DisplayName("R-523 : la mesure coupée n'appelle plus le natif, le statut est encore relu")
+    void aSuspendedCycleStillRereadsTheStatus() {
+        RecordingBridge bridge = new RecordingBridge();
+        TickCycle cycle = new TickCycle(bridge, HANDLE, TickCycle.SIDE_SERVER);
+        int[] checks = {0};
+        cycle.onHaltCheck(() -> checks[0]++);
+        cycle.onTickPre();
+        cycle.suspendMeasurement();
+        bridge.calls.clear();
+
+        assertEquals(0, cycle.onTickPost(), "tick ouvert au moment de la coupure");
+        for (int i = 0; i < 1_200; i++) {
+            cycle.onTickPre();
+            cycle.onTickPost();
+        }
+
+        assertEquals(List.of(), bridge.calls);
+        assertFalse(cycle.windowOpen());
+        assertEquals(2, checks[0], "les autres sous-systèmes sont encore surveillés");
+    }
 }

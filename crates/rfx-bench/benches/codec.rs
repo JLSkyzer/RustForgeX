@@ -21,6 +21,7 @@ fn status() -> RuntimeStatus {
         native_version: "0.1.0".to_owned(),
         state: "RUNNING".to_owned(),
         panics: 0,
+        subsystems: Vec::new(),
         hardware: HardwareClass::default(),
         probe_coverage: ProbeCoverage::default(),
         components: (0..8)

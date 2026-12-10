@@ -279,8 +279,13 @@ pub struct RuntimeStatus {
     pub native_version: String,
     /// Etat courant du runtime : `INIT`, `RUNNING`, `DEGRADED` ou `HALTED`.
     pub state: String,
-    /// Nombre de panics capturees a la frontiere FFI depuis le demarrage (R-523).
+    /// Nombre de panics capturees depuis le demarrage : points d'entree FFI et travaux
+    /// de fond confies aux workers (R-523).
     pub panics: u64,
+    /// Sous-systemes qui ont connu une panic, et ceux qui sont desactives (ADR-110).
+    /// Absent d'un blob ancien : vide.
+    #[serde(default)]
+    pub subsystems: Vec<crate::SubsystemStatus>,
     /// Classe materielle mesuree par C-45.
     pub hardware: HardwareClass,
     /// Champs de `hardware` reellement mesures.
@@ -370,6 +375,13 @@ mod tests {
             native_version: "0.1.0".to_owned(),
             state: "RUNNING".to_owned(),
             panics: 0,
+            subsystems: vec![crate::SubsystemStatus {
+                name: "database".to_owned(),
+                panics: 3,
+                disabled: true,
+                last_entry: "rfx_db_sync".to_owned(),
+                last_message: "message".to_owned(),
+            }],
             hardware: HardwareClass::default(),
             probe_coverage: ProbeCoverage::default(),
             components: vec![ComponentStatus {

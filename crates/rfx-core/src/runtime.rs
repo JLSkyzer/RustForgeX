@@ -12,7 +12,7 @@ use rfx_memory::probe_buffer::DEFAULT_BUFFER_BYTES;
 use rfx_memory::{MemoryBudget, Pool, ProbeBufferPool};
 use rfx_model::{
     AnalysisStatus, ComponentStatus, DbOpen, HardwareClass, Maturity, ProbeCoverage, ProbeStatus,
-    RuntimeConfig, RuntimeStatus, SchedulerStatus, Side, TickStatus, WorkDescriptor,
+    RuntimeConfig, RuntimeStatus, SchedulerStatus, Side, Subsystem, TickStatus, WorkDescriptor,
 };
 pub use rfx_profiler::store::HotScan;
 use rfx_profiler::{Profiler, ProfilerConfig, TickCost};
@@ -22,6 +22,7 @@ use crate::analysis::{Analysis, HotWorkload, StagedRoot, ROOTS_PER_REFILL};
 use crate::background::SchedulerExecutor;
 use crate::db::DbLink;
 use crate::error::ErrorCode;
+use crate::faults::FaultLedger;
 use crate::hw::ThreadClock;
 use crate::state::RuntimeState;
 use crate::tick::{EndWork, LockUse, TickPhase, TickWindow};
@@ -66,6 +67,11 @@ pub struct Runtime {
     state: RuntimeState,
     panics: u64,
     recent_panics: Vec<Instant>,
+    /// Panics par sous-systeme et desactivations (R-523, ADR-110).
+    faults: FaultLedger,
+    /// Panics des travaux confies aux workers, et celles deja imputees.
+    worker_panics: Arc<AtomicU64>,
+    worker_panics_seen: u64,
     tick_window: TickWindow,
     /// Temps processeur du fil appelant ; `None` tant qu'il n'est pas etalonne.
     thread_clock: Option<ThreadClock>,
@@ -129,6 +135,7 @@ impl Runtime {
     #[must_use]
     pub fn new(config: RuntimeConfig) -> Self {
         let user_rules = crate::explain::user_rules(&config);
+        let faults = FaultLedger::new(config.panic_threshold);
         let max_native_mb = config.max_native_mb;
         // Le profiler etait construit sur ses defauts, ce qui rendait muettes deux
         // options que l'utilisateur croyait pouvoir regler. Elles sont desormais lues.
@@ -153,8 +160,12 @@ impl Runtime {
         if pool.is_none() {
             budget.release(Pool::Runtime, arena_bytes);
         }
+        let worker_panics = Arc::new(AtomicU64::new(0));
         if let Some(pool) = &pool {
-            db.use_executor(Arc::new(SchedulerExecutor::new(pool)));
+            db.use_executor(Arc::new(SchedulerExecutor::counting(
+                pool,
+                Arc::clone(&worker_panics),
+            )));
         }
         let analysis = Arc::new(Mutex::new(Analysis::new(&config)));
         let analysis_status = AnalysisStatus {
@@ -168,6 +179,9 @@ impl Runtime {
             state: RuntimeState::Running,
             panics: 0,
             recent_panics: Vec::new(),
+            faults,
+            worker_panics,
+            worker_panics_seen: 0,
             tick_window: TickWindow::default(),
             thread_clock: None,
             budget,
@@ -259,6 +273,7 @@ impl Runtime {
             self.db.note(descriptor);
             self.identities.insert(work_id, descriptor.clone());
             if self.analysis_status.enabled
+                && !self.faults.is_disabled(Subsystem::Analysis)
                 && self.analysis_staging.len() < self.config.profiler_max_workloads as usize
             {
                 self.analysis_staging.push((
@@ -471,6 +486,7 @@ impl Runtime {
     /// le cycle est termine et son lot confie ; `false` s'il faut rappeler, apres avoir
     /// rendu le verrou.
     pub fn db_sync_step(&mut self) -> bool {
+        self.absorb_worker_panics(Instant::now());
         let max_bytes = self.cache_cap_bytes();
         self.db
             .sync_step(self.profiler.store(), self.profiler.ticks(), max_bytes)
@@ -512,6 +528,7 @@ impl Runtime {
         if let Some(pool) = &self.pool {
             pool.set_critical_window(false);
         }
+        self.absorb_worker_panics(Instant::now());
         let max_bytes = self.cache_cap_bytes();
         self.db.close(
             self.profiler.store(),
@@ -754,6 +771,55 @@ impl Runtime {
         self.state = RuntimeState::Halted;
     }
 
+    /// Comptabilise une panic du sous-systeme `subsystem` (R-523, ADR-110), venue du
+    /// point d'entree `entry`. Au seuil, ce sous-systeme seul est desactive ; le halt
+    /// d'urgence reste le filet de tout le runtime.
+    pub fn record_panic_in(
+        &mut self,
+        subsystem: Subsystem,
+        entry: &'static str,
+        message: &str,
+        now: Instant,
+    ) -> RuntimeState {
+        if self.faults.record(subsystem, entry, message) {
+            self.disable(subsystem);
+        }
+        self.record_panic(now)
+    }
+
+    /// Retire au sous-systeme ce qu'il ferait encore sans passer par ses points
+    /// d'entree, que l'ABI refuse deja.
+    fn disable(&mut self, subsystem: Subsystem) {
+        match subsystem {
+            // Plus aucun `tick_end` ne viendra : les travaux de fond doivent pouvoir
+            // demarrer (R-423).
+            Subsystem::Profiling => {
+                if let Some(pool) = &self.pool {
+                    pool.set_critical_window(false);
+                }
+            }
+            Subsystem::Analysis => self.analysis_staging.clear(),
+            Subsystem::Database => self.db.suspend(),
+            Subsystem::Core | Subsystem::LoadReport | Subsystem::Reports => {}
+        }
+    }
+
+    /// Impute a la base, seul travail confie aux workers, les panics qu'ils ont connues
+    /// depuis le dernier appel (R-523, R-524).
+    pub fn absorb_worker_panics(&mut self, now: Instant) {
+        let total = self.worker_panics.load(Ordering::Relaxed);
+        while self.worker_panics_seen < total {
+            self.worker_panics_seen += 1;
+            self.record_panic_in(Subsystem::Database, "background_task", "", now);
+        }
+    }
+
+    /// `true` si le sous-systeme est desactive pour le reste de la partie.
+    #[must_use]
+    pub fn is_disabled(&self, subsystem: Subsystem) -> bool {
+        self.faults.is_disabled(subsystem)
+    }
+
     /// Comptabilise une panic capturee a la frontiere FFI (R-523).
     ///
     /// Renvoie l'etat du runtime apres traitement. Au-dela de
@@ -859,6 +925,7 @@ impl Runtime {
             native_version: env!("CARGO_PKG_VERSION").to_owned(),
             state: self.state.label().to_owned(),
             panics: self.panics,
+            subsystems: self.faults.statuses(),
             hardware: self.hardware,
             probe_coverage: self.coverage,
             components: vec![
@@ -879,20 +946,22 @@ impl Runtime {
                     name: "Call Graph".to_owned(),
                     maturity: Maturity::Stable,
                     active: self.analysis_status.enabled
-                        && self.analysis_status.hierarchy_classes > 0,
+                        && self.analysis_status.hierarchy_classes > 0
+                        && !self.faults.is_disabled(Subsystem::Analysis),
                 },
                 ComponentStatus {
                     id: "C-08".to_owned(),
                     name: "Workload Profiler".to_owned(),
                     maturity: Maturity::Stable,
                     active: self.analysis_status.enabled
-                        && self.analysis_status.hierarchy_classes > 0,
+                        && self.analysis_status.hierarchy_classes > 0
+                        && !self.faults.is_disabled(Subsystem::Analysis),
                 },
                 ComponentStatus {
                     id: "C-09".to_owned(),
                     name: "Workload Database".to_owned(),
                     maturity: Maturity::Stable,
-                    active: self.db.is_open(),
+                    active: self.db.is_open() && !self.faults.is_disabled(Subsystem::Database),
                 },
             ],
             probes: ProbeStatus {
@@ -1015,6 +1084,7 @@ pub fn initialize(config: RuntimeConfig) -> Result<u64, ErrorCode> {
     }
     reg.runtime = Some(Runtime::new(config));
     reg.generation = generation;
+    DISABLED.store(0, Ordering::Release);
     Ok(HANDLE_PATTERN | generation)
 }
 
@@ -1126,7 +1196,29 @@ pub fn with_as<R>(
         use_,
         since: Instant::now(),
     };
-    Ok(f(rt))
+    let value = f(rt);
+    // Publie sous le verrou : les points d'entree le lisent sans le prendre.
+    DISABLED.store(rt.faults.mask(), Ordering::Release);
+    Ok(value)
+}
+
+/// Sous-systemes desactives de l'instance courante, un bit chacun.
+static DISABLED: AtomicU8 = AtomicU8::new(0);
+
+/// `true` si le sous-systeme de l'instance designee par `handle` est desactive. Lu sans
+/// le verrou : un point d'entree desactive ne doit plus l'attendre.
+#[must_use]
+pub fn is_disabled(handle: u64, subsystem: Subsystem) -> bool {
+    DISABLED.load(Ordering::Acquire) & (1 << subsystem as u8) != 0
+        && handle == (HANDLE_PATTERN | GENERATION.load(Ordering::SeqCst))
+}
+
+/// Comptabilise la panic d'un point d'entree (R-523). Sans effet si le handle n'est pas
+/// celui de l'instance courante.
+pub fn record_panic(handle: u64, subsystem: Subsystem, entry: &'static str, message: &str) {
+    let _ = with(handle, |rt| {
+        rt.record_panic_in(subsystem, entry, message, Instant::now())
+    });
 }
 
 /// Detruit l'instance. Le handle devient definitivement invalide.
@@ -1147,6 +1239,7 @@ pub fn shutdown(handle: u64) -> Result<(), ErrorCode> {
     }
     let runtime = reg.runtime.take();
     reg.generation = 0;
+    DISABLED.store(0, Ordering::Release);
     drop(reg);
     if let Some(mut runtime) = runtime {
         // La base d'abord, l'ordonnanceur ensuite : ses workers executent encore la
@@ -1853,6 +1946,135 @@ mod tests {
             analysis.descriptor(work_id).expect("repris").persisted(),
             saved[0].1
         );
+    }
+
+    fn panic_three_times(rt: &mut Runtime, subsystem: Subsystem) {
+        for _ in 0..3 {
+            rt.record_panic_in(subsystem, "rfx_test", "panic de test", Instant::now());
+        }
+    }
+
+    /// R-523 : au seuil, le sous-systeme fautif seul est desactive ; le runtime
+    /// continue et le statut le dit.
+    #[test]
+    fn the_threshold_disables_the_faulty_subsystem_alone() {
+        let mut rt = Runtime::new(RuntimeConfig::default());
+        for _ in 0..2 {
+            rt.record_panic_in(
+                Subsystem::Analysis,
+                "rfx_analysis_step",
+                "a",
+                Instant::now(),
+            );
+        }
+        assert!(!rt.is_disabled(Subsystem::Analysis), "sous le seuil");
+        rt.record_panic_in(
+            Subsystem::Analysis,
+            "rfx_analysis_class",
+            "b",
+            Instant::now(),
+        );
+        for subsystem in Subsystem::ALL {
+            assert_eq!(
+                rt.is_disabled(subsystem),
+                subsystem == Subsystem::Analysis,
+                "{subsystem:?}"
+            );
+        }
+        assert_eq!(rt.state(), RuntimeState::Running);
+        let status = rt.status();
+        assert_eq!(status.panics, 3);
+        assert_eq!(status.subsystems.len(), 1);
+        let fault = &status.subsystems[0];
+        assert_eq!(
+            (fault.name.as_str(), fault.panics, fault.disabled),
+            ("analysis", 3, true)
+        );
+        assert_eq!(fault.last_entry, "rfx_analysis_class");
+        assert_eq!(fault.last_message, "b");
+        let active = |id: &str| status.components.iter().any(|c| c.id == id && c.active);
+        assert!(!active("C-07") && !active("C-08"), "analyse coupee");
+    }
+
+    /// Le seuil vient de la configuration ; le cycle de vie n'est jamais coupe seul.
+    #[test]
+    fn the_threshold_is_configurable_and_the_core_stays() {
+        let mut rt = Runtime::new(RuntimeConfig {
+            panic_threshold: 1,
+            ..RuntimeConfig::default()
+        });
+        rt.record_panic(Instant::now());
+        assert!(!rt.is_disabled(Subsystem::Core));
+        rt.record_panic_in(Subsystem::Reports, "rfx_profiler_top", "", Instant::now());
+        assert!(rt.is_disabled(Subsystem::Reports));
+    }
+
+    /// Le halt d'urgence reste le filet : des panics reparties sur plusieurs
+    /// sous-systemes arretent tout le runtime.
+    #[test]
+    fn panics_spread_over_subsystems_still_halt() {
+        let mut rt = Runtime::new(RuntimeConfig {
+            panic_threshold: 100,
+            ..RuntimeConfig::default()
+        });
+        let now = Instant::now();
+        for n in 0..10 {
+            let subsystem = Subsystem::ALL[n % Subsystem::ALL.len()];
+            rt.record_panic_in(subsystem, "rfx_test", "", now);
+        }
+        assert_eq!(rt.state(), RuntimeState::Halted);
+        assert!(!rt.is_disabled(Subsystem::Database));
+    }
+
+    /// Une mesure coupee en plein tick ne doit pas laisser la fenetre critique ouverte :
+    /// les travaux de fond ne demarreraient plus jamais (R-423).
+    #[test]
+    fn disabling_the_profiling_releases_the_critical_window() {
+        let mut rt = Runtime::new(RuntimeConfig::default());
+        rt.tick_begin(1, Side::Server, Instant::now());
+        panic_three_times(&mut rt, Subsystem::Profiling);
+        let pool = rt.pool.as_ref().expect("pool demarre");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        pool.submit_detached(
+            &rfx_scheduler::TaskGroup::new(),
+            rfx_scheduler::JobOptions::new(rfx_taskgraph::Priority::Background),
+            move |_: &mut rfx_scheduler::TaskContext<'_>| {
+                let _ = sender.send(());
+                rfx_scheduler::TaskOutcome::Success
+            },
+        )
+        .expect("soumise");
+        assert!(receiver.recv_timeout(Duration::from_secs(30)).is_ok());
+    }
+
+    /// Une base coupee ne note plus rien et n'ecrit plus, fermeture comprise : le
+    /// fichier reste tel quel.
+    #[test]
+    fn a_disabled_database_writes_nothing_more() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .expect("horloge")
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("rfx-core-adr110-{}-{unique}", std::process::id()));
+        let mut rt = Runtime::new(RuntimeConfig::default());
+        rt.start_profiler();
+        rt.register_workload(&WorkDescriptor::default(), rfx_model::WorkId(1));
+        rt.open_db(&DbOpen {
+            schema: rfx_model::MODEL_SCHEMA_VERSION,
+            dir: dir.to_string_lossy().into_owned(),
+            ..DbOpen::default()
+        })
+        .expect("ouverte");
+        panic_three_times(&mut rt, Subsystem::Database);
+        rt.register_workload(&WorkDescriptor::default(), rfx_model::WorkId(2));
+        while !rt.db_sync_step() {}
+        assert!(rt.status().db.disabled);
+        assert_eq!(rt.status().db.pending, 0);
+        assert!(rt.close_db(Duration::from_secs(30)));
+        let written = dir.join("workload.db").exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!written, "rien d'ecrit apres la desactivation");
     }
 
     #[test]

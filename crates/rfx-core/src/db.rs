@@ -109,6 +109,8 @@ struct Cycle {
 #[derive(Debug)]
 pub struct DbLink {
     enabled: bool,
+    /// Coupee apres des panics repetees (ADR-110) : plus rien n'est note ni ecrit.
+    suspended: bool,
     max_entries: usize,
     service: Option<DbService>,
     environment: Fingerprint,
@@ -138,6 +140,7 @@ impl DbLink {
     pub fn new(config: &RuntimeConfig) -> Self {
         Self {
             enabled: config.cache_enabled,
+            suspended: false,
             max_entries: config.profiler_max_workloads as usize,
             service: None,
             environment: Fingerprint::default(),
@@ -153,6 +156,15 @@ impl DbLink {
         }
     }
 
+    /// Cesse de noter et d'ecrire jusqu'a la fin de la partie, fermeture comprise : apres
+    /// des panics repetees, le fichier reste tel quel (UNKNOWN = CONSERVATIVE, ADR-110).
+    pub fn suspend(&mut self) {
+        self.suspended = true;
+        self.pending.clear();
+        self.analyses.clear();
+        self.cycle = None;
+    }
+
     /// `true` une fois la base ouverte.
     #[must_use]
     pub fn is_open(&self) -> bool {
@@ -161,7 +173,7 @@ impl DbLink {
 
     /// Note une unite de travail enregistree, pour le prochain lot.
     pub fn note(&mut self, descriptor: &WorkDescriptor) {
-        if !self.enabled {
+        if !self.enabled || self.suspended {
             return;
         }
         if self.pending.len() >= self.max_entries {
@@ -175,7 +187,7 @@ impl DbLink {
     /// `max_workloads` en attente, les plus recents sont perdus : l'unite sera
     /// analysee de nouveau a la partie suivante.
     pub fn note_analyses(&mut self, analyses: Vec<(WorkId, PersistedAnalysis)>) {
-        if !self.enabled {
+        if !self.enabled || self.suspended {
             return;
         }
         for (id, analysis) in analyses {
@@ -209,7 +221,7 @@ impl DbLink {
         environment: Fingerprint,
         max_bytes: usize,
     ) -> Result<(), OpenRefused> {
-        if !self.enabled {
+        if !self.enabled || self.suspended {
             return Ok(());
         }
         if self.service.is_some() {
@@ -257,7 +269,7 @@ impl DbLink {
         max_bytes: usize,
         slice: u32,
     ) -> bool {
-        if self.service.is_none() {
+        if self.service.is_none() || self.suspended {
             return true;
         }
         let Some((until, batch)) = self.collect_slice(store, tick, max_bytes, slice) else {
@@ -347,6 +359,11 @@ impl DbLink {
         let Some(service) = self.service.take() else {
             return true;
         };
+        if self.suspended {
+            // La fermeture d'un `DbService`, `Drop` compris, ecrit : il est abandonne.
+            std::mem::forget(service);
+            return true;
+        }
         // Une collecte en cours est reprise du debut ; le dernier lot n'est pas soumis
         // comme les autres, une file pleine le rendrait sans cycle suivant.
         self.cycle = None;
@@ -375,6 +392,7 @@ impl DbLink {
             handed_back: self.handed_back,
             pending: self.pending.len() as u64,
             pending_dropped: self.pending_dropped,
+            disabled: self.suspended,
             ..DbStatus::default()
         };
         if let Some(service) = &self.service {
@@ -388,7 +406,7 @@ impl DbLink {
             status.writes = stats.writes;
             status.write_failures = stats.write_failures;
             status.persist_ms = stats.last_persist_ms;
-            status.disabled = stats.disabled;
+            status.disabled = stats.disabled || self.suspended;
         }
         status
     }

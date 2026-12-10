@@ -26,6 +26,7 @@ pub mod maturity;
 pub mod persistence;
 pub mod status;
 pub mod strategy;
+pub mod subsystem;
 pub mod top;
 pub mod workid;
 
@@ -51,6 +52,7 @@ pub use status::{
     SchedulerStatus, TickStatus,
 };
 pub use strategy::{RejectReason, StrategyKind, TransformationLevel};
+pub use subsystem::{Subsystem, SubsystemStatus};
 pub use top::{assert_java_readable, CostSource, TopEntry, TopWorkloads};
 pub use workid::{Side, WorkDescriptor, WorkId};
 

@@ -103,6 +103,9 @@ public final class TickCycle {
 
     private volatile Runnable haltCheck = () -> { };
 
+    /** Mesure désactivée après des panics (ADR-110) : seul le statut est encore relu. */
+    private volatile boolean suspended;
+
     /** Ticks depuis la dernière relecture, lu et écrit par le seul fil du tick. */
     private int ticksSinceHaltCheck;
 
@@ -144,6 +147,9 @@ public final class TickCycle {
             ticksSinceHaltCheck = 0;
             haltCheck.run();
         }
+        if (suspended) {
+            return;
+        }
         startSamplingIfRequested();
         long current = tick.incrementAndGet();
         if (!ok(bridge.tickBegin(handle, current, side))) {
@@ -168,7 +174,7 @@ public final class TickCycle {
      */
     public long onTickPost() {
         gamePhase = false;
-        if (halted) {
+        if (halted || suspended) {
             windowOpen = false;
             return 0;
         }
@@ -292,6 +298,17 @@ public final class TickCycle {
      */
     public void halt() {
         halted = true;
+        gamePhase = false;
+        stopSampling();
+    }
+
+    /**
+     * La mesure est désactivée (R-523, ADR-110) : plus aucun appel au natif depuis le
+     * tick et plus d'échantillonnage, mais le statut reste relu à intervalle fixe pour
+     * les autres sous-systèmes. Définitif, et appelable depuis n'importe quel fil.
+     */
+    public void suspendMeasurement() {
+        suspended = true;
         gamePhase = false;
         stopSampling();
     }
