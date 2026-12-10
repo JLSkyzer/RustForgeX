@@ -1658,7 +1658,7 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
 
 ## Reprise (2026-12-05 ~06:15, limite d'usage atteinte)
 
-- [ ] Essai « deux-mondes » lancé à 06:13 : relire `rfx-essai/resultats/<horodatage>-deux-mondes/` et latest.log, vérifier que le verrou est vidé, puis commiter le scénario (tools/essai-client, non commité).
+- [x] Essai « deux-mondes » lancé à 06:13 : relire `rfx-essai/resultats/<horodatage>-deux-mondes/` et latest.log, vérifier que le verrou est vidé, puis commiter le scénario (tools/essai-client, non commité).
 - [x] Lot analyseur intégré le 2026-12-10 (Analyseur 2 à 7, ADR-108).
 - [ ] Analyseur 9 : exception levée puis rattrapée dans la même méthode, valeur publiée non échappée (à reproduire).
 - [ ] Mesurer en jeu le coût des arêtes `<clinit>` (ADR-108) : durée d'analyse, unités inconnues avec cibles de mixin ; relancer les acceptances C-07 de rfx-bench.
@@ -1676,3 +1676,20 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
 - [ ] ADR-110 : capturer les panics du fil dédié de `rfx-cache` (ordonnanceur non démarré)
 - [ ] M4 : une analyse désactivée doit ramener les décisions appliquées à `JAVA_ONLY`
 - [x] Réaudit du 2026-12-10 : bannissements rendus au retour d'un code déjà fautif (R-512) ; un `tick_begin` tardif ne referme plus la fenêtre critique d'une mesure désactivée (ADR-110). Aucun défaut grave.
+
+## Mesures dans un second monde (2026-12-10, 23 h 31, copie `RFX-Instance-Essai`)
+Résultats : `rfx-essai/resultats/2026-12-10_23-31-43-deux-mondes/`. Une seule exécution.
+- [x] Deux mondes dans la même session, deux rapports, fermeture normale. Compteurs cumulés
+  du 1er au 2e rapport : ticks 1 860 → 3 883, enregistrements de sondes 649 604 → 1 164 916,
+  unités suivies 7 684 → 7 707 ; 0 fenêtre déséquilibrée, 0 panic, 0 enregistrement perdu.
+- [x] Plantage Embeddium absent avec `advanced.use_advanced_staging_buffers = false` dans la
+  copie (présent 2 fois sur 2 sans ce réglage, avec et sans RUSTFORGE-X).
+- [ ] L'analyse (C-07/C-08) n'a produit aucun graphe : arrêt à la fermeture avec 61 440 classes
+  déclarées. Sur l'essai de 18 h 14, la hiérarchie (173 135 classes) a pris 500 s à 5 % d'un
+  cœur. Une partie courte sur ce modpack n'a donc jamais d'analyse : mesurer si un lancement
+  suivant repart du cache (ADR-100) quand le précédent a été interrompu.
+- [ ] Accroches au-delà du délai : 4 au premier rapport, 22 au second (pire 3,35 ms, surtout
+  l'accroche de fin, surtout hors processeur). Durée moyenne de fin de tick stable. Cause non
+  établie.
+- [ ] `/rfx status` affiche encore « milestone M1 ».
+
