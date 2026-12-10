@@ -16,6 +16,7 @@ import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Tests de l'écriture des enregistrements de sonde (IF-03, côté Java). */
@@ -675,5 +676,27 @@ class ProbeSinkTest {
         } finally {
             RfxProbes.uninstall();
         }
+    }
+
+    /** INV-14 : un pool qui renouvelle ses fils ne réalloue pas les compteurs. */
+    @Test
+    @DisplayName("INV-14 : le fil qui reprend la place d'un fil mort reprend ses tableaux")
+    void aRecycledThreadReusesTheCounterArrays() throws InterruptedException {
+        ProbeSink sink = new ProbeSink(new FakeBridge(), HANDLE);
+        sink.announceProbeCapacity(64);
+        int[][] seen = new int[2][];
+        for (int i = 0; i < 2; i++) {
+            int index = i;
+            Thread worker = new Thread(() -> {
+                sink.count(5);
+                seen[index] = sink.countsOfCurrentThread();
+            });
+            worker.start();
+            worker.join();
+        }
+
+        assertEquals(1, sink.recycledThreads());
+        assertSame(seen[0], seen[1], "aucune nouvelle allocation");
+        assertEquals(1, seen[1][5], "les passages du fil mort sont effacés");
     }
 }

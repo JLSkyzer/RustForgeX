@@ -132,11 +132,17 @@ public final class ProbeSink {
         final long javaThreadId;
 
         ThreadState(int threadId, String threadName, ByteBuffer buffer, int probeCapacity) {
+            this(threadId, threadName, buffer, new int[probeCapacity], new int[probeCapacity]);
+        }
+
+        /** Avec les tableaux d'un fil terminé, dont les compteurs sont déjà à zéro. */
+        ThreadState(int threadId, String threadName, ByteBuffer buffer,
+                int[] counts, int[] touched) {
             this.threadId = threadId;
             this.threadName = threadName;
             this.buffer = buffer;
-            this.counts = new int[probeCapacity];
-            this.touched = new int[probeCapacity];
+            this.counts = counts;
+            this.touched = touched;
             this.owner = new java.lang.ref.WeakReference<>(Thread.currentThread());
             this.javaThreadId = Thread.currentThread().getId();
         }
@@ -701,25 +707,28 @@ public final class ProbeSink {
      * aucune nouvelle réservation, et les enregistrements non remis du thread mort sont
      * perdus — la limite déjà assumée d'un thread qui se tait (ADR-029).
      *
+     * <p>L'état rendu cède aussi ses tableaux de comptage : un pool qui renouvelle ses
+     * fils ne les réalloue pas (INV-14).
+     *
      * <p>Parcourt la liste des états : appelée à l'attachement seulement, jamais dans le
      * chemin d'appel. {@code remove} sur une liste à copie sur écriture ne réussit que
      * pour un seul appelant : deux threads ne peuvent pas reprendre la même place.
      *
-     * @return l'identifiant repris, ou {@code -1}
+     * @return l'état du fil terminé, ou {@code null}
      */
-    private int recycleDeadThreadId() {
+    private ThreadState recycleDeadThread() {
         for (ThreadState candidate : attached) {
             if (candidate.ownerDead() && attached.remove(candidate)) {
                 recycledThreads.incrementAndGet();
-                return candidate.threadId;
+                return candidate;
             }
         }
-        return -1;
+        return null;
     }
 
     private ThreadState attach() {
-        int recycled = recycleDeadThreadId();
-        int threadId = recycled >= 0 ? recycled : nextThreadId.getAndIncrement();
+        ThreadState dead = recycleDeadThread();
+        int threadId = dead != null ? dead.threadId : nextThreadId.getAndIncrement();
         ByteBuffer buffer = bridge.probeBufferAcquire(handle, threadId);
         if (buffer == null) {
             // Budget mémoire atteint, ou trop de threads déjà suivis : ce thread ne
@@ -731,8 +740,16 @@ public final class ProbeSink {
         // pas nécessairement, il faut donc l'imposer.
         buffer.order(ByteOrder.LITTLE_ENDIAN);
 
-        ThreadState created = new ThreadState(
-                threadId, Thread.currentThread().getName(), buffer, probeCapacity);
+        String name = Thread.currentThread().getName();
+        ThreadState created;
+        if (dead != null && dead.counts.length >= probeCapacity) {
+            for (int i = 0; i < dead.touchedLen; i++) {
+                dead.counts[dead.touched[i]] = 0;
+            }
+            created = new ThreadState(threadId, name, buffer, dead.counts, dead.touched);
+        } else {
+            created = new ThreadState(threadId, name, buffer, probeCapacity);
+        }
         state.set(created);
         // Liste à copie sur écriture : un ajout par thread sondé, et des lectures qui
         // n'ont lieu que dans un diagnostic. Le chemin chaud n'y touche jamais.
@@ -785,6 +802,12 @@ public final class ProbeSink {
     /** @return le nombre de threads ayant repris la place d'un thread terminé */
     public long recycledThreads() {
         return recycledThreads.get();
+    }
+
+    /** Compteurs du fil courant, pour les tests ; {@code null} s'il n'est pas attaché. */
+    int[] countsOfCurrentThread() {
+        ThreadState current = state.get();
+        return current == null ? null : current.counts;
     }
 
     /**
