@@ -622,8 +622,10 @@ impl Runtime {
     /// Ouvre la fenetre de tick (IF-02, `rfx_tick_begin`).
     pub fn tick_begin(&mut self, tick: u64, side: Side, now: Instant) {
         // R-423 : aucune tache BACKGROUND ne demarre pendant le tick.
+        // ADR-110 : un appel qui attendait le verrou pendant la desactivation de la mesure ne
+        // referme pas la fenetre, qu'aucun `tick_end` ne rouvrirait.
         if let Some(pool) = &self.pool {
-            pool.set_critical_window(true);
+            pool.set_critical_window(!self.faults.is_disabled(Subsystem::Profiling));
         }
         self.tick_window.begin(tick, side, now);
         self.last_period_ns = self
@@ -2033,6 +2035,27 @@ mod tests {
         let mut rt = Runtime::new(RuntimeConfig::default());
         rt.tick_begin(1, Side::Server, Instant::now());
         panic_three_times(&mut rt, Subsystem::Profiling);
+        let pool = rt.pool.as_ref().expect("pool demarre");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        pool.submit_detached(
+            &rfx_scheduler::TaskGroup::new(),
+            rfx_scheduler::JobOptions::new(rfx_taskgraph::Priority::Background),
+            move |_: &mut rfx_scheduler::TaskContext<'_>| {
+                let _ = sender.send(());
+                rfx_scheduler::TaskOutcome::Success
+            },
+        )
+        .expect("soumise");
+        assert!(receiver.recv_timeout(Duration::from_secs(30)).is_ok());
+    }
+
+    /// Un `tick_begin` qui attendait le verrou pendant la desactivation ne referme pas la
+    /// fenetre critique : plus aucun `tick_end` ne la rouvrirait.
+    #[test]
+    fn a_late_tick_begin_leaves_the_critical_window_open() {
+        let mut rt = Runtime::new(RuntimeConfig::default());
+        panic_three_times(&mut rt, Subsystem::Profiling);
+        rt.tick_begin(1, Side::Server, Instant::now());
         let pool = rt.pool.as_ref().expect("pool demarre");
         let (sender, receiver) = std::sync::mpsc::channel();
         pool.submit_detached(

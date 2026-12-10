@@ -1675,3 +1675,4 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
 - [x] Ordonnanceur 5 : le fil qui attend n'aide que son groupe (ADR-109, option A choisie par Killian). Reste assumé : tâche du groupe non coopérative (R-434) ou sans échéance `THIS_TICK`, pas d'escalade FM-24 hors graphe.
 - [ ] ADR-110 : capturer les panics du fil dédié de `rfx-cache` (ordonnanceur non démarré)
 - [ ] M4 : une analyse désactivée doit ramener les décisions appliquées à `JAVA_ONLY`
+- [x] Réaudit du 2026-12-10 : bannissements rendus au retour d'un code déjà fautif (R-512) ; un `tick_begin` tardif ne referme plus la fenêtre critique d'une mesure désactivée (ADR-110). Aucun défaut grave.

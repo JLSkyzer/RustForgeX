@@ -124,10 +124,32 @@ struct WorkState {
     banned: Vec<StrategyKind>,
 }
 
+impl WorkState {
+    /// Reunit deux etats du meme workload : rien de ce qui interdit n'est perdu.
+    fn absorb(&mut self, other: WorkState) {
+        self.revoked |= other.revoked;
+        self.correctness_incidents = self.correctness_incidents.max(other.correctness_incidents);
+        self.permanent |= other.permanent;
+        self.definitive |= other.definitive;
+        for fingerprint in other.fingerprints {
+            if !self.fingerprints.contains(&fingerprint) {
+                self.fingerprints.push(fingerprint);
+            }
+        }
+        for strategy in other.banned {
+            if !self.banned.contains(&strategy) {
+                self.banned.push(strategy);
+            }
+        }
+    }
+}
+
 /// Registre des retours arriere, par workload, pour l'empreinte courante de chacun.
 #[derive(Debug, Default)]
 pub struct Ledger {
     works: HashMap<WorkId, WorkState>,
+    /// Etats leves par un changement de code, par empreinte fautive : y revenir les rend.
+    shelved: HashMap<(WorkId, u64), WorkState>,
     rollbacks: u64,
     permanent_bans: u64,
 }
@@ -211,12 +233,20 @@ impl Ledger {
     /// que si elle differe de toutes celles sous lesquelles ils sont survenus (R-512,
     /// SM-03) ; un echec [`RollbackReason::Uncompensable`] ne se leve pas (FM-30).
     pub fn on_fingerprint(&mut self, work: WorkId, fingerprint: u64) {
-        let keep = self
+        let lifted = self
             .works
             .get(&work)
-            .is_some_and(|s| s.definitive || s.fingerprints.contains(&fingerprint));
-        if !keep {
-            self.works.remove(&work);
+            .is_some_and(|s| !s.definitive && !s.fingerprints.contains(&fingerprint));
+        if lifted {
+            if let Some(state) = self.works.remove(&work) {
+                for faulty in &state.fingerprints {
+                    self.shelved.insert((work, *faulty), state.clone());
+                }
+            }
+        }
+        // Retour a un code deja pris en faute : ses bannissements reviennent (R-512).
+        if let Some(old) = self.shelved.remove(&(work, fingerprint)) {
+            self.works.entry(work).or_default().absorb(old);
         }
     }
 
@@ -437,5 +467,32 @@ mod tests {
             nan.record(REGRESSION_WINDOW_TICKS, f64::NAN),
             "NaN compte comme perte"
         );
+    }
+
+    /// R-512 : revenir a un code deja pris en faute retrouve ses bannissements.
+    #[test]
+    fn going_back_to_a_faulty_code_restores_its_bans() {
+        let mut ledger = Ledger::new();
+        let _ = ledger.rollback(W, StrategyKind::RustBatch, RollbackReason::Mismatch, CODE);
+        ledger.reinstate(W);
+        ledger.on_fingerprint(W, CODE + 1);
+        assert!(ledger.allows(W, StrategyKind::RustBatch), "autre code");
+        ledger.on_fingerprint(W, CODE);
+        assert!(
+            !ledger.allows(W, StrategyKind::RustBatch),
+            "code deja fautif"
+        );
+
+        // Un incident sous le second code ne fait pas oublier ceux du premier.
+        ledger.on_fingerprint(W, CODE + 1);
+        let _ = ledger.rollback(
+            W,
+            StrategyKind::RustOffload,
+            RollbackReason::Mismatch,
+            CODE + 1,
+        );
+        ledger.reinstate(W);
+        ledger.on_fingerprint(W, CODE);
+        assert!(!ledger.allows(W, StrategyKind::RustBatch), "premier code");
     }
 }
