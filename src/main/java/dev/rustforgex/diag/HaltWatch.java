@@ -12,8 +12,9 @@ import java.util.function.Supplier;
  * <p>Cahier des charges : PARTIE 19.6, R-523. Test : T-411. Décision : ADR-091. Maturité :
  * {@code STABLE}.
  *
- * <p>Le natif ne s'arrête qu'à force de panics, et chaque panic revient à Java par son code :
- * il suffit de relire le statut après chacune. La lecture prend le verrou du runtime, elle
+ * <p>Le natif ne s'arrête qu'à force de panics. Le statut est relu après chaque panic
+ * revenue par un code, et à intervalle fixe pour celles des points d'entrée à tableau, qui
+ * n'en rendent pas (ADR-107). La lecture prend le verrou du runtime, elle
  * a donc lieu sur l'exécuteur fourni, une seule en attente à la fois.
  */
 public final class HaltWatch {
@@ -51,7 +52,10 @@ public final class HaltWatch {
         this.stop = stop;
     }
 
-    /** Signale qu'une panic native vient d'être rapportée. Ne lève jamais et ne bloque pas. */
+    /**
+     * Demande une relecture du statut : après une panic rapportée, et à intervalle fixe
+     * (ADR-107). Ne lève jamais et ne bloque pas.
+     */
     public void afterPanic() {
         if (recorded || !pending.compareAndSet(false, true)) {
             return;

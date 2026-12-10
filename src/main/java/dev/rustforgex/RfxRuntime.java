@@ -178,6 +178,8 @@ public final class RfxRuntime {
             // Seule E-3001 est un incident : les autres refus du cycle de tick sont des
             // transitions refusées, comptées par `rejectedCalls` et sans trace à garder.
             tickCycle.onNativeError(panicsFrom("tick"));
+            // Un arrêt venu des points d'entrée à tableau ne revient par aucun code.
+            tickCycle.onHaltCheck(haltWatch::afterPanic);
         }
         if (probeSink != null) {
             probeSink.onNativeError(panicsFrom("probeBufferFlush"));

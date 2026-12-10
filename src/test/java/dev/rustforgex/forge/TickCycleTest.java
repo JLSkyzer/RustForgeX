@@ -199,4 +199,34 @@ class TickCycleTest {
         cycle.onTickPre();
         assertEquals(1, cycle.onTickPost(), "le drapeau de dépassement de deadline remonte");
     }
+
+    /**
+     * Les points d'entrée qui rendent un tableau confondent panic et « rien » : un arrêt
+     * qu'eux seuls provoquent ne revient par aucun code.
+     */
+    @Test
+    @DisplayName("R-523 : le statut est relu tous les 600 ticks, plus jamais après le halt")
+    void theHaltIsRereadPeriodically() {
+        RecordingBridge bridge = new RecordingBridge();
+        TickCycle cycle = new TickCycle(bridge, HANDLE, TickCycle.SIDE_SERVER);
+        int[] checks = {0};
+        cycle.onHaltCheck(() -> checks[0]++);
+
+        for (int i = 0; i < 599; i++) {
+            cycle.onTickPre();
+            cycle.onTickPost();
+        }
+        assertEquals(0, checks[0]);
+        for (int i = 0; i < 601; i++) {
+            cycle.onTickPre();
+            cycle.onTickPost();
+        }
+        assertEquals(2, checks[0]);
+
+        cycle.halt();
+        for (int i = 0; i < 1_200; i++) {
+            cycle.onTickPre();
+        }
+        assertEquals(2, checks[0]);
+    }
 }

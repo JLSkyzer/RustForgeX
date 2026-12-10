@@ -98,6 +98,14 @@ public final class TickCycle {
     /** Runtime en {@code HALTED} : plus rien n'est demandé au natif, jusqu'à la fin. */
     private volatile boolean halted;
 
+    /** Ticks entre deux relectures de l'arrêt natif : 30 s à cadence nominale. */
+    static final int HALT_CHECK_TICKS = 600;
+
+    private volatile Runnable haltCheck = () -> { };
+
+    /** Ticks depuis la dernière relecture, lu et écrit par le seul fil du tick. */
+    private int ticksSinceHaltCheck;
+
     /**
      * @param bridge pont vers le runtime natif
      * @param handle handle du runtime, déjà initialisé
@@ -131,6 +139,10 @@ public final class TickCycle {
     public void onTickPre() {
         if (halted) {
             return;
+        }
+        if (++ticksSinceHaltCheck >= HALT_CHECK_TICKS) {
+            ticksSinceHaltCheck = 0;
+            haltCheck.run();
         }
         startSamplingIfRequested();
         long current = tick.incrementAndGet();
@@ -216,6 +228,17 @@ public final class TickCycle {
      */
     public void onNativeError(IntConsumer listener) {
         this.nativeErrors = listener;
+    }
+
+    /**
+     * Désigne qui relit l'arrêt natif à intervalle fixe (ADR-107) : les points d'entrée
+     * qui rendent un tableau ne rapportent aucun code, une panic répétée chez eux seuls
+     * arrêterait le runtime sans que Java le voie.
+     *
+     * @param check ne doit ni lever ni bloquer
+     */
+    public void onHaltCheck(Runnable check) {
+        this.haltCheck = check;
     }
 
     /** Compte un code d'erreur et indique si l'appel a réussi. */
