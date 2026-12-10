@@ -204,9 +204,16 @@ public final class TargetScanner {
         skippedUnresolvable = 0;
         long startedAt = System.nanoTime();
 
-        // Première passe : tout ce que cette installation peut charger. Elle ne lit que
+        // Première passe : tout ce que ce lancement peut charger. Elle ne lit que
         // les répertoires centraux des archives, jamais leur contenu.
-        Set<String> universe = collectUniverse(gameDirectory);
+        LaunchLibraries launch = LaunchLibraries.current();
+        if (!launch.identified()) {
+            LOGGER.warn("Versions du jeu et de Forge non reconnues sur le classpath : les "
+                    + "répertoires de bibliothèques ne prouvent rien, et les classes de mods "
+                    + "qui référencent un type absent du classpath ne seront pas sondées. Le "
+                    + "jeu tourne normalement.");
+        }
+        Set<String> universe = collectUniverse(gameDirectory, launch);
 
         if (gameDirectory != null) {
             scanModsDirectory(gameDirectory.resolve("mods"), targets, dedicatedServer,
@@ -218,7 +225,15 @@ public final class TargetScanner {
         // par son propre mécanisme. Sans cette seconde source, l'énumération ne trouve
         // que les utilitaires de Forge, et rien de ce où passe le temps de tick.
         for (Path libraries : librariesRoots(gameDirectory)) {
-            scanGameLibraries(libraries.resolve("net").resolve("minecraft"), targets);
+            if (launch.identified()) {
+                for (Path version : launch.gameDirectories(libraries)) {
+                    scanGameLibraries(version, targets);
+                }
+            } else {
+                // Une classe d'une autre version n'est jamais chargée : la désigner ne
+                // coûte que de la mémoire, ne pas désigner le jeu coûterait la mesure.
+                scanGameLibraries(libraries.resolve("net").resolve("minecraft"), targets);
+            }
         }
 
         // Une classe qu'un mixin patche ne peut pas être sondée : nos instructions
@@ -252,6 +267,9 @@ public final class TargetScanner {
      * et ses bibliothèques sur un client : aucune classe de Minecraft n'était ciblée, et
      * tout ce qui référençait une bibliothèque du jeu passait pour référencer un type
      * absent.
+     *
+     * <p>Un même répertoire désigné deux fois — chemin relatif sur un serveur, absolu
+     * par le répertoire de jeu — n'est rendu qu'une fois.
      */
     static List<Path> librariesRoots(Path gameDirectory) {
         List<Path> roots = new ArrayList<>(2);
@@ -262,7 +280,9 @@ public final class TargetScanner {
         if (shared != null && !shared.isBlank()) {
             try {
                 Path path = Path.of(shared);
-                if (!roots.contains(path)) {
+                Path canonical = path.toAbsolutePath().normalize();
+                if (roots.stream()
+                        .noneMatch(root -> root.toAbsolutePath().normalize().equals(canonical))) {
                     roots.add(path);
                 }
             } catch (RuntimeException e) {
@@ -273,35 +293,41 @@ public final class TargetScanner {
     }
 
     /**
-     * Énumère tout ce que cette installation est capable de charger.
+     * Énumère tout ce que ce lancement est capable de charger.
      *
      * <p>Sert à répondre à une seule question : ce type existe-t-il ici ? Une classe qui
      * en référence un absent ne doit pas être désignée comme cible, car sa réécriture
      * par {@code ClassTransformer} déclenche un calcul de frames, lequel tente de
      * charger la hiérarchie et échoue bruyamment.
      *
+     * <p>Les répertoires de bibliothèques ne sont pas parcourus en entier (ADR-106) :
+     * partagés, ils portent des versions et des chargeurs que ce lancement n'a pas.
+     * Seuls comptent le classpath résolu, les dossiers de version que FML localise, et
+     * les mods.
+     *
      * <p>Ne lit que les noms d'entrées, pas leur contenu — sauf pour les archives
      * imbriquées de JarInJar, dont les classes sont bien chargeables à l'exécution et
      * dont l'oubli ferait écarter beaucoup de code légitime.
      */
-    private static Set<String> collectUniverse(Path gameDirectory) {
+    private static Set<String> collectUniverse(Path gameDirectory, LaunchLibraries launch) {
         Set<String> universe = new HashSet<>(262_144);
 
         if (gameDirectory != null) {
             listArchives(gameDirectory.resolve("mods"), universe, true);
         }
         for (Path libraries : librariesRoots(gameDirectory)) {
-            listArchives(libraries, universe, false);
-        }
-        for (String entry : System.getProperty("legacyClassPath", "")
-                .split(File.pathSeparator)) {
-            if (entry.isBlank()) {
-                continue;
+            for (Path version : launch.gameDirectories(libraries)) {
+                listArchives(version, universe, false);
             }
-            Path path = Path.of(entry);
+            for (Path version : launch.forgeDirectories(libraries)) {
+                listArchives(version, universe, false);
+            }
+        }
+        for (Path path : launch.classPath()) {
             if (Files.isDirectory(path)) {
                 listDirectory(path, universe);
-            } else if (entry.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+            } else if (path.toString().toLowerCase(Locale.ROOT).endsWith(".jar")
+                    && Files.isRegularFile(path)) {
                 listArchive(path, universe, false);
             }
         }
