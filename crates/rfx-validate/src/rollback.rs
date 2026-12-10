@@ -43,6 +43,9 @@ pub enum RollbackReason {
     Regression,
     /// Corruption suspectee (audit, invariant viole).
     Corruption,
+    /// Echec d'application non compensable au commit (FM-30, `E-2601`) : `JAVA_ONLY`
+    /// definitif, des le premier.
+    Uncompensable,
     /// Demande de l'utilisateur ou changement de configuration.
     User,
 }
@@ -51,7 +54,10 @@ impl RollbackReason {
     /// `true` pour un motif de correction : le resultat lui-meme est en cause.
     #[must_use]
     pub fn is_correctness(self) -> bool {
-        matches!(self, Self::Mismatch | Self::Fault | Self::Corruption)
+        matches!(
+            self,
+            Self::Mismatch | Self::Fault | Self::Corruption | Self::Uncompensable
+        )
     }
 }
 
@@ -70,7 +76,8 @@ pub struct RollbackPlan {
     pub restore: StrategyKind,
     /// Strategie bannie pour l'empreinte courante, si le motif est de correction.
     pub banned: Option<StrategyKind>,
-    /// `true` si le workload passe en `JAVA_ONLY` jusqu'au changement d'empreinte.
+    /// `true` si le workload passe en `JAVA_ONLY` jusqu'au changement d'empreinte, ou
+    /// definitivement apres [`RollbackReason::Uncompensable`].
     pub permanent: bool,
 }
 
@@ -86,7 +93,9 @@ impl RollbackPlan {
         let reason = match self.reason {
             RollbackReason::Mismatch => QuarantineReason::Mismatch,
             RollbackReason::Fault => QuarantineReason::Panic,
-            RollbackReason::Corruption => QuarantineReason::Rollback,
+            RollbackReason::Corruption | RollbackReason::Uncompensable => {
+                QuarantineReason::Rollback
+            }
             RollbackReason::Timeouts
             | RollbackReason::Conflicts
             | RollbackReason::Regression
@@ -106,6 +115,8 @@ struct WorkState {
     revoked: bool,
     correctness_incidents: u32,
     permanent: bool,
+    /// FM-30 : rien ne leve, pas meme un changement d'empreinte.
+    definitive: bool,
     banned: Vec<StrategyKind>,
 }
 
@@ -141,7 +152,10 @@ impl Ledger {
                 state.banned.push(strategy);
             }
             banned = (strategy != StrategyKind::JavaOnly).then_some(strategy);
-            if state.correctness_incidents >= PERMANENT_AFTER && !state.permanent {
+            state.definitive |= reason == RollbackReason::Uncompensable;
+            if (state.definitive || state.correctness_incidents >= PERMANENT_AFTER)
+                && !state.permanent
+            {
                 state.permanent = true;
                 self.permanent_bans = self.permanent_bans.saturating_add(1);
             }
@@ -187,7 +201,9 @@ impl Ledger {
     /// Nouvelle empreinte du code du workload : bannissements et incidents valaient pour
     /// l'ancien code (R-512, SM-03).
     pub fn on_fingerprint(&mut self, work: WorkId) {
-        self.works.remove(&work);
+        if !self.works.get(&work).is_some_and(|s| s.definitive) {
+            self.works.remove(&work);
+        }
     }
 
     /// Retours arriere depuis le demarrage (`rfx.rollback.count`).
@@ -327,6 +343,22 @@ mod tests {
             ledger.allows(W, StrategyKind::RustOffload),
             "code change : rehabilite"
         );
+    }
+
+    /// FM-30 : le premier echec non compensable est definitif.
+    #[test]
+    fn an_uncompensable_failure_is_java_only_for_good() {
+        let mut ledger = Ledger::new();
+        let plan = ledger.rollback(W, StrategyKind::RustOffload, RollbackReason::Uncompensable);
+        assert!(plan.permanent);
+        ledger.reinstate(W);
+        assert!(!ledger.allows(W, StrategyKind::RustBatch));
+        ledger.on_fingerprint(W);
+        assert!(
+            !ledger.allows(W, StrategyKind::RustBatch),
+            "meme apres rechargement"
+        );
+        assert_eq!(ledger.permanent_bans(), 1);
     }
 
     #[test]

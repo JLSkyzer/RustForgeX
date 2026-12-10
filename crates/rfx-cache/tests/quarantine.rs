@@ -103,6 +103,7 @@ fn only_correctness_rollbacks_quarantine() {
         (RollbackReason::Mismatch, QuarantineReason::Mismatch),
         (RollbackReason::Fault, QuarantineReason::Panic),
         (RollbackReason::Corruption, QuarantineReason::Rollback),
+        (RollbackReason::Uncompensable, QuarantineReason::Rollback),
     ] {
         assert_eq!(quarantined(cause), Some((expected, Verdict::ForceJava)));
     }

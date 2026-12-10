@@ -37,16 +37,15 @@ pub trait Applicator {
     ///
     /// # Erreurs
     ///
-    /// `Err(())` si l'application echoue ; rien ne doit alors avoir change.
-    #[allow(clippy::result_unit_err)]
+    /// [`ApplyError`] ; dans le doute sur ce qui a change, [`ApplyError::Partial`].
     fn apply(
         &mut self,
         command: &Command,
         buffer: &CommandBuffer,
-    ) -> Result<Option<Self::Undo>, ()>;
+    ) -> Result<Option<Self::Undo>, ApplyError>;
 
-    /// Annule une commande appliquee.
-    fn compensate(&mut self, undo: Self::Undo);
+    /// Annule une commande appliquee ; `false` si l'annulation a echoue.
+    fn compensate(&mut self, undo: Self::Undo) -> bool;
 
     /// Regions ecrites par Java (jeu et mods) depuis le dernier appel : le commit les
     /// inscrit avant de valider et apres chaque application (ADR-103).
@@ -54,6 +53,15 @@ pub trait Applicator {
     /// Un applicateur qui ne sait pas observer ces ecritures **doit** rendre
     /// `Region::Any` : plus rien de capture avant ne se commite.
     fn drain_external_writes(&mut self) -> Vec<Region>;
+}
+
+/// Echec d'application d'une commande.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApplyError {
+    /// Rien n'a change.
+    Refused,
+    /// La commande a pu ecrire a moitie, et rien ne la defait.
+    Partial,
 }
 
 /// Issue d'un buffer au commit.
@@ -97,20 +105,32 @@ pub fn commit<A: Applicator>(
     }
     let mut report = CommitReport::default();
     let mut written: Vec<Region> = Vec::new();
+    // Workloads en echec fatal : plus rien d'eux ne s'applique.
+    let mut failed: Vec<WorkId> = Vec::new();
     {
         let mut detector = ConflictDetector::new(epochs, max_checks);
         for buffer in buffers.iter_mut() {
             if buffer.state() != BufferState::Sealed {
                 continue;
             }
-            let outcome = commit_one(buffer, &mut detector, applicator, now_ns, start, max_ns);
+            let outcome = if failed.contains(&buffer.work()) {
+                discard(buffer, DiscardReason::Rollback)
+            } else {
+                commit_one(buffer, &mut detector, applicator, now_ns, start, max_ns)
+            };
             match outcome {
                 Outcome::Applied => {
                     report.commands_applied += buffer.commands().len() as u64;
                     written.extend(buffer.write_regions());
                 }
                 Outcome::Discarded(DiscardReason::BudgetExceeded) => report.budget_exceeded += 1,
-                _ => {}
+                Outcome::Fatal => {
+                    // Effets partiels d'etendue inconnue : tout est tenu pour ecrit.
+                    failed.push(buffer.work());
+                    detector.note_written(Region::Any);
+                    written.push(Region::Any);
+                }
+                Outcome::Discarded(_) => {}
             }
             report.outcomes.push((buffer.work(), outcome));
             // Ce qu'une application a fait ecrire hors de ses commandes (code de mod).
@@ -170,14 +190,12 @@ fn commit_one<A: Applicator>(
     for command in buffer.commands().to_vec() {
         match applicator.apply(&command, buffer) {
             Ok(undo) => undos.push(undo),
-            Err(()) => {
-                // Atomicite par buffer : on defait ce qui a ete fait, a rebours.
-                let mut complete = true;
+            Err(error) => {
+                // Atomicite par buffer : on defait ce qui a ete fait, a rebours, meme
+                // apres une annulation en echec.
+                let mut complete = error == ApplyError::Refused;
                 for undo in undos.into_iter().rev() {
-                    match undo {
-                        Some(undo) => applicator.compensate(undo),
-                        None => complete = false,
-                    }
+                    complete &= undo.is_some_and(|undo| applicator.compensate(undo));
                 }
                 let _ = buffer.discard(DiscardReason::Invalid);
                 return if complete {
@@ -207,6 +225,10 @@ mod tests {
         blocks: BTreeMap<(i32, i32, i32), u32>,
         unloaded: BTreeSet<i32>,
         fail_on_state: Option<u32>,
+        /// La panne laisse la commande a moitie faite.
+        fail_partially: bool,
+        /// Les annulations echouent.
+        broken_undo: bool,
         log: Vec<(i32, u32)>,
         loads_requested: u32,
         /// Ecritures de Java pas encore relevees.
@@ -242,7 +264,7 @@ mod tests {
             &mut self,
             command: &Command,
             _: &CommandBuffer,
-        ) -> Result<Option<Self::Undo>, ()> {
+        ) -> Result<Option<Self::Undo>, ApplyError> {
             self.external.extend(self.on_apply);
             match *command {
                 // Le monde factice range les ticks programmes comme des blocs : un effet
@@ -255,7 +277,11 @@ mod tests {
                         self.loads_requested += 1;
                     }
                     if self.fail_on_state == Some(state) {
-                        return Err(());
+                        return Err(if self.fail_partially {
+                            ApplyError::Partial
+                        } else {
+                            ApplyError::Refused
+                        });
                     }
                     let key = (pos.x, pos.y, pos.z);
                     let previous = self.blocks.insert(key, state);
@@ -270,11 +296,15 @@ mod tests {
             }
         }
 
-        fn compensate(&mut self, (key, previous): Self::Undo) {
+        fn compensate(&mut self, (key, previous): Self::Undo) -> bool {
+            if self.broken_undo {
+                return false;
+            }
             match previous {
                 Some(state) => self.blocks.insert(key, state),
                 None => self.blocks.remove(&key),
             };
+            true
         }
 
         fn drain_external_writes(&mut self) -> Vec<Region> {
@@ -615,6 +645,48 @@ mod tests {
         assert!(report.outcomes.is_empty());
     }
 
+    /// FM-30, FM-31 : une commande seule qui echoue a moitie, ou une annulation en
+    /// echec, est fatale ; tout est publie et les buffers suivants du meme workload sont
+    /// jetes.
+    #[test]
+    fn a_partial_failure_is_fatal_published_and_stops_the_workload() {
+        for broken_undo in [false, true] {
+            let mut world = World {
+                fail_on_state: Some(3),
+                fail_partially: !broken_undo,
+                broken_undo,
+                ..World::default()
+            };
+            let failing = if broken_undo {
+                vec![set(0, 1), set(16, 3)]
+            } else {
+                vec![set(0, 3)]
+            };
+            // Un second buffer du meme workload, sur un chunk sans rapport.
+            let order = OrderKey {
+                priority: 0,
+                key: 2,
+                index: 0,
+            };
+            let mut again = CommandBuffer::open(2, WorkId(1), Epoch(10), order, 8);
+            again.push(set(64, 5)).unwrap();
+            again.seal().unwrap();
+            let mut buffers = vec![sealed(1, 1, 10, &[], &failing), again];
+            let mut epochs = EpochTable::new();
+            let report = run(&mut world, &mut buffers, &mut epochs);
+            assert_eq!(
+                report.outcomes,
+                vec![
+                    (WorkId(1), Outcome::Fatal),
+                    (WorkId(1), Outcome::Discarded(DiscardReason::Rollback)),
+                ],
+                "annulation en echec : {broken_undo}"
+            );
+            assert!(!world.log.iter().any(|(x, _)| *x == 64));
+            assert!(epochs.last_write(chunk(40)) > Epoch(0), "publiee");
+        }
+    }
+
     /// FM-30 : un echec apres une commande non compensable est fatal.
     #[test]
     fn an_uncompensable_failure_is_fatal() {
@@ -630,13 +702,19 @@ mod tests {
             fn compensable(&self, _: &Command) -> bool {
                 true
             }
-            fn apply(&mut self, command: &Command, _: &CommandBuffer) -> Result<Option<()>, ()> {
+            fn apply(
+                &mut self,
+                command: &Command,
+                _: &CommandBuffer,
+            ) -> Result<Option<()>, ApplyError> {
                 match command {
-                    Command::ScheduleTick { delay: 2, .. } => Err(()),
+                    Command::ScheduleTick { delay: 2, .. } => Err(ApplyError::Refused),
                     _ => Ok(None),
                 }
             }
-            fn compensate(&mut self, (): ()) {}
+            fn compensate(&mut self, (): ()) -> bool {
+                true
+            }
             fn drain_external_writes(&mut self) -> Vec<Region> {
                 Vec::new()
             }
@@ -647,14 +725,17 @@ mod tests {
             clock += 1;
             clock
         };
+        let mut epochs = EpochTable::new();
         let report = commit(
             &mut buffers,
-            &mut EpochTable::new(),
+            &mut epochs,
             &mut Fragile,
             &mut now,
             DEFAULT_MAX_NS,
             DEFAULT_MAX_CHECKS,
         );
         assert_eq!(report.outcomes, vec![(WorkId(1), Outcome::Fatal)]);
+        // Des effets partiels subsistent : tout ce qui a ete capture avant est perime.
+        assert!(epochs.last_write(chunk(9)) > Epoch(0));
     }
 }
