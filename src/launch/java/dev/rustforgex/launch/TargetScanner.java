@@ -262,7 +262,7 @@ public final class TargetScanner {
         long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
         LOGGER.info("Cibles d'instrumentation énumérées : {} classes en {} ms"
                 + " ({} écartées, absentes de ce côté ou portant un mixin ; {} laissées"
-                + " à Mixin sur {} cibles de mixins déclarées ; {} référençant un type"
+                + " à Mixin et aux coremods sur {} cibles déclarées ; {} référençant un type"
                 + " absent, sur un univers de {} classes connues).",
                 targets.size(), elapsedMs, skippedForSide, protectedFromMixins,
                 mixinTargets.size(), skippedUnresolvable, universe.size());
@@ -426,6 +426,7 @@ public final class TargetScanner {
     private static void collectNestedMixinTargets(
             ZipInputStream archive, Set<String> mixinTargets, int depth) throws IOException {
         ZipEntry inner;
+        CoremodTargets.Nested coremods = new CoremodTargets.Nested();
         while ((inner = archive.getNextEntry()) != null) {
             if (internalName(inner.getName()) != null) {
                 byte[] bytes = archive.readAllBytes();
@@ -434,8 +435,11 @@ public final class TargetScanner {
                 }
             } else if (depth < MAX_NESTING && isNestedArchive(inner.getName())) {
                 collectNestedMixinTargets(new ZipInputStream(archive), mixinTargets, depth + 1);
+            } else {
+                coremods.offer(inner.getName(), archive);
             }
         }
+        coremods.addTo(mixinTargets);
     }
 
     /** Ajoute les noms de classes d'un répertoire de sortie. */
@@ -533,6 +537,10 @@ public final class TargetScanner {
             Path archive, Set<String> targets, boolean platformOnly, boolean checkSide,
             boolean dedicatedServer, Set<String> mixinTargets, Set<String> universe) {
         try (ZipFile zip = new ZipFile(archive.toFile())) {
+            if (mixinTargets != null) {
+                // Un coremod réécrit des classes comme le fait un mixin (ADR-106).
+                CoremodTargets.collect(zip, mixinTargets);
+            }
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
