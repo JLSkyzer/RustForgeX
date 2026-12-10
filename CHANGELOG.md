@@ -61,6 +61,8 @@ transformé en rien.
 
 #### Corrigé
 
+- C-17 : le fil qui attend un graphe n'exécute plus que les tâches `CRITICAL` de ce graphe ;
+  celles des autres groupes restent aux workers, à leur rang [FM-24, INV-08] (ADR-109).
 - Instrumentation : un répertoire de bibliothèques partagé ne fait plus croire à la présence
   de types d'autres versions ; les méthodes trop grandes, le code client de Forge sur serveur
   et les cibles de coremods ne sont plus sondés ; une défaillance du profilage ne remonte plus

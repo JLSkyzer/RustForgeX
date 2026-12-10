@@ -1664,3 +1664,10 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
 - [ ] Mesurer en jeu le coût des arêtes `<clinit>` (ADR-108) : durée d'analyse, unités inconnues avec cibles de mixin ; relancer les acceptances C-07 de rfx-bench.
 - [ ] `mutf8.rs` : `sun/nio/cs/GB18030` du JDK 17 refusée (observé, cause supposée : demi-codet isolé).
 - [x] Analyseur 8 corrigé le 2026-12-10 (ADR-102).
+
+## Essai « deux-mondes » du 2026-12-10
+
+- [x] Premier monde quitté : « monde quitté ; le runtime reste en place » au journal.
+- [ ] Second monde non atteint (OutOfMemoryError à 8 Go dans un mod du modpack, puis blocage d'un autre) : essai relancé à 10 Go.
+- [ ] `rustforgex-launch` avertit « Archive … forge-1.20.1-47.4.20.jar illisible » pour le jar factice de 10 octets de CurseForge : ne pas avertir sur une archive vide.
+- [x] Ordonnanceur 5 : le fil qui attend n'aide que son groupe (ADR-109, option A choisie par Killian). Reste assumé : tâche du groupe non coopérative (R-434) ou sans échéance `THIS_TICK`, pas d'escalade FM-24 hors graphe.
