@@ -765,7 +765,9 @@ impl Scheduler {
     /// `BACKGROUND` ne demarre (R-423).
     pub fn set_critical_window(&self, open: bool) {
         self.shared.critical_window.store(open, Ordering::Release);
-        if !open {
+        // Appele par le fil du tick : un reveil ne sert que s'il reste du travail retenu. Une
+        // soumission concurrente reveille elle-meme, et le delai d'endormissement couvre le reste.
+        if !open && !self.shared.lanes[BACKGROUND].is_empty() {
             self.shared.notify();
         }
     }
@@ -821,5 +823,20 @@ impl Scheduler {
 impl Drop for Scheduler {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod critical_window_tests {
+    use super::*;
+
+    /// Fermer la fenetre a chaque tick ne reveille personne s'il n'y a rien a reprendre.
+    #[test]
+    fn closing_the_window_with_no_background_work_wakes_nobody() {
+        let scheduler = Scheduler::start(SchedulerConfig::for_machine(4)).expect("demarre");
+        let before = scheduler.shared.epoch.load(Ordering::SeqCst);
+        scheduler.set_critical_window(true);
+        scheduler.set_critical_window(false);
+        assert_eq!(scheduler.shared.epoch.load(Ordering::SeqCst), before);
     }
 }
