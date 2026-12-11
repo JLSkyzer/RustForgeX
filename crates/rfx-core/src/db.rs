@@ -360,7 +360,9 @@ impl DbLink {
                         .into_iter()
                         .map(|record| record.descriptor),
                 );
-                self.analyses.extend(rejected.batch.analyses);
+                // Avant celles notees depuis : la plus recente reste la derniere appliquee.
+                let newer = std::mem::replace(&mut self.analyses, rejected.batch.analyses);
+                self.analyses.extend(newer);
             }
         }
         true
@@ -609,6 +611,71 @@ mod tests {
         fn execute(&self, work: rfx_cache::Work) -> Result<(), rfx_cache::Work> {
             Err(work)
         }
+    }
+
+    /// Un lot refuse revient avant ce qui a ete note pendant sa preparation : la plus
+    /// recente analyse d'une unite reste la derniere appliquee.
+    #[test]
+    fn a_rejected_batch_goes_back_before_newer_analyses() {
+        let store = rfx_profiler::Profiler::new(rfx_profiler::ProfilerConfig::default());
+        let mut link = DbLink::new(&RuntimeConfig::default());
+        link.use_executor(Arc::new(Refusing));
+        let mut opened = open();
+        opened.dir = std::env::temp_dir()
+            .join(format!("rfx-core-order-{}", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
+        link.open(&opened, Fingerprint::default(), usize::MAX)
+            .expect("ouverte");
+        let note = |link: &mut DbLink, name: &str| {
+            link.note(&WorkDescriptor {
+                method_name: name.to_owned(),
+                ..WorkDescriptor::default()
+            });
+        };
+        let analysis = |stamp: u64| PersistedAnalysis {
+            stamp,
+            bytecode_hash: None,
+            nodes: 0,
+            resolved_calls: 0,
+            unresolved_calls: 0,
+            graph_truncated: false,
+            reflection: false,
+            recursive_root: false,
+            rounds: 0,
+            calls: Vec::new(),
+            depth: 0,
+            truncated: false,
+            external_locks: None,
+            reads: rfx_model::AccessSet::default(),
+            writes: rfx_model::AccessSet::default(),
+            side_effects: rfx_model::SideEffectSet::default(),
+            locks: false,
+            thread: rfx_model::ThreadFacts::default(),
+            determinism: rfx_model::DeterminismFacts::default(),
+            may_be_dispatched: false,
+        };
+        for unit in 0..rfx_cache::service::QUEUE_CAPACITY {
+            note(&mut link, &format!("filler{unit}"));
+            assert!(link.sync_step(store.store(), 1, usize::MAX));
+        }
+        note(&mut link, "first");
+        note(&mut link, "second");
+        link.note_analyses(vec![(WorkId(1), analysis(1))]);
+        assert!(
+            !link.sync_slice(store.store(), 1, usize::MAX, 1),
+            "il reste des descripteurs a preparer"
+        );
+        link.note_analyses(vec![(WorkId(2), analysis(2))]);
+        while !link.sync_slice(store.store(), 1, usize::MAX, 1) {}
+
+        assert_eq!(link.status().handed_back, 1);
+        let order: Vec<u128> = link
+            .analyses
+            .iter()
+            .map(|update| u128::from(update.id.0))
+            .collect();
+        assert_eq!(order, [1, 2]);
     }
 
     /// ADR-061 : pool en serie et file pleine a la fermeture, le dernier lot est quand

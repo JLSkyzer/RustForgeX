@@ -89,6 +89,7 @@ fn an_already_unknown_unit_skips_its_initializers_and_stays_unknown() {
     assert!(found.reads.domains.contains(Domain::Unknown));
     assert!(found.side_effects.unknown && found.side_effects.throws_observable);
     assert!(found.locks, "le verrou d'un initialiseur ne disparait pas");
+    assert!(graph.reflection(), "ni la reflexion qu'il pourrait faire");
 }
 
 /// Le verrou, la variable de fil et la section synchronisee qu'un initialiseur non

@@ -81,6 +81,8 @@ impl TopScan {
     pub fn finish(mut self) -> TopWorkloads {
         // Sur les valeurs du releve : l'ordre rendu s'accorde avec les couts affiches.
         self.rows.sort_unstable_by_key(TopRow::rank);
+        // Des unites apparues entre deux releves ont pu s'ajouter a celles deja relevees.
+        self.rows.truncate(self.n);
         TopWorkloads {
             schema: TopWorkloads::SCHEMA,
             // Renseignee par le profiler, seul a connaitre la duree du tick.
@@ -724,6 +726,23 @@ mod tests {
         store.entries[first].live = false;
         while !store.scan_top(&mut scan, 1) {}
         assert_eq!(scan.finish().entries.len(), 1);
+    }
+
+    /// Des unites enregistrees entre deux releves ne font pas deborder le classement.
+    #[test]
+    fn the_ranking_never_exceeds_its_size() {
+        let mut store = WorkloadStore::new(1_000);
+        for n in 0..4_u64 {
+            store.register(work_id(n)).expect("place");
+        }
+        let mut scan = TopScan::new(3);
+        // Parcours complet, puis un seul releve.
+        assert!(!store.scan_top(&mut scan, 5));
+        for n in 4..8_u64 {
+            store.register(work_id(n)).expect("place");
+        }
+        while !store.scan_top(&mut scan, 2) {}
+        assert_eq!(scan.finish().entries.len(), 3);
     }
 
     /// La selection partielle rend exactement le debut du tri complet, egalites de cout

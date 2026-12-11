@@ -399,6 +399,8 @@ impl CallGraph {
     /// Renonce aux initialiseurs restants, et le dit sur la racine.
     fn skip_initializers(&mut self) {
         self.initializers_unexplored = true;
+        // Ce qu'il ferait de reflexif n'est pas vu non plus (UNKNOWN = CONSERVATIVE).
+        self.reflection = true;
         self.push_unresolved(0, None, None, Unresolved::UnexploredInitializer);
     }
 
