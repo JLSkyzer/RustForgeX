@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "benchmark": "callgraph-acceptance",
+  "commit": "c71b438",
+  "dirty": false,
+  "native": {
+    "methods": 200,
+    "reference_sites": 992,
+    "reference_resolved": 845,
+    "graph_sites": 71200,
+    "graph_resolved": 38638,
+    "truncated_graphs": 144,
+    "reference_unresolved_by_reason": {
+      "Ambiguous": 1,
+      "Dynamic": 6,
+      "Megamorphic": 10,
+      "OpenInterface": 126,
+      "UnknownClass": 4
+    },
+    "oracle_lines": 38638,
+    "undescribed": 0
+  },
+  "oracle": {
+    "loaded_classes": 64859,
+    "unloadable_classes": 73,
+    "load_ms": 12512,
+    "members_read_by_asm": 2,
+    "sites": 38638,
+    "exact": 38638,
+    "false_resolved": 0,
+    "imprecise": 0,
+    "unverifiable": 0,
+    "by_resolution": {"Exact": 8933, "Lambda": 1203, "Monomorphic": 6952, "Polymorphic": 1245, "Special": 10005, "Static": 10300},
+    "false_by_resolution": {},
+    "false_examples": [],
+    "imprecise_examples": [],
+    "unverifiable_examples": []
+  },
+  "resolution_rate_pct": 85.18,
+  "min_resolution_pct": 80.0,
+  "accepted": true
+}
