@@ -1723,3 +1723,15 @@ Une exécution ; une autre session pouvait tourner en parallèle : durées indic
 - [x] Serveur dédié (`RFX-Bench-Server`, 273 mods, Forge 47.4.23) : « Done », `/rfx status`, arrêt
   propre, 0 enregistrement perdu, classes de Forge sondées ; jars d'origine restaurés.
 
+## Session longue du 2026-12-11, 06 h 49 (copie, `2026-12-11_06-49-29-essai`, ~20 min de jeu)
+Une exécution, d'autres sessions chargeaient le PC : durées indicatives.
+- [x] L'analyse aboutit : 173 139 classes en 919 s (46 s de travail à l'horloge à 5 % d'un cœur),
+  puis 45 graphes en environ 3 min, 7 tronqués, 1 705 classes lues, 968 ms de processeur.
+- [x] Accroches au-delà du délai : 8 sur 20 072 ticks, pire 0,9 ms. Aucune panic.
+- [ ] Les 45 unités analysées sont toutes classées inconnues (`rfx.analysis.unknown` = 45) : aucune
+  ne serait candidate à ce stade. À étudier avant M4.
+- [ ] 15 min entre le début de la lecture et le premier graphe : un joueur doit jouer plus de ce
+  temps au premier lancement (ou revenir, avec la reprise ADR-111).
+- [ ] Pire prise par la publication 0,81 ms, par la base 0,75 ms : sous 1 ms, au-dessus de 500 µs.
+- [ ] 2 364 enregistrements de sonde écartés au chargement du monde, reproduit.
+
