@@ -1742,3 +1742,7 @@ Deux sessions courtes sur la copie, cache vidé avant la première ; durées ind
   173 139 classes transmise en 178 s (919 s sans reprise, autre exécution), puis `.part` remplacé
   par `hierarchy.bin`.
 
+## T-316 : « pas encore » (Killian, 2026-12-11), et pourquoi tout est inconnu
+- [x] Cause établie : appels dynamiques ouverts, voir `docs/verifications/unites-inconnues-2026-12-11.md`.
+- [ ] Choix de la suite pour M4 (trois voies dans ce document) : décision de Killian.
+
