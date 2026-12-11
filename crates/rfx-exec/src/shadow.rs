@@ -9,7 +9,7 @@
 //! le jeu souffre, et jette son buffer de commandes **dans tous les cas**
 //! ([`ShadowGovernor::finish_run`]).
 
-use crate::buffer::{BufferError, CommandBuffer, DiscardReason};
+use crate::buffer::{BufferError, BufferState, CommandBuffer, DiscardReason};
 
 /// Ticks d'une fenetre de budget CPU.
 pub const WINDOW_TICKS: u64 = 100;
@@ -268,7 +268,12 @@ impl ShadowGovernor {
             ShadowOutcome::Completed { matched: false } => self.stats.mismatch += 1,
             ShadowOutcome::Completed { matched: true } => {}
         }
-        let discarded = buffer.discard(DiscardReason::Shadow);
+        // Deja jete (borne de commandes, R-462) : rien n'a ete applique, ce n'est pas une
+        // violation, et le motif d'origine reste.
+        let discarded = match buffer.state() {
+            BufferState::Discarded(_) => Ok(()),
+            _ => buffer.discard(DiscardReason::Shadow),
+        };
         if discarded.is_err() {
             self.stats.discard_failures += 1;
         }
@@ -316,7 +321,7 @@ mod tests {
     use rfx_model::{BlockPos, BlockStateId, Command, DimId, Region, WorkId};
 
     use super::*;
-    use crate::buffer::{BufferState, OrderKey, DEFAULT_MAX_COMMANDS};
+    use crate::buffer::{OrderKey, DEFAULT_MAX_COMMANDS};
     use crate::commit::{commit, Applicator, ApplyError, DEFAULT_MAX_NS};
     use crate::conflict::{EpochTable, DEFAULT_MAX_CHECKS};
     use crate::Epoch;
@@ -465,6 +470,33 @@ mod tests {
         );
         assert_eq!(governor.stats().discard_failures, 1);
         assert_eq!(buf.state(), BufferState::Applied);
+    }
+
+    /// R-462, T-340 : un buffer fantome deja jete (borne de commandes depassee) n'a rien
+    /// applique ; ce n'est pas une violation, et il garde son motif.
+    #[test]
+    fn a_shadow_buffer_already_discarded_is_not_a_violation() {
+        let mut governor = governor();
+        let mut buf = CommandBuffer::open_shadow(
+            1,
+            WorkId(1),
+            Epoch(0),
+            OrderKey {
+                priority: 0,
+                key: 1,
+                index: 0,
+            },
+            1,
+        );
+        buf.push(set_block()).expect("ajoute");
+        assert_eq!(buf.push(set_block()), Err(BufferError::BudgetExceeded));
+        let outcome = ShadowOutcome::Completed { matched: true };
+        assert_eq!(governor.finish_run(&mut buf, 1, outcome), Ok(()));
+        assert_eq!(governor.stats().discard_failures, 0);
+        assert_eq!(
+            buf.state(),
+            BufferState::Discarded(DiscardReason::BudgetExceeded)
+        );
     }
 
     #[test]
