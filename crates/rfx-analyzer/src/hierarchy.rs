@@ -252,6 +252,13 @@ impl ClassIndex {
         }
     }
 
+    /// `true` si des classes demandees n'ont pas encore ete fournies ni declarees
+    /// absentes.
+    #[must_use]
+    pub fn has_requests(&self) -> bool {
+        !self.requests.borrow().is_empty()
+    }
+
     /// Classes demandees depuis le dernier appel, dans un ordre stable.
     #[must_use]
     pub fn take_requests(&self) -> Vec<String> {

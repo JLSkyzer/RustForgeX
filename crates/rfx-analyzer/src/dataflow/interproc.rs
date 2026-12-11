@@ -19,7 +19,7 @@
 //!   sans code ou non analysable — est inconnu (R-380) ;
 //! - initialiseur statique implicite (`Resolution::Initializer`) : il n'est le plan
 //!   d'aucun site, son resume s'ajoute a celui de la methode ; illisible, la methode
-//!   est inconnue.
+//!   est inconnue. Non explores (ADR-114), ils rendent la racine inconnue.
 //!
 //! Les resumes partent de « aucun effet » et ne font que croitre jusqu'au point fixe :
 //! une recursion converge vers ses effets reels. Faute de convergence sous la borne de
@@ -294,7 +294,9 @@ pub fn workload_effects_from(
                 }
                 initializers[edge.from].push(edge.to);
             }
-            EdgeKind::VirtualUnresolved(Unresolved::Initializer) => {
+            EdgeKind::VirtualUnresolved(
+                Unresolved::Initializer | Unresolved::UnexploredInitializer,
+            ) => {
                 causes.unresolved_sites += 1;
                 initializers[edge.from].push(None);
             }

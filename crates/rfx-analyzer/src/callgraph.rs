@@ -32,6 +32,12 @@
 //! cours de l'etre. L'etat reel de la JVM n'est pas connu : une classe deja initialisee
 //! en jeu est tenue pour initialisable. Une classe illisible donne une arete non resolue.
 //!
+//! Les appels ecrits sont explores d'abord, les initialiseurs ensuite, et seulement tant
+//! qu'ils peuvent changer une conclusion (ADR-114) : des que les effets de l'unite sont
+//! deja inconnus, les initialiseurs restants sont laisses de cote. La racine recoit
+//! alors une arete [`Unresolved::UnexploredInitializer`] : rien de ce qu'ils font n'est
+//! tenu pour absent.
+//!
 //! # Interfaces ouvertes
 //!
 //! Une interface peut etre implementee par des classes que l'index ne verra jamais :
@@ -138,6 +144,9 @@ pub enum Unresolved {
     PackagePrivate,
     /// Une classe qu'une instruction peut initialiser n'est pas lisible.
     Initializer,
+    /// Des initialiseurs que le code peut declencher n'ont pas ete explores, les effets
+    /// de l'unite etant deja inconnus (ADR-114). Porte par la racine.
+    UnexploredInitializer,
 }
 
 /// Attribut d'une arete (PARTIE 5.7).
@@ -190,7 +199,18 @@ pub struct CallGraph {
     resolved_calls: u32,
     unresolved_calls: u32,
     reflection: bool,
+    initializers_unexplored: bool,
     build_ns: u64,
+}
+
+/// Initialiseurs qu'un noeud peut declencher, a explorer apres les appels ecrits.
+struct Deferred {
+    /// Noeud appelant.
+    from: usize,
+    /// Initialiseurs.
+    targets: Vec<MethodRef>,
+    /// Leur profondeur.
+    depth: u32,
 }
 
 /// Appels reflexifs : proprietaire et nom.
@@ -257,39 +277,129 @@ impl CallGraph {
         let resolver = Resolver::new(classes);
         let mut graph = Self::default();
         let mut queue = VecDeque::from([graph.add_node(root.clone(), 0)]);
+        let mut deferred = VecDeque::new();
+        // Les appels ecrits d'abord, en entier.
         while let Some(id) = queue.pop_front() {
-            let node = graph.nodes[id].clone();
-            let found = classes.class(&node.method.owner).and_then(|class| {
-                class
-                    .method(&node.method.name, &node.method.descriptor)
-                    .map(|method| (class, method))
-            });
-            let Some((class, method)) = found else {
-                graph.nodes[id].external = true;
-                continue;
-            };
-            let (Ok(sites), Ok(instructions)) =
-                (class.call_sites(method), class.instructions(method))
-            else {
-                graph.push_unresolved(id, None, None, Unresolved::Malformed);
-                continue;
-            };
-            let initializers = initializers(classes, &node.method.owner, &instructions, &sites);
-            if sites.is_empty() && initializers.is_empty() {
-                continue;
+            graph.expand(&resolver, id, limits, &mut queue, &mut deferred);
+        }
+        // Puis les initialiseurs, tant qu'ils peuvent changer une conclusion (ADR-114).
+        let mut checked = None;
+        while !(queue.is_empty() && deferred.is_empty()) {
+            // La question ne se repose que si le graphe a gagne un inconnu.
+            let unknowns = (graph.truncated, graph.unresolved_calls);
+            if checked != Some(unknowns) {
+                if graph.already_unknown(classes) {
+                    graph.skip_initializers();
+                    break;
+                }
+                checked = Some(unknowns);
             }
-            if node.depth >= limits.max_call_depth {
-                graph.truncated = true;
-                continue;
+            if let Some(id) = queue.pop_front() {
+                graph.expand(&resolver, id, limits, &mut queue, &mut deferred);
+            } else if let Some(next) = deferred.pop_front() {
+                graph.add_initializers(next.from, next.targets, next.depth, limits, &mut queue);
             }
-            for site in sites {
-                graph.add_site(&resolver, id, &site, node.depth + 1, limits, &mut queue);
-            }
-            graph.add_initializers(id, initializers, node.depth + 1, limits, &mut queue);
         }
         graph.mark_recursion();
         graph.build_ns = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         graph
+    }
+
+    /// Explore le code d'un noeud : ses appels ecrits ; les initialisations qu'il peut
+    /// declencher sont mises de cote.
+    fn expand(
+        &mut self,
+        resolver: &Resolver<'_>,
+        id: usize,
+        limits: Limits,
+        queue: &mut VecDeque<usize>,
+        deferred: &mut VecDeque<Deferred>,
+    ) {
+        let classes = resolver.classes;
+        let node = self.nodes[id].clone();
+        let found = classes.class(&node.method.owner).and_then(|class| {
+            class
+                .method(&node.method.name, &node.method.descriptor)
+                .map(|method| (class, method))
+        });
+        let Some((class, method)) = found else {
+            self.nodes[id].external = true;
+            return;
+        };
+        let (Ok(sites), Ok(instructions)) = (class.call_sites(method), class.instructions(method))
+        else {
+            self.push_unresolved(id, None, None, Unresolved::Malformed);
+            return;
+        };
+        let found = initializers(classes, &node.method.owner, &instructions, &sites);
+        if sites.is_empty() && found.is_empty() {
+            return;
+        }
+        if node.depth >= limits.max_call_depth {
+            self.truncated = true;
+            return;
+        }
+        for site in sites {
+            self.add_site(resolver, id, &site, node.depth + 1, limits, queue);
+        }
+        // Une classe illisible se constate tout de suite : cela ne coute pas un parcours.
+        if found.contains(&None) {
+            self.push_unresolved(id, None, None, Unresolved::Initializer);
+        }
+        let targets: Vec<MethodRef> = found.into_iter().flatten().collect();
+        if !targets.is_empty() {
+            deferred.push_back(Deferred {
+                from: id,
+                targets,
+                depth: node.depth + 1,
+            });
+        }
+    }
+
+    /// `true` si les effets de l'unite sont deja inconnus, quoi que fassent ses
+    /// initialiseurs : une borne a arrete l'exploration, ou un site non resolu pour de
+    /// bon est atteint par des aretes qui portent les effets jusqu'a la racine. Ne decide
+    /// que de ce qui merite d'etre explore, jamais de ce qui est affirme.
+    fn already_unknown(&self, classes: &ClassIndex) -> bool {
+        if self.truncated {
+            return true;
+        }
+        let mut successors = vec![Vec::new(); self.nodes.len()];
+        for edge in &self.edges {
+            // Le corps d'une lambda ne s'execute pas a sa creation (C-11).
+            if let (EdgeKind::Resolved(resolution), Some(to)) = (edge.kind, edge.to) {
+                if resolution != Resolution::Lambda {
+                    successors[edge.from].push(to);
+                }
+            }
+        }
+        let mut reached = vec![false; self.nodes.len()];
+        let mut stack = vec![0];
+        while let Some(id) = stack.pop() {
+            if !std::mem::replace(&mut reached[id], true) {
+                stack.extend_from_slice(&successors[id]);
+            }
+        }
+        // Une classe demandee peut encore lever ces deux motifs au tour suivant.
+        let pending = classes.has_requests();
+        self.edges.iter().any(|edge| {
+            let EdgeKind::VirtualUnresolved(reason) = edge.kind else {
+                return false;
+            };
+            reached[edge.from]
+                && match reason {
+                    // Une concatenation de chaines est sans effet pour C-11.
+                    Unresolved::Dynamic => false,
+                    Unresolved::UnknownClass | Unresolved::Initializer => !pending,
+                    _ => true,
+                }
+        })
+    }
+
+    /// Renonce aux initialiseurs restants, et le dit sur la racine.
+    fn skip_initializers(&mut self) {
+        self.initializers_unexplored = true;
+        self.push_unresolved(0, None, None, Unresolved::UnexploredInitializer);
     }
 
     fn add_node(&mut self, method: MethodRef, depth: u32) -> usize {
@@ -373,22 +483,17 @@ impl CallGraph {
         }
     }
 
-    /// Aretes vers les initialiseurs statiques que le noeud `from` peut declencher ;
-    /// `None` pour une classe illisible. Elles n'ont pas de position : ce ne sont pas des
-    /// sites d'appel.
+    /// Aretes vers les initialiseurs statiques que le noeud `from` peut declencher. Elles
+    /// n'ont pas de position : ce ne sont pas des sites d'appel.
     fn add_initializers(
         &mut self,
         from: usize,
-        initializers: Vec<Option<MethodRef>>,
+        initializers: Vec<MethodRef>,
         depth: u32,
         limits: Limits,
         queue: &mut VecDeque<usize>,
     ) {
-        for initializer in initializers {
-            let Some(target) = initializer else {
-                self.push_unresolved(from, None, None, Unresolved::Initializer);
-                continue;
-            };
+        for target in initializers {
             let to = match self.by_method.get(&target) {
                 Some(&known) => known,
                 // Graphe tronque : l'unite entiere est alors inconnue.
@@ -476,6 +581,13 @@ impl CallGraph {
     #[must_use]
     pub fn truncated(&self) -> bool {
         self.truncated
+    }
+
+    /// `true` si des initialiseurs declenchables n'ont pas ete explores (ADR-114) :
+    /// leurs verrous, variables de fil et effets sont a tenir pour possibles.
+    #[must_use]
+    pub fn initializers_unexplored(&self) -> bool {
+        self.initializers_unexplored
     }
 
     /// `true` si un appel reflexif a ete rencontre.

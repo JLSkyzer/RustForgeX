@@ -102,6 +102,8 @@ pub struct Report {
     pub graph_resolved: u64,
     /// Graphes arretes par une borne.
     pub truncated_graphs: u64,
+    /// Graphes dont des initialiseurs n'ont pas ete explores (ADR-114).
+    pub unexplored_initializer_graphs: u64,
     /// Motifs des sites non resolus des methodes de reference.
     pub reference_unresolved_by_reason: BTreeMap<String, u64>,
     /// Lignes ecrites pour l'oracle : sites resolus de tous les graphes.
@@ -137,6 +139,9 @@ pub fn run(corpus: &Corpus, roots: &[MethodRef]) -> (Report, String) {
         let graph = build_like_the_game(&mut index, corpus, root);
         if graph.truncated() {
             report.truncated_graphs += 1;
+        }
+        if graph.initializers_unexplored() {
+            report.unexplored_initializer_graphs += 1;
         }
         for site in sites(&graph) {
             if &site.from == root {
@@ -243,7 +248,8 @@ fn sites(graph: &CallGraph) -> Vec<Site> {
 fn unresolved_reasons(graph: &CallGraph, root: &MethodRef) -> BTreeMap<String, u64> {
     let mut reasons = BTreeMap::new();
     for edge in graph.edges() {
-        if graph.nodes()[edge.from].method != *root {
+        // Une arete sans position n'est pas un site d'appel.
+        if graph.nodes()[edge.from].method != *root || edge.offset.is_none() {
             continue;
         }
         if let EdgeKind::VirtualUnresolved(reason) = edge.kind {

@@ -203,9 +203,12 @@ pub fn thread_facts(
     determinism: Option<&DeterminismFacts>,
 ) -> ThreadFacts {
     let incomplete = effects.causes.any();
-    let mut synchronized = false;
-    let mut locks = false;
-    let mut thread_locals = effects.reads.domains.contains(Domain::ThreadLocals)
+    // Un initialiseur non explore peut tout prendre (ADR-114).
+    let unexplored = graph.initializers_unexplored();
+    let mut synchronized = unexplored;
+    let mut locks = unexplored;
+    let mut thread_locals = unexplored
+        || effects.reads.domains.contains(Domain::ThreadLocals)
         || effects.writes.domains.contains(Domain::ThreadLocals);
     let mut touches = incomplete;
 

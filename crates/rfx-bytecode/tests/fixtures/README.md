@@ -91,6 +91,9 @@ dans un objet rendu ; `Confinement`, des champs privés écrits sans le bon verr
 s'appuie sur `src/stubs/java/lang/Throwable.java`, un **bouchon écrit pour ce projet**
 dont le constructeur ne publie pas `this` ; aucun code du JDK n'y est repris.
 
+`Skips` sert à l’ADR-114 : des initialiseurs qu’une unité déjà inconnue n’explore pas, et
+qu’une unité connue garde (`rfx-analyzer/tests/initializers.rs`).
+
 `corpus` est le corpus annoté de C-11 (T-204, ADR-071) : 150 méthodes en sept familles,
 chacune portant sa vérité (`@W.<Domaine>`, les domaines qu'elle écrit réellement). Les
 classes de `src/net/minecraft/...` sont des **bouchons de quelques lignes écrits pour ce
