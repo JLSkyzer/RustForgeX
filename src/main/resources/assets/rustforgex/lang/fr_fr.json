@@ -1,5 +1,5 @@
 {
-  "rustforgex.status.title": "RUSTFORGE-X — jalon M1 (observation)",
+  "rustforgex.status.title": "RUSTFORGE-X — observation",
   "rustforgex.status.state": "État        : %s",
   "rustforgex.status.mode": "Mode        : %s",
   "rustforgex.status.startup": "Démarrage   : %s ms",

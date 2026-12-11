@@ -1,5 +1,5 @@
 {
-  "rustforgex.status.title": "RUSTFORGE-X — milestone M1 (observation)",
+  "rustforgex.status.title": "RUSTFORGE-X — observation",
   "rustforgex.status.state": "State       : %s",
   "rustforgex.status.mode": "Mode        : %s",
   "rustforgex.status.startup": "Startup     : %s ms",

@@ -1691,5 +1691,5 @@ Résultats : `rfx-essai/resultats/2026-12-10_23-31-43-deux-mondes/`. Une seule e
 - [ ] Accroches au-delà du délai : 4 au premier rapport, 22 au second (pire 3,35 ms, surtout
   l'accroche de fin, surtout hors processeur). Durée moyenne de fin de tick stable. Cause non
   établie.
-- [ ] `/rfx status` affiche encore « milestone M1 ».
+- [x] `/rfx status` n'affiche plus de numéro de jalon dans son titre (il disait M1).
 
