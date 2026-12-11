@@ -161,6 +161,7 @@ impl Runtime {
             budget.release(Pool::Runtime, arena_bytes);
         }
         let worker_panics = Arc::new(AtomicU64::new(0));
+        db.count_panics(Arc::clone(&worker_panics));
         if let Some(pool) = &pool {
             db.use_executor(Arc::new(SchedulerExecutor::counting(
                 pool,
@@ -2068,6 +2069,35 @@ mod tests {
         )
         .expect("soumise");
         assert!(receiver.recv_timeout(Duration::from_secs(30)).is_ok());
+    }
+
+    /// ADR-110, R-523 : sans ordonnanceur, la base ecrit sur un fil dedie ; ses panics
+    /// sont comptees et imputees a la base comme celles des workers.
+    #[test]
+    fn panics_of_the_dedicated_database_thread_are_counted() {
+        let mut rt = Runtime::new(RuntimeConfig::default());
+        let executor = rt.db.fallback_executor().expect("fil");
+        for _ in 0..3 {
+            assert!(executor
+                .execute(Box::new(|_: &dyn rfx_cache::Fork| panic!(
+                    "panic volontaire du fil dedie"
+                )))
+                .is_ok());
+        }
+        // Un dernier travail, execute apres les trois : le fil les a finis.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        assert!(executor
+            .execute(Box::new(move |_: &dyn rfx_cache::Fork| {
+                let _ = sender.send(());
+            }))
+            .is_ok());
+        assert!(receiver.recv_timeout(Duration::from_secs(30)).is_ok());
+        rt.absorb_worker_panics(Instant::now());
+        assert!(
+            rt.is_disabled(Subsystem::Database),
+            "{:?}",
+            rt.status().subsystems
+        );
     }
 
     /// Une base coupee ne note plus rien et n'ecrit plus, fermeture comprise : le

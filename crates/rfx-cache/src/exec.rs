@@ -9,8 +9,9 @@
 //! le confie, car ce fil tient le verrou que le tick partage.
 
 use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Sous-travaux d'un travail, et leur attente.
 pub trait Fork {
@@ -66,6 +67,16 @@ impl ThreadExecutor {
     ///
     /// L'erreur du systeme si le fil ne peut pas etre cree.
     pub fn start(name: &str) -> io::Result<Self> {
+        Self::counting(name, Arc::default())
+    }
+
+    /// Comme [`ThreadExecutor::start`], en comptant dans `panics` les travaux qui ont
+    /// panique, pour que le runtime les impute (R-523, ADR-110).
+    ///
+    /// # Errors
+    ///
+    /// Celles de [`ThreadExecutor::start`].
+    pub fn counting(name: &str, panics: Arc<AtomicU64>) -> io::Result<Self> {
         let (sender, receiver) = mpsc::channel::<Work>();
         std::thread::Builder::new()
             .name(name.to_owned())
@@ -73,9 +84,12 @@ impl ThreadExecutor {
                 for work in receiver {
                     // Un travail qui panique ne fait pas taire le fil : les suivants
                     // s'executent (R-692 : la base continue).
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         work(&InlineFork);
                     }));
+                    if outcome.is_err() {
+                        panics.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
             })?;
         Ok(Self {

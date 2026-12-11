@@ -21,6 +21,7 @@
 //! plus `max_workloads`, puis confiees au premier lot.
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -126,9 +127,25 @@ pub struct DbLink {
     open_failures: u64,
     /// Ou s'execute la base : l'ordonnanceur (ADR-061), a defaut un fil dedie.
     executor: Option<Arc<dyn Executor>>,
+    /// Panics du fil dedie, a imputer par le runtime (R-523, ADR-110).
+    panics: Arc<AtomicU64>,
 }
 
 impl DbLink {
+    /// Executeur de secours, quand l'ordonnanceur n'a pas demarre.
+    pub(crate) fn fallback_executor(&self) -> std::io::Result<Arc<dyn Executor>> {
+        Ok(Arc::new(rfx_cache::ThreadExecutor::counting(
+            rfx_cache::service::THREAD_NAME,
+            Arc::clone(&self.panics),
+        )?))
+    }
+
+    /// Compte dans `panics` les travaux en panic du fil dedie. A donner avant
+    /// l'ouverture.
+    pub fn count_panics(&mut self, panics: Arc<AtomicU64>) {
+        self.panics = panics;
+    }
+
     /// Fait executer la base par `executor` plutot que par un fil dedie (ADR-061). A
     /// donner avant l'ouverture.
     pub fn use_executor(&mut self, executor: Arc<dyn Executor>) {
@@ -153,6 +170,7 @@ impl DbLink {
             pending_dropped: 0,
             open_failures: 0,
             executor: None,
+            panics: Arc::default(),
         }
     }
 
@@ -236,14 +254,12 @@ impl DbLink {
             max_entries: self.max_entries,
             max_bytes,
         };
-        let started = match &self.executor {
-            Some(executor) => Ok(DbService::start_on(
-                Arc::new(StdFileSystem),
-                config,
-                Arc::clone(executor),
-            )),
-            None => DbService::start(Arc::new(StdFileSystem), config),
+        let executor = match &self.executor {
+            Some(executor) => Ok(Arc::clone(executor)),
+            None => self.fallback_executor(),
         };
+        let started =
+            executor.map(|executor| DbService::start_on(Arc::new(StdFileSystem), config, executor));
         match started {
             Ok(service) => {
                 self.environment = environment;
