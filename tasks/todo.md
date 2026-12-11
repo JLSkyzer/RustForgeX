@@ -1735,3 +1735,10 @@ Une exécution, d'autres sessions chargeaient le PC : durées indicatives.
 - [ ] Pire prise par la publication 0,81 ms, par la base 0,75 ms : sous 1 ms, au-dessus de 500 µs.
 - [ ] 2 364 enregistrements de sonde écartés au chargement du monde, reproduit.
 
+## Reprise de la lecture vue en jeu (2026-12-11, 07 h 27 puis 08 h 29, ADR-111)
+Deux sessions courtes sur la copie, cache vidé avant la première ; durées indicatives.
+- [x] Première session quittée avant la fin : 116 184 classes gardées (`hierarchy.bin.part`).
+- [x] Seconde session : « lecture reprise », ces classes ne sont pas relues ; hiérarchie de
+  173 139 classes transmise en 178 s (919 s sans reprise, autre exécution), puis `.part` remplacé
+  par `hierarchy.bin`.
+
