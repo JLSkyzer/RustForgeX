@@ -1,5 +1,13 @@
 # TODO — RUSTFORGE-X
 
+> **PROJET ABANDONNÉ — décision de Killian, 2026-12-11.** Ne plus rien développer, mesurer ni
+> lancer sans une nouvelle demande de sa part. Raison : l'accélération visée n'est pas
+> démontrée, et les mesures ne justifient pas de continuer (aucun noyau candidat sur le
+> modpack ; sur le seul calcul comparé, la recherche de biome, l'essentiel de l'écart avec le
+> jeu s'obtient en restant en Java :
+> `docs/verifications/generation-monde-jfr-2026-12-04.md`). Le rendu n'a pas été mesuré.
+> La suite de ce fichier est l'état au moment de l'arrêt.
+
 **Jalon courant : M4 (Exécution sûre).** M0 est livré. M1, M2 et M3 sont clos avec
 réserves (ADR-042, ADR-065, ADR-072) : ce qui reste à reprendre y est listé, avec le
 jalon avant lequel le faire.
