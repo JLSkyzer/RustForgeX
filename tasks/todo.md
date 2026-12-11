@@ -1707,3 +1707,18 @@ Résultats : `rfx-essai/resultats/2026-12-10_23-31-43-deux-mondes/`. Une seule e
 - [ ] Empreinte recalculée entière à chaque lancement (112 s) : gardée telle quelle, la raccourcir
   affaiblirait ADR-100. Décision de Killian s'il le souhaite.
 - [ ] M4 : analyse désactivée -> décisions appliquées à `JAVA_ONLY` (rien n'est appliqué à ce jalon).
+
+## Essai de contrôle du 2026-12-11, 05 h 05 (copie, `2026-12-11_05-04-52-deux-mondes`)
+Une exécution ; une autre session pouvait tourner en parallèle : durées indicatives.
+- [x] Classes de Forge sondées sur le client (`FarmlandWaterManager`, `CreativeModeTabRegistry`…),
+  jeu démarré et monde chargé sans erreur de chargement ; cibles 105 429 → 106 533.
+- [x] Monde 1 : pire prise du verrou par la base 43,3 ms → 0,14 ms, par le rapport 5,3 ms → 0,19 ms ;
+  accroches au-delà du délai 4 → 1, pire 1,91 ms → 0,70 ms. Comparaison d'une exécution à une autre.
+- [ ] 2 357 enregistrements de sonde écartés sur le thread serveur au chargement du monde (0 aux
+  essais précédents) : budget de vidages d'un tick dépassé, une fois. À suivre.
+- [ ] Plantage Embeddium dans le second monde malgré `use_advanced_staging_buffers = false`
+  (`Handle is not valid`) : le contournement n'est pas fiable. Mesures du second monde non refaites.
+- [ ] L'analyse n'a toujours pas fini sur cette session (empreinte en 59 s) : point de reprise et
+  coût des initialiseurs à vérifier sur une session plus longue.
+- [ ] Serveur dédié avec les classes de Forge sondées : en file.
+
