@@ -24,7 +24,7 @@ Référence : cahier des charges, PARTIE 19.
 | Fichier de configuration | valeurs validées contre un schéma typé et borné ; une valeur invalide est rejetée et remplacée par le défaut |
 | Binaire natif embarqué | condensé SHA-256 vérifié **avant** tout chargement ; un binaire substitué est refusé et le runtime passe en `DISABLED` |
 | Données franchissant la frontière FFI | pointeurs nuls, longueurs aberrantes et handles inconnus rejetés avant tout usage ; les tampons sont bornés |
-| Cache de la hiérarchie (`cache/hierarchy.bin`) | lu sous une taille bornée ; repris seulement si sa somme SHA-256 et l'empreinte de tout le contenu chargé concordent (ADR-100). La somme détecte un fichier abîmé, elle n'authentifie rien : qui peut écrire dans le répertoire du jeu peut déjà remplacer un mod |
+| Cache de la hiérarchie (`cache/hierarchy.bin`) | lu sous une taille bornée ; repris seulement si sa somme SHA-256 et l'empreinte de tout le contenu chargé concordent (ADR-100). La somme détecte un fichier abîmé, elle n'authentifie rien : qui peut écrire dans le répertoire du jeu peut déjà remplacer un mod. Même contrôle pour le point de reprise `cache/hierarchy.bin.part` (ADR-111) |
 | Panics du code natif | capturées à chaque point d'entrée, comptées, et le runtime s'arrête de lui-même au-delà de 10 panics en 60 secondes |
 
 ### Vérification du binaire natif

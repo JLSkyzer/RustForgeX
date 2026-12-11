@@ -107,7 +107,11 @@ manquent. Le message nomme la cause. La plus fréquente : un service de transfor
 l'analyse ne connaît pas, apporté par un autre mod ([`COMPATIBILITY.md`](COMPATIBILITY.md)).
 
 La lecture des classes d'un gros modpack prend plusieurs minutes, faite en arrière-plan dans
-le budget `analysis.cpu_budget_pct` : une session courte peut finir avant elle.
+le budget `analysis.cpu_budget_pct` : une session courte peut finir avant elle. Elle est alors
+reprise au lancement suivant (« lecture reprise d'un lancement interrompu »), tant qu'aucun
+fichier chargé n'a changé et que `cache.enabled` est actif (ADR-111). L'empreinte de
+l'installation, elle, est recalculée à chaque lancement : des sessions plus courtes qu'elle
+n'avancent pas.
 
 ### La hiérarchie des classes est relue à chaque lancement
 
@@ -120,6 +124,8 @@ mod, de Java ou de RUSTFORGE-X suffit à tout relire. Autres causes, dites au jo
 | « la hiérarchie ne sera pas gardée d'un lancement à l'autre (…) » | un module dont les fichiers ne peuvent pas être désignés avec certitude ; il est nommé | aucune ; le signaler si cela vient d'une mise à jour de Forge |
 | « le cache de la hiérarchie est abîmé » | fichier tronqué ou altéré ; il est effacé | aucune ; s'il revient à chaque lancement, vérifier le disque |
 | « la hiérarchie n'a pas pu être gardée (…) » | écriture refusée | vérifier les droits sur `rustforgex/cache/` |
+| « le point de reprise de la lecture est abîmé » | fichier tronqué ou altéré ; il est effacé | aucune |
+| « le point de reprise n'a pas pu être gardé (…) » | écriture refusée ; une lecture interrompue sera recommencée | vérifier les droits sur `rustforgex/cache/` |
 
 Pour forcer une relecture, supprimer le fichier, ou mettre `cache.enabled = false`.
 

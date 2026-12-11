@@ -39,7 +39,9 @@ import java.util.function.Supplier;
  *       Une cible de mixin, d'access transformer ou de coremod est déclarée absente :
  *       son bytecode final nous échappe. Les cibles de mixin sont relevées pendant la
  *       déclaration, dans toutes les classes ({@link MixinTargets}) ; une classe mixin
- *       illisible rend l'ensemble incertain, et aucun pas n'est alors demandé ;</li>
+ *       illisible rend l'ensemble incertain, et aucun pas n'est alors demandé. Une
+ *       lecture interrompue garde un point de reprise, d'où repart le lancement suivant
+ *       sous la même empreinte (ADR-111) ;</li>
  *   <li>rien à faire : attendre que des unités deviennent chaudes.</li>
  * </ol>
  *
@@ -58,6 +60,9 @@ public final class CallGraphLink {
 
     /** Classes par lot de hiérarchie. */
     static final int HIERARCHY_BATCH = 4_096;
+
+    /** Classes lues entre deux points de reprise, au moins (ADR-111). */
+    static final int CHECKPOINT_CLASSES = 2 * HIERARCHY_BATCH;
 
     /**
      * Entrée de hiérarchie qui n'est pas une classe : elle dit au natif que des classes
@@ -104,6 +109,8 @@ public final class CallGraphLink {
     private volatile long cacheHits;
     private volatile long cacheMisses;
     private volatile long cacheCorrupt;
+    /** Classes que le point de reprise gardé couvre ; 0 : aucun. */
+    private volatile long kept;
     /** Taille du fichier qui sert ou qui vient d'être écrit ; 0 : aucun. */
     private volatile long cacheBytes;
     private volatile long declared;
@@ -241,7 +248,8 @@ public final class CallGraphLink {
             Thread.currentThread().interrupt();
             if (!hierarchyReady) {
                 LOGGER.info("Graphe d'appel : arrêt avant la fin de la lecture ({} classes "
-                        + "déclarées) ; aucun graphe construit.", declared);
+                        + "déclarées, dont {} gardées pour le prochain lancement) ; aucun "
+                        + "graphe construit.", declared, kept);
             }
         } catch (IOException | RuntimeException | LinkageError e) {
             running = false;
@@ -340,8 +348,16 @@ public final class CallGraphLink {
             }
             mixinTargets = cached.mixinTargets();
         } else {
-            HierarchySender sender = new HierarchySender(Set.copyOf(excluded), key != null);
-            boolean complete = library.forEachClass(sender);
+            HierarchySender sender = new HierarchySender(Set.copyOf(excluded), key);
+            HierarchyCache.Partial partial = key == null ? null : lookupPartial(key);
+            int done = 0;
+            if (partial != null) {
+                if (!sender.resume(partial)) {
+                    return false;
+                }
+                done = partial.parts();
+            }
+            boolean complete = library.forEachClass(done, sender);
             if (sender.interrupted || Thread.currentThread().isInterrupted()) {
                 throw new InterruptedException();
             }
@@ -353,8 +369,7 @@ public final class CallGraphLink {
             }
             mixinTargets = sender.mixinTargets;
             if (key != null) {
-                scanned = new HierarchyCache.Scan(sender.sent, unreadable, definers,
-                        List.copyOf(definerNames), mixinTargets);
+                scanned = sender.scan();
             }
         }
         excluded.addAll(mixinTargets);
@@ -365,8 +380,8 @@ public final class CallGraphLink {
                     unreadableMixins);
             return false;
         }
-        if (scanned != null) {
-            keep(key, scanned);
+        if (scanned != null && keep(key, scanned)) {
+            delete(partialFile());
         }
         if (definers > 0) {
             // Monde ouvert (ADR-077, qui remplace sur ce point le refus d'ADR-059) : la
@@ -420,19 +435,10 @@ public final class CallGraphLink {
 
     /** Retransmet au natif ce qu'une lecture précédente du même contenu avait transmis. */
     private boolean replay(HierarchyCache.Scan scan) throws InterruptedException {
-        long since = System.nanoTime();
-        for (HierarchyCache.Batch batch : scan.batches()) {
-            int code = bridge.analysisHierarchy(handle, batch.cbor());
-            if (code < 0) {
-                reject(code);
-                refusedByNative();
-                forget();
-                cacheMisses++;
-                return false;
-            }
-            declared += batch.classes();
-            pace(System.nanoTime() - since);
-            since = System.nanoTime();
+        if (!send(scan.batches())) {
+            delete(cacheFile);
+            cacheMisses++;
+            return false;
         }
         unreadable = scan.unreadable();
         definers = scan.definers();
@@ -443,6 +449,43 @@ public final class CallGraphLink {
         LOGGER.info("Graphe d'appel : hiérarchie reprise du cache, aucune archive n'a changé ; "
                 + "les classes ne sont pas relues.");
         return true;
+    }
+
+    /** Retransmet des lots gardés ; {@code false} si le natif en refuse un. */
+    private boolean send(List<HierarchyCache.Batch> batches) throws InterruptedException {
+        long since = System.nanoTime();
+        for (HierarchyCache.Batch batch : batches) {
+            int code = bridge.analysisHierarchy(handle, batch.cbor());
+            if (code < 0) {
+                reject(code);
+                refusedByNative();
+                return false;
+            }
+            declared += batch.classes();
+            pace(System.nanoTime() - since);
+            since = System.nanoTime();
+        }
+        return true;
+    }
+
+    /** Le point de reprise vit à côté du cache, sous un autre nom (ADR-111). */
+    private Path partialFile() {
+        return cacheFile.resolveSibling(cacheFile.getFileName() + ".part");
+    }
+
+    /**
+     * @return le point de reprise gardé sous cette empreinte, ou {@code null}. Abîmé, il est
+     *     compté et effacé (R-542) ; d'un autre contenu, il sera remplacé
+     */
+    private HierarchyCache.Partial lookupPartial(byte[] key) {
+        HierarchyCache.PartialLookup found = HierarchyCache.readPartial(partialFile(), key);
+        if (found.outcome() == HierarchyCache.Outcome.CORRUPT) {
+            cacheCorrupt++;
+            LOGGER.warn("Graphe d'appel : le point de reprise de la lecture est abîmé ; il est "
+                    + "effacé et les classes sont relues. Le jeu tourne normalement.");
+            delete(partialFile());
+        }
+        return found.partial();
     }
 
     /**
@@ -459,7 +502,7 @@ public final class CallGraphLink {
             cacheCorrupt++;
             LOGGER.warn("Graphe d'appel : le cache de la hiérarchie est abîmé ; il est effacé "
                     + "et les classes sont relues. Le jeu tourne normalement.");
-            forget();
+            delete(cacheFile);
         }
         return null;
     }
@@ -472,20 +515,22 @@ public final class CallGraphLink {
         }
     }
 
-    private void keep(byte[] key, HierarchyCache.Scan scan) {
+    private boolean keep(byte[] key, HierarchyCache.Scan scan) {
         try {
             HierarchyCache.write(cacheFile, key, scan);
             cacheBytes = size();
+            return true;
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Graphe d'appel : la hiérarchie n'a pas pu être gardée ({}). Elle "
                     + "sera relue au prochain lancement ; le jeu tourne normalement.",
                     e.toString());
+            return false;
         }
     }
 
-    private void forget() {
+    private void delete(Path file) {
         try {
-            Files.deleteIfExists(cacheFile);
+            Files.deleteIfExists(file);
         } catch (IOException e) {
             LOGGER.debug("Cache de hiérarchie impossible à effacer", e);
         }
@@ -501,15 +546,43 @@ public final class CallGraphLink {
         private boolean interrupted;
         /** Les lots transmis, gardés seulement s'ils doivent être mis en cache. */
         private final List<HierarchyCache.Batch> sent = new ArrayList<>();
-        private final boolean record;
+        /** L'empreinte sous laquelle garder la lecture ; {@code null} : rien n'est gardé. */
+        private final byte[] key;
+        /** Classes lues depuis le dernier point de reprise. */
+        private int sinceCheckpoint;
+        private boolean checkpointFailed;
 
-        HierarchySender(Set<String> transformed, boolean record) {
+        HierarchySender(Set<String> transformed, byte[] key) {
             this.transformed = transformed;
-            this.record = record;
+            this.key = key;
+        }
+
+        /** Reprend une lecture interrompue : ses lots repartent au natif, sans relecture. */
+        boolean resume(HierarchyCache.Partial partial) throws InterruptedException {
+            HierarchyCache.Scan scan = partial.scan();
+            if (!send(scan.batches())) {
+                delete(partialFile());
+                return false;
+            }
+            sent.addAll(scan.batches());
+            mixinTargets.addAll(scan.mixinTargets());
+            unreadable = scan.unreadable();
+            definers = scan.definers();
+            definerNames.addAll(scan.definerNames());
+            kept = declared;
+            LOGGER.info("Graphe d'appel : lecture reprise d'un lancement interrompu ; {} "
+                    + "classes déjà lues ne sont pas relues.", declared);
+            return true;
+        }
+
+        HierarchyCache.Scan scan() {
+            return new HierarchyCache.Scan(sent, unreadable, definers,
+                    List.copyOf(definerNames), mixinTargets);
         }
 
         @Override
         public boolean accept(byte[] bytes, boolean gameLayer) {
+            sinceCheckpoint++;
             if (MixinTargets.collect(bytes, mixinTargets) == MixinTargets.Outcome.UNREADABLE) {
                 unreadableMixins++;
             }
@@ -531,9 +604,41 @@ public final class CallGraphLink {
             if (batch.size() < HIERARCHY_BATCH) {
                 return !Thread.currentThread().isInterrupted();
             }
+            return flush() && breathe();
+        }
+
+        /**
+         * Garde ce qui vient d'être lu. Rien après un mixin illisible : ses cibles sont
+         * inconnues, la lecture suivante doit le retrouver.
+         */
+        @Override
+        public boolean partDone(int parts) {
+            if (key == null || checkpointFailed || unreadableMixins > 0
+                    || sinceCheckpoint < CHECKPOINT_CLASSES) {
+                return !Thread.currentThread().isInterrupted();
+            }
             if (!flush()) {
                 return false;
             }
+            try {
+                HierarchyCache.writePartial(partialFile(), key,
+                        new HierarchyCache.Partial(parts, scan()));
+                kept = declared;
+                sinceCheckpoint = 0;
+            } catch (IOException | RuntimeException e) {
+                // Une interruption pendant l'écriture n'est pas une panne du disque.
+                if (!Thread.currentThread().isInterrupted()) {
+                    checkpointFailed = true;
+                    LOGGER.warn("Graphe d'appel : le point de reprise n'a pas pu être gardé "
+                            + "({}). Une lecture interrompue sera recommencée ; le jeu tourne "
+                            + "normalement.", e.toString());
+                }
+            }
+            return breathe();
+        }
+
+        /** La pause de budget ; {@code false} si le fil doit s'arrêter. */
+        private boolean breathe() {
             try {
                 pace(System.nanoTime() - since);
             } catch (InterruptedException e) {
@@ -555,7 +660,7 @@ public final class CallGraphLink {
                 refused = true;
                 return false;
             }
-            if (record) {
+            if (key != null) {
                 sent.add(new HierarchyCache.Batch(batch.size(), encoded));
             }
             declared += batch.size();

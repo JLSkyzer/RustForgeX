@@ -59,7 +59,7 @@ java -Drustforgex.general.enabled=false -jar ...
 
 | Clé | Type | Défaut | Plage | Redémarrage | Effet |
 |---|---|---|---|---|---|
-| `cache.enabled` | booléen | `true` | `true` / `false` | oui | Base des unités de travail, `<gameDir>/rustforgex/cache/workload.db` : relue au lancement en arrière-plan, écrite hors du tick toutes les cinq minutes et à l'arrêt. À `false`, elle n'est ni lue ni écrite, et aucun fil n'est créé. Gouverne aussi `cache/hierarchy.bin` : la hiérarchie des classes du graphe d'appel, reprise au lancement suivant tant qu'aucune archive n'a changé d'un octet (ADR-100) ; à `false`, tout est relu à chaque lancement. |
+| `cache.enabled` | booléen | `true` | `true` / `false` | oui | Base des unités de travail, `<gameDir>/rustforgex/cache/workload.db` : relue au lancement en arrière-plan, écrite hors du tick toutes les cinq minutes et à l'arrêt. À `false`, elle n'est ni lue ni écrite, et aucun fil n'est créé. Gouverne aussi `cache/hierarchy.bin` : la hiérarchie des classes du graphe d'appel, reprise au lancement suivant tant qu'aucune archive n'a changé d'un octet (ADR-100), et `cache/hierarchy.bin.part`, le point de reprise d'une lecture interrompue (ADR-111) ; à `false`, tout est relu à chaque lancement. |
 | `cache.max_memory_mb` | entier | `128` | `8` .. `4096` | oui | Mémoire estimée de la base, en mébioctets. Elle est comptée aussi dans `memory.max_native_mb`, et bornée par ce qu'il en reste. Au-delà, les unités les plus froides sont évincées (R-362). Mesuré : 46,6 Mio pour 20 000 unités dans le pire cas (ADR-048). |
 
 La base est jetée en entier, puis reconstruite en jouant, dès que l'environnement

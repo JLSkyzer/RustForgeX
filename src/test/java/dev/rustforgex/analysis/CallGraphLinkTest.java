@@ -43,6 +43,12 @@ class CallGraphLinkTest {
         /** Empreinte du contenu ; {@code null} pour une installation qui n'en a pas. */
         byte[] key;
         int walks;
+        /** Classes par partie ; 0 : une bibliothèque sans découpage. */
+        int partSize;
+        /** Rang de la classe à laquelle le fil est interrompu ; -1 : jamais. */
+        int interruptAt = -1;
+        /** Classes rendues au dernier parcours. */
+        int visited;
 
         @Override
         public byte[] contentKey(Pacer pacer) throws IOException, InterruptedException {
@@ -63,13 +69,31 @@ class CallGraphLinkTest {
 
         @Override
         public boolean forEachClass(ClassSink sink) throws IOException {
-            int index = 0;
+            return forEachClass(0, sink);
+        }
+
+        @Override
+        public boolean forEachClass(int firstPart, ClassSink sink) throws IOException {
+            int index = -1;
             walks++;
+            visited = 0;
             for (Map.Entry<String, byte[]> entry : classes.entrySet()) {
-                if (failMidway && index++ == classes.size() / 2) {
+                index++;
+                if (partSize > 0 && index / partSize < firstPart) {
+                    continue;
+                }
+                if (failMidway && index == classes.size() / 2) {
                     throw new IOException("archive illisible");
                 }
+                if (index == interruptAt) {
+                    Thread.currentThread().interrupt();
+                }
+                visited++;
                 if (!sink.accept(entry.getValue(), !platform.contains(entry.getKey()))) {
+                    return false;
+                }
+                if (partSize > 0 && ((index + 1) % partSize == 0 || index + 1 == classes.size())
+                        && !sink.partDone(index / partSize + 1)) {
                     return false;
                 }
             }
@@ -412,6 +436,179 @@ class CallGraphLinkTest {
         assertEquals(List.of(-1000), errors);
         assertFalse(java.nio.file.Files.exists(cache));
         assertCache(link, 0, 1, 0);
+    }
+
+    /** Une installation découpée, plus grande que plusieurs points de reprise (ADR-111). */
+    private static MemoryLibrary parted() {
+        return parted(2);
+    }
+
+    private static MemoryLibrary parted(int checkpoints) {
+        MemoryLibrary library = new MemoryLibrary();
+        // Dans la première partie : ce qu'une reprise ne relira pas et doit donc retenir.
+        library.add("m/Mixin", TestClasses.mixin("m/Mixin", List.of("p/C1"), List.of()));
+        library.add("p/D", TestClasses.definer("p/D"));
+        library.add("garbage", "pas une classe".getBytes(StandardCharsets.UTF_8));
+        for (int index = 0; index < checkpoints * CallGraphLink.CHECKPOINT_CLASSES + 100;
+                index++) {
+            library.plain("p/C" + index);
+        }
+        library.partSize = CallGraphLink.HIERARCHY_BATCH - 96;
+        library.key = new byte[32];
+        return library;
+    }
+
+    private static List<Object> names(RecordingBridge bridge) {
+        return bridge.batches.stream().<Object>flatMap(List::stream)
+                .map(entry -> (Object) ((List<?>) entry).get(0))
+                .toList();
+    }
+
+    /** Lit jusqu'à l'interruption, au rang donné. */
+    private static CallGraphLink interrupted(MemoryLibrary library, java.nio.file.Path cache,
+            int at) {
+        library.interruptAt = at;
+        CallGraphLink link =
+                caching(new RecordingBridge(), library, cache, new ArrayList<>());
+        assertThrows(InterruptedException.class,
+                () -> link.declareHierarchy(library, new HashSet<>()));
+        Thread.interrupted();
+        library.interruptAt = -1;
+        return link;
+    }
+
+    @Test
+    @DisplayName("ADR-111 : une lecture interrompue reprend où elle en était, sans rien perdre")
+    void anInterruptedScanResumes(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        java.nio.file.Path partial = temp.resolve("hierarchy.bin.part");
+        MemoryLibrary library = parted();
+
+        CallGraphLink first = interrupted(library, cache, CallGraphLink.CHECKPOINT_CLASSES + 5000);
+
+        assertFalse(first.hierarchyReady());
+        assertEquals(0, first.step(library, Set.of()), "aucun pas sur une hiérarchie partielle");
+        assertFalse(java.nio.file.Files.exists(cache), "le cache complet n'est pas écrit");
+        assertTrue(java.nio.file.Files.exists(partial), "un point de reprise est gardé");
+        assertFalse(HierarchyCache.read(partial, library.key).outcome()
+                        == HierarchyCache.Outcome.HIT,
+                "un point de reprise ne se lit pas comme une hiérarchie complète");
+
+        RecordingBridge bridge = new RecordingBridge();
+        CallGraphLink second = caching(bridge, library, cache, new ArrayList<>());
+        Set<String> excluded = new HashSet<>();
+        assertTrue(second.declareHierarchy(library, excluded));
+
+        assertTrue(library.visited <= library.classes.size() - CallGraphLink.CHECKPOINT_CLASSES,
+                "les parties gardées ne sont pas relues : " + library.visited);
+        assertTrue(second.hierarchyReady());
+        assertFalse(second.fromCache());
+
+        // La même chose qu'une lecture d'un seul tenant.
+        MemoryLibrary whole = parted();
+        RecordingBridge reference = new RecordingBridge();
+        CallGraphLink once = link(reference, whole, new ArrayList<>());
+        Set<String> expected = new HashSet<>();
+        assertTrue(once.declareHierarchy(whole, expected));
+        assertEquals(names(reference), names(bridge));
+        assertEquals(expected, excluded, "les cibles de mixin d'avant l'interruption");
+        assertEquals(once.declared(), second.declared());
+        assertEquals(once.unreadable(), second.unreadable());
+        assertEquals(once.definers(), second.definers());
+        assertTrue(second.openWorld());
+
+        assertTrue(java.nio.file.Files.exists(cache));
+        assertFalse(java.nio.file.Files.exists(partial), "remplacé par le cache complet");
+    }
+
+    @Test
+    @DisplayName("ADR-111 : deux interruptions de suite avancent toutes les deux")
+    void progressAccumulatesAcrossRuns(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        MemoryLibrary library = parted(4);
+        interrupted(library, cache, CallGraphLink.CHECKPOINT_CLASSES + 5000);
+        interrupted(library, cache, 3 * CallGraphLink.CHECKPOINT_CLASSES + 1500);
+        assertTrue(library.visited < 2 * CallGraphLink.CHECKPOINT_CLASSES,
+                "le deuxième lancement repart du premier point : " + library.visited);
+
+        RecordingBridge bridge = new RecordingBridge();
+        CallGraphLink link = caching(bridge, library, cache, new ArrayList<>());
+        assertTrue(link.declareHierarchy(library, new HashSet<>()));
+
+        assertTrue(library.visited <= library.classes.size()
+                - 2 * CallGraphLink.CHECKPOINT_CLASSES,
+                "le troisième repart du deuxième point : " + library.visited);
+        assertEquals(library.classes.size() - 1L, link.declared());
+        List<Object> sent = names(bridge).stream()
+                .filter(name -> !CallGraphLink.OPEN_WORLD_MARKER.equals(name))
+                .toList();
+        assertEquals(new HashSet<>(sent).size(), sent.size(), "aucune classe deux fois");
+    }
+
+    @Test
+    @DisplayName("ADR-111 : un contenu changé fait ignorer le point de reprise")
+    void aPartialScanOfAnotherContentIsIgnored(@TempDir java.nio.file.Path temp)
+            throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        MemoryLibrary library = parted();
+        interrupted(library, cache, CallGraphLink.CHECKPOINT_CLASSES + 5000);
+
+        library.key = new byte[32];
+        library.key[3] = 1;
+        CallGraphLink link = caching(new RecordingBridge(), library, cache, new ArrayList<>());
+        assertTrue(link.declareHierarchy(library, new HashSet<>()));
+
+        assertEquals(library.classes.size(), library.visited, "tout est relu");
+        assertEquals(library.classes.size() - 1L, link.declared());
+    }
+
+    @Test
+    @DisplayName("ADR-111 : un point de reprise abîmé est compté, effacé, et tout est relu")
+    void aCorruptPartialScanIsPurged(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        java.nio.file.Path partial = temp.resolve("hierarchy.bin.part");
+        java.nio.file.Files.write(partial, new byte[] {1, 2, 3});
+        MemoryLibrary library = parted();
+        library.partSize = 0;
+
+        CallGraphLink link = caching(new RecordingBridge(), library, cache, new ArrayList<>());
+        assertTrue(link.declareHierarchy(library, new HashSet<>()));
+
+        assertEquals(library.classes.size(), library.visited);
+        assertEquals(1, link.cacheCorrupt());
+        assertFalse(java.nio.file.Files.exists(partial));
+    }
+
+    @Test
+    @DisplayName("ADR-111 : un point de reprise refusé par le natif est effacé, aucun pas")
+    void aRefusedPartialScanIsDropped(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        MemoryLibrary library = parted();
+        interrupted(library, cache, CallGraphLink.CHECKPOINT_CLASSES + 5000);
+
+        RecordingBridge refusing = new RecordingBridge();
+        refusing.hierarchyReply = -1000;
+        CallGraphLink link = caching(refusing, library, cache, new ArrayList<>());
+
+        assertFalse(link.declareHierarchy(library, new HashSet<>()));
+        assertFalse(link.hierarchyReady());
+        assertFalse(java.nio.file.Files.exists(temp.resolve("hierarchy.bin.part")));
+    }
+
+    @Test
+    @DisplayName("ADR-111 : rien n'est gardé après un mixin illisible")
+    void noCheckpointPastAnUnreadableMixin(@TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path cache = temp.resolve("hierarchy.bin");
+        byte[] mixin = TestClasses.mixin("m/M", List.of("p/C1"), List.of());
+        MemoryLibrary library = new MemoryLibrary()
+                .add("m/M", Arrays.copyOf(mixin, mixin.length - 12));
+        parted().classes.forEach(library::add);
+        library.partSize = 4_000;
+        library.key = new byte[32];
+
+        interrupted(library, cache, CallGraphLink.CHECKPOINT_CLASSES + 5000);
+
+        assertFalse(java.nio.file.Files.exists(temp.resolve("hierarchy.bin.part")));
     }
 
     private static void assertCache(CallGraphLink link, long hits, long misses, long corrupt) {

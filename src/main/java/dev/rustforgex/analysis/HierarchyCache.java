@@ -27,6 +27,10 @@ import java.util.zip.GZIPOutputStream;
  * <p>Fichier : magie, version, empreinte du contenu de l'installation, longueur, charge
  * compressée, puis le SHA-256 de tout ce qui précède. Il n'est rendu que si chaque octet
  * est le bon et l'empreinte exacte (R-210, R-360) ; sinon il n'existe pas.
+ *
+ * <p>Un point de reprise (ADR-111) a la même enveloppe sous une autre magie, et porte en
+ * plus le nombre de parties parcourues : il ne peut pas être lu comme une hiérarchie
+ * complète.
  */
 final class HierarchyCache {
 
@@ -52,6 +56,12 @@ final class HierarchyCache {
     /** Le résultat d'une consultation ; {@code scan} n'existe que pour {@link Outcome#HIT}. */
     record Lookup(Outcome outcome, Scan scan) { }
 
+    /** Une lecture interrompue : les {@code parts} premières parties, et ce qu'elles ont appris. */
+    record Partial(int parts, Scan scan) { }
+
+    /** La consultation d'un point de reprise ; {@code partial} n'existe que sur un succès. */
+    record PartialLookup(Outcome outcome, Partial partial) { }
+
     /** Taille de fichier lue au plus (R-362). */
     static final long MAX_FILE_BYTES = 64L << 20;
 
@@ -59,6 +69,7 @@ final class HierarchyCache {
     private static final int MAX_PAYLOAD_BYTES = 256 << 20;
 
     private static final int MAGIC = 0x52465848;
+    private static final int PARTIAL_MAGIC = 0x52465850;
     private static final int VERSION = 1;
     private static final int HASH = 32;
     private static final int HEADER = 4 + 4 + HASH + 4;
@@ -72,53 +83,93 @@ final class HierarchyCache {
     }
 
     static Lookup read(Path file, byte[] key, long maxBytes) {
+        Envelope envelope = open(file, key, maxBytes, MAGIC);
+        if (envelope.outcome() != Outcome.HIT) {
+            return miss(envelope.outcome());
+        }
+        try {
+            DataInputStream in =
+                    new DataInputStream(new ByteArrayInputStream(envelope.payload()));
+            return new Lookup(Outcome.HIT, decode(in));
+        } catch (IOException | RuntimeException e) {
+            return miss(Outcome.CORRUPT);
+        }
+    }
+
+    /** @return le point de reprise gardé sous cette empreinte, ou la raison de son absence */
+    static PartialLookup readPartial(Path file, byte[] key) {
+        Envelope envelope = open(file, key, MAX_FILE_BYTES, PARTIAL_MAGIC);
+        if (envelope.outcome() != Outcome.HIT) {
+            return new PartialLookup(envelope.outcome(), null);
+        }
+        try {
+            DataInputStream in =
+                    new DataInputStream(new ByteArrayInputStream(envelope.payload()));
+            int parts = in.readInt();
+            if (parts <= 0) {
+                return new PartialLookup(Outcome.CORRUPT, null);
+            }
+            return new PartialLookup(Outcome.HIT, new Partial(parts, decode(in)));
+        } catch (IOException | RuntimeException e) {
+            return new PartialLookup(Outcome.CORRUPT, null);
+        }
+    }
+
+    /** La charge d'un fichier dont l'enveloppe est bonne. */
+    private record Envelope(Outcome outcome, byte[] payload) { }
+
+    private static Envelope refused(Outcome outcome) {
+        return new Envelope(outcome, null);
+    }
+
+    private static Envelope open(Path file, byte[] key, long maxBytes, int magic) {
         byte[] all;
         try {
             if (!Files.isRegularFile(file)) {
-                return miss(Outcome.ABSENT);
+                return refused(Outcome.ABSENT);
             }
             if (Files.size(file) > maxBytes) {
-                return miss(Outcome.CORRUPT);
+                return refused(Outcome.CORRUPT);
             }
             all = Files.readAllBytes(file);
         } catch (IOException | RuntimeException e) {
             // Rien ne prouve que le fichier soit mauvais : il n'est pas effacé.
-            return miss(Outcome.ABSENT);
+            return refused(Outcome.ABSENT);
         }
         try {
             if (all.length < HEADER + HASH) {
-                return miss(Outcome.CORRUPT);
+                return refused(Outcome.CORRUPT);
             }
             int end = all.length - HASH;
             MessageDigest digest = sha256();
             digest.update(all, 0, end);
             if (!MessageDigest.isEqual(digest.digest(), Arrays.copyOfRange(all, end, all.length))) {
-                return miss(Outcome.CORRUPT);
+                return refused(Outcome.CORRUPT);
             }
             ByteBuffer header = ByteBuffer.wrap(all, 0, HEADER);
-            if (header.getInt() != MAGIC) {
-                return miss(Outcome.CORRUPT);
+            if (header.getInt() != magic) {
+                return refused(Outcome.CORRUPT);
             }
             if (header.getInt() != VERSION) {
-                return miss(Outcome.STALE);
+                return refused(Outcome.STALE);
             }
             byte[] stored = new byte[HASH];
             header.get(stored);
             if (!MessageDigest.isEqual(stored, key)) {
-                return miss(Outcome.STALE);
+                return refused(Outcome.STALE);
             }
             if (header.getInt() != end - HEADER) {
-                return miss(Outcome.CORRUPT);
+                return refused(Outcome.CORRUPT);
             }
             try (GZIPInputStream gzip = new GZIPInputStream(
                     new ByteArrayInputStream(all, HEADER, end - HEADER))) {
                 byte[] payload = gzip.readNBytes(MAX_PAYLOAD_BYTES + 1);
                 return payload.length > MAX_PAYLOAD_BYTES
-                        ? miss(Outcome.CORRUPT)
-                        : new Lookup(Outcome.HIT, decode(payload));
+                        ? refused(Outcome.CORRUPT)
+                        : new Envelope(Outcome.HIT, payload);
             }
         } catch (IOException | RuntimeException e) {
-            return miss(Outcome.CORRUPT);
+            return refused(Outcome.CORRUPT);
         }
     }
 
@@ -133,9 +184,24 @@ final class HierarchyCache {
                 new DataOutputStream(new GZIPOutputStream(compressed))) {
             encode(out, scan);
         }
-        byte[] payload = compressed.toByteArray();
+        seal(file, key, MAGIC, compressed.toByteArray());
+    }
+
+    /** Écrit un point de reprise, de la même façon. */
+    static void writePartial(Path file, byte[] key, Partial partial) throws IOException {
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (DataOutputStream out =
+                new DataOutputStream(new GZIPOutputStream(compressed))) {
+            out.writeInt(partial.parts());
+            encode(out, partial.scan());
+        }
+        seal(file, key, PARTIAL_MAGIC, compressed.toByteArray());
+    }
+
+    private static void seal(Path file, byte[] key, int magic, byte[] payload)
+            throws IOException {
         ByteBuffer all = ByteBuffer.allocate(HEADER + payload.length + HASH);
-        all.putInt(MAGIC).putInt(VERSION).put(key, 0, HASH).putInt(payload.length).put(payload);
+        all.putInt(magic).putInt(VERSION).put(key, 0, HASH).putInt(payload.length).put(payload);
         MessageDigest digest = sha256();
         digest.update(all.array(), 0, all.position());
         all.put(digest.digest());
@@ -171,8 +237,7 @@ final class HierarchyCache {
         }
     }
 
-    private static Scan decode(byte[] payload) throws IOException {
-        DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
+    private static Scan decode(DataInputStream in) throws IOException {
         long unreadable = in.readLong();
         long definers = in.readLong();
         List<String> definerNames = readNames(in);

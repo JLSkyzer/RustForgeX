@@ -105,7 +105,13 @@ public final class ModuleLayerLibrary implements ClassLibrary {
 
     @Override
     public boolean forEachClass(ClassSink sink) throws IOException {
-        for (int index = 0; index < modules.size(); index++) {
+        return forEachClass(0, sink);
+    }
+
+    /** Une partie par module, dans l'ordre du parcours, qui est aussi celui de l'empreinte. */
+    @Override
+    public boolean forEachClass(int firstPart, ClassSink sink) throws IOException {
+        for (int index = firstPart; index < modules.size(); index++) {
             ModuleReader reader = reader(index);
             try (Stream<String> entries = entries(index, reader)) {
                 Iterator<String> names = entries.iterator();
@@ -128,6 +134,9 @@ public final class ModuleLayerLibrary implements ClassLibrary {
                 }
             } catch (UncheckedIOException e) {
                 throw e.getCause();
+            }
+            if (!sink.partDone(index + 1)) {
+                return false;
             }
         }
         return true;

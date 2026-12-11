@@ -379,4 +379,46 @@ class ModuleLayerLibraryTest {
             assertThrows(IOException.class, library::transformedClasses);
         }
     }
+
+    @Test
+    @DisplayName("ADR-111 : sauter les parties parcourues rend exactement le reste")
+    void aWalkResumesAfterTheDoneParts(@TempDir Path root) throws IOException {
+        ModuleLayer libraries = layer(ModuleLayer.boot(),
+                module(root.resolve("a"), "test.lower", "low", Map.of("low/A.class",
+                        TestClasses.plain("low/A", "java/lang/Object", PUBLIC))),
+                "test.lower");
+        ModuleLayer game = layer(libraries,
+                module(root.resolve("b"), "test.upper", "up", Map.of("up/B.class",
+                        TestClasses.plain("up/B", "java/lang/Object", PUBLIC))),
+                "test.upper");
+
+        try (ModuleLayerLibrary library = ModuleLayerLibrary.of(game)) {
+            List<String> walked = new ArrayList<>();
+            List<Integer> parts = new ArrayList<>();
+            ClassLibrary.ClassSink sink = new ClassLibrary.ClassSink() {
+                @Override
+                public boolean accept(byte[] bytes, boolean gameLayer) {
+                    walked.add(ClassHeader.parse(bytes).name());
+                    return true;
+                }
+
+                @Override
+                public boolean partDone(int done) {
+                    parts.add(done);
+                    return true;
+                }
+            };
+            assertTrue(library.forEachClass(sink));
+            assertEquals(java.util.stream.IntStream.rangeClosed(1, library.moduleCount())
+                    .boxed().toList(), parts, "une partie par module");
+            List<String> whole = List.copyOf(walked);
+            assertEquals("up/B", whole.get(0), "la couche du jeu d'abord");
+
+            walked.clear();
+            parts.clear();
+            assertTrue(library.forEachClass(1, sink));
+            assertEquals(whole.subList(1, whole.size()), walked);
+            assertEquals(2, parts.get(0));
+        }
+    }
 }

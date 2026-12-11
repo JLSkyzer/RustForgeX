@@ -21,6 +21,10 @@ transformé en rien.
 
 #### Ajouté
 
+- C-07 : une lecture de la hiérarchie interrompue garde un point de reprise
+  (`rustforgex/cache/hierarchy.bin.part`) ; le lancement suivant ne relit pas les modules
+  déjà parcourus, tant qu'aucun fichier chargé n'a changé. Aucune analyse avant la
+  hiérarchie complète (ADR-111). Pas essayé en jeu.
 - C-32 : `rfx.cache.hits`, `.misses`, `.corrupt` et `.bytes` pour le cache de la hiérarchie
   (`{cache=hierarchy}`) ; un fichier abîmé est signalé au journal puis effacé (R-542).
 - C-07 : la hiérarchie des classes est gardée dans `rustforgex/cache/hierarchy.bin` et

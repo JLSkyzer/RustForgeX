@@ -56,6 +56,10 @@ la reprise, dont 36 s d'empreinte. Ce cache publie `rfx.cache.hits`, `.misses`, 
 `.bytes` (`{cache=hierarchy}`), lus en jeu le 12-05 à l'écriture (un échec de consultation,
 1,76 Mo).
 
+2026-12-11 : une lecture interrompue garde un point de reprise et reprend au lancement suivant
+(ADR-111) ; testé hors jeu seulement. L'empreinte, elle, est recalculée à chaque lancement
+(112 s à l'essai du 12-10).
+
 L'état détaillé, composant par composant, avec ses réserves et ses mesures, est tenu
 dans [`tasks/todo.md`](../tasks/todo.md) ; les décisions, dans
 [`docs/decisions/`](decisions/). Cette section n'en garde que le résumé : un tableau

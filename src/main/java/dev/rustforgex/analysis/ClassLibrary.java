@@ -22,6 +22,17 @@ public interface ClassLibrary extends AutoCloseable {
          * @return {@code false} pour arrêter le parcours
          */
         boolean accept(byte[] bytes, boolean gameLayer);
+
+        /**
+         * Une partie du parcours vient d'être entièrement parcourue (ADR-111). Une
+         * bibliothèque sans découpage n'appelle jamais cette méthode.
+         *
+         * @param parts nombre de parties entièrement parcourues depuis la première
+         * @return {@code false} pour arrêter le parcours
+         */
+        default boolean partDone(int parts) {
+            return true;
+        }
     }
 
     /**
@@ -34,6 +45,22 @@ public interface ClassLibrary extends AutoCloseable {
      *     incomplet
      */
     boolean forEachClass(ClassSink sink) throws IOException;
+
+    /**
+     * Comme {@link #forEachClass(ClassSink)}, sans les parties déjà parcourues
+     * (ADR-111). Le découpage et son ordre sont les mêmes d'un lancement à l'autre tant
+     * que {@link #contentKey} rend la même empreinte.
+     *
+     * @param firstPart nombre de parties à sauter
+     * @throws IOException si la bibliothèque ne sait pas sauter ces parties, ou si une
+     *     archive n'a pu être lue
+     */
+    default boolean forEachClass(int firstPart, ClassSink sink) throws IOException {
+        if (firstPart != 0) {
+            throw new IOException("bibliothèque sans parties");
+        }
+        return forEachClass(sink);
+    }
 
     /**
      * @param internalName nom interne de la classe
