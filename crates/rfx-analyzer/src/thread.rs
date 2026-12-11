@@ -102,13 +102,12 @@ fn compute_unsafe(index: &ClassIndex, class: &str) -> Option<bool> {
             return Some(false);
         }
         let file = index.class(current)?;
-        let mutable = file.fields.iter().any(|field| {
-            field.is_plain_mutable()
-                && (field.access & access::PRIVATE == 0
-                    || file.nested
-                    || written_unprotected(file, field))
-        });
-        if mutable {
+        let (exposed, private): (Vec<_>, Vec<_>) = file
+            .fields
+            .iter()
+            .filter(|field| field.is_plain_mutable())
+            .partition(|field| field.access & access::PRIVATE == 0 || file.nested);
+        if !exposed.is_empty() || written_unprotected(file, &private) {
             return Some(true);
         }
         current = file.super_name.as_deref()?;
@@ -116,43 +115,59 @@ fn compute_unsafe(index: &ClassIndex, class: &str) -> Option<bool> {
     None
 }
 
-/// `true` si une methode de `class` ecrit `field` sans que la construction ni le bon
-/// verrou ne protege l'ecriture ; une methode illisible est tenue pour l'ecrire.
+/// `true` si une methode de `class` ecrit un des champs `fields` sans que la construction
+/// ni le bon verrou ne protege l'ecriture ; une methode illisible est tenue pour les
+/// ecrire. Chaque methode n'est decodee, et au plus analysee, qu'une fois.
 ///
 /// Un statique n'est protege que dans `<clinit>` et dans une methode `static
 /// synchronized` (verrou de la classe). Un champ d'instance ne l'est que dans `<init>` et
 /// dans une methode `synchronized` d'instance, et seulement sur `this` : ni le
 /// constructeur ni le verrou ne couvrent un autre objet (ADR-113).
-fn written_unprotected(class: &ClassFile, field: &FieldInfo) -> bool {
-    let builder = if field.is_static() {
-        "<clinit>"
-    } else {
-        "<init>"
-    };
+fn written_unprotected(class: &ClassFile, fields: &[&FieldInfo]) -> bool {
+    if fields.is_empty() {
+        return false;
+    }
     let this = Sources::one(Source::Param(0));
-    let named = |target: &MemberRef| target.owner == class.name && target.name == field.name;
     class.methods.iter().any(|method| {
-        let synced =
-            method.access & access::SYNCHRONIZED != 0 && method.is_static() == field.is_static();
-        let protects = method.name == builder || synced;
-        if protects && field.is_static() {
-            return false;
-        }
         let Ok(instructions) = class.instructions(method) else {
             return true;
         };
-        let writes = instructions.iter().any(|insn| match &insn.op {
-            Op::PutField(target) | Op::PutStatic(target) => named(target),
-            _ => false,
-        });
-        if !writes || !protects {
-            return writes;
+        // Ecritures protegees seulement si leur base est `this` : a verifier ensuite.
+        let mut on_this: Vec<&str> = Vec::new();
+        for insn in &instructions {
+            let (Op::PutField(target) | Op::PutStatic(target)) = &insn.op else {
+                continue;
+            };
+            if target.owner != class.name {
+                continue;
+            }
+            let Some(field) = fields.iter().find(|field| field.name == target.name) else {
+                continue;
+            };
+            let builder = if field.is_static() {
+                "<clinit>"
+            } else {
+                "<init>"
+            };
+            let synced = method.access & access::SYNCHRONIZED != 0
+                && method.is_static() == field.is_static();
+            if method.name != builder && !synced {
+                return true;
+            }
+            if !field.is_static() {
+                on_this.push(&field.name);
+            }
+        }
+        if on_this.is_empty() {
+            return false;
         }
         let Ok(facts) = analyze(class, method, &DataflowLimits::DEFAULT) else {
             return true;
         };
         facts.writes.iter().any(|write| {
-            matches!(&write.target, Target::Field(target) if named(target)) && write.base != this
+            matches!(&write.target, Target::Field(target)
+                if target.owner == class.name && on_this.contains(&target.name.as_str()))
+                && write.base != this
         })
     })
 }
