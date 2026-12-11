@@ -14,7 +14,7 @@ use rfx_model::{
     AnalysisStatus, ComponentStatus, DbOpen, HardwareClass, Maturity, ProbeCoverage, ProbeStatus,
     RuntimeConfig, RuntimeStatus, SchedulerStatus, Side, Subsystem, TickStatus, WorkDescriptor,
 };
-pub use rfx_profiler::store::HotScan;
+pub use rfx_profiler::store::{HotScan, TopScan};
 use rfx_profiler::{Profiler, ProfilerConfig, TickCost};
 use rfx_scheduler::{Scheduler, SchedulerConfig};
 
@@ -30,6 +30,9 @@ use crate::tick::{EndWork, LockUse, TickPhase, TickWindow};
 
 /// Unites vues par tranche du choix des racines, sous le verrou.
 const ROOTS_SLICE: usize = 1_024;
+
+/// Unites parcourues ou relevees par tranche du classement, sous le verrou.
+const TOP_SLICE: usize = 512;
 
 /// Un choix des racines a mener par [`Runtime::hot_workloads_step`].
 #[must_use]
@@ -907,9 +910,16 @@ impl Runtime {
     /// `limit` est borne par l'appelant ; zero rend un classement vide mais renseigne
     /// tout de meme `tracked` et `measured`, ce qui suffit a savoir s'il y avait
     /// quelque chose a voir.
+    ///
+    /// Une tranche a la fois : rend `None` tant qu'il faut rappeler, apres avoir rendu
+    /// le verrou, puis la duree du dernier tick. [`TopScan::finish`] se fait ensuite hors
+    /// du verrou.
     #[must_use]
-    pub fn top_workloads(&self, limit: usize) -> rfx_model::TopWorkloads {
-        self.profiler.top(limit)
+    pub fn top_workloads_step(&self, scan: &mut TopScan) -> Option<u64> {
+        self.profiler
+            .store()
+            .scan_top(scan, TOP_SLICE)
+            .then(|| self.profiler.last_tick_ns())
     }
 
     /// Fiche d'une unite (`/rfx why`, `/rfx workload`, ADR-063) : sa mesure, ce que

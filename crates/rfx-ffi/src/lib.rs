@@ -615,6 +615,24 @@ pub extern "C" fn rfx_profiler_request_depth(handle: u64, level_code: u8, ticks:
     )
 }
 
+/// Classement releve par tranches, en rendant le verrou du runtime entre elles : le tick
+/// passe entre deux. Le tri et la mise en forme se font hors du verrou.
+fn top_by_slices(handle: u64, limit: usize) -> Result<rfx_model::TopWorkloads, ErrorCode> {
+    let mut scan = runtime::TopScan::new(limit);
+    loop {
+        let step = runtime::with_as(handle, LockUse::Report, |rt| {
+            rt.top_workloads_step(&mut scan)
+        })?;
+        if let Some(tick_ns) = step {
+            let mut top = scan.finish();
+            top.tick_ns = tick_ns;
+            return Ok(top);
+        }
+        // Un `Mutex` n'est pas equitable : laisser le fil reveille le prendre.
+        std::thread::yield_now();
+    }
+}
+
 /// Ecrit le classement des unites les plus couteuses dans `out`, en CBOR (C-35).
 ///
 /// Meme protocole en deux temps que [`rfx_status`] : appeler d'abord avec `cap == 0`
@@ -645,9 +663,7 @@ pub unsafe extern "C" fn rfx_profiler_top(
             return ErrorCode::InvalidArgument.ffi_code();
         }
 
-        let top = match runtime::with_as(handle, LockUse::Report, |rt| {
-            rt.top_workloads(limit as usize)
-        }) {
+        let top = match top_by_slices(handle, limit as usize) {
             Ok(t) => t,
             Err(e) => return e.ffi_code(),
         };
@@ -1175,7 +1191,11 @@ mod tests {
             assert!(register(handle, &format!("m{n}")).is_some());
         }
         assert_eq!(open_db(handle, &dir.0), OK);
-        assert_eq!(sync_until_done(handle), 3, "1 200 entrees, tranches de 512");
+        assert_eq!(
+            sync_until_done(handle),
+            5,
+            "1 200 entrees parcourues puis preparees, tranches de 512"
+        );
         assert_eq!(rfx_shutdown(handle), OK);
     }
 

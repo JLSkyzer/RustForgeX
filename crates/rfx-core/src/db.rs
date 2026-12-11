@@ -12,7 +12,13 @@
 //! - les descripteurs des unites de travail enregistrees depuis le lot precedent ;
 //! - les dynamiques que le profileur a modifiees depuis le lot precedent, collectees par
 //!   tranches de [`SYNC_SLICE`] entrees. L'appelant rend le verrou entre deux tranches :
-//!   le tick n'attend jamais plus d'une tranche, quelle que soit la taille de la base.
+//!   le tick n'attend jamais plus d'une tranche, quelle que soit la taille de la base ;
+//! - les enregistrements neufs, prepares par les memes tranches : au premier lot, toutes
+//!   les unites de la partie attendent a la fois.
+//!
+//! Le lot n'est confie que complet, en un seul envoi : tant qu'il se prepare, tout reste
+//! dans [`DbLink`], et la fermeture le reprend. Le fichier, lui, est ecrit d'un bloc par
+//! le fil de la base.
 //!
 //! # Avant l'ouverture
 //!
@@ -20,6 +26,7 @@
 //! les jars prend du temps. Les unites enregistrees avant sont gardees en attente, au
 //! plus `max_workloads`, puis confiees au premier lot.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
@@ -104,6 +111,21 @@ struct Cycle {
     until: u64,
     /// Dynamiques collectees.
     updates: Vec<DynamicsUpdate>,
+    /// Descripteurs preleves une fois la table parcourue, a preparer par tranches ;
+    /// `None` tant qu'elle ne l'est pas. Ceux notes ensuite iront au lot suivant : leurs
+    /// dynamiques ne sont pas dans celui-ci.
+    staged: Option<VecDeque<WorkDescriptor>>,
+    /// Enregistrements deja prepares.
+    records: Vec<WorkloadRecord>,
+    /// Faits d'analyse preleves avec les descripteurs.
+    analyses: Vec<AnalysisUpdate>,
+}
+
+impl Cycle {
+    /// Descripteurs preleves et pas encore confies.
+    fn held(&self) -> usize {
+        self.records.len() + self.staged.as_ref().map_or(0, VecDeque::len)
+    }
 }
 
 /// Lien entre le runtime et la base.
@@ -119,6 +141,8 @@ pub struct DbLink {
     /// Faits d'analyse a confier au prochain lot (ADR-064).
     analyses: Vec<AnalysisUpdate>,
     cycle: Option<Cycle>,
+    /// Dynamiques du dernier lot prepare, pour reserver le suivant.
+    last_updates: usize,
     /// Les dynamiques vues jusqu'a ce tick sont deja confiees.
     synced_through: u64,
     syncs: u64,
@@ -164,6 +188,7 @@ impl DbLink {
             pending: Vec::new(),
             analyses: Vec::new(),
             cycle: None,
+            last_updates: 0,
             synced_through: 0,
             syncs: 0,
             handed_back: 0,
@@ -194,11 +219,36 @@ impl DbLink {
         if !self.enabled || self.suspended {
             return;
         }
-        if self.pending.len() >= self.max_entries {
+        if self.waiting() >= self.max_entries {
             self.pending_dropped = self.pending_dropped.saturating_add(1);
             return;
         }
         self.pending.push(descriptor.clone());
+    }
+
+    /// Descripteurs pas encore confies au fil de la base, cycle en cours compris.
+    fn waiting(&self) -> usize {
+        self.pending.len() + self.cycle.as_ref().map_or(0, Cycle::held)
+    }
+
+    /// Abandonne la collecte en cours et remet en attente, a leur place, ce qu'elle
+    /// avait preleve. Les dynamiques seront collectees de nouveau, `synced_through`
+    /// n'ayant pas avance.
+    fn abandon_cycle(&mut self) {
+        let Some(cycle) = self.cycle.take() else {
+            return;
+        };
+        let mut pending: Vec<WorkDescriptor> = cycle
+            .records
+            .into_iter()
+            .map(|record| record.descriptor)
+            .chain(cycle.staged.into_iter().flatten())
+            .collect();
+        pending.append(&mut self.pending);
+        self.pending = pending;
+        let mut analyses = cycle.analyses;
+        analyses.append(&mut self.analyses);
+        self.analyses = analyses;
     }
 
     /// Note des faits d'analyse a ecrire au prochain lot (ADR-064). Au-dela de
@@ -316,8 +366,9 @@ impl DbLink {
         true
     }
 
-    /// Avance la collecte de `slice` entrees. Complete, elle rend le lot et le tick
-    /// jusqu'auquel il couvre ; `None` s'il reste des tranches.
+    /// Avance la collecte d'au plus `slice` unites, parcourues ou preparees. Complete,
+    /// elle rend le lot et le tick jusqu'auquel il couvre ; `None` s'il reste des
+    /// tranches.
     fn collect_slice(
         &mut self,
         store: &WorkloadStore,
@@ -325,38 +376,69 @@ impl DbLink {
         max_bytes: usize,
         slice: u32,
     ) -> Option<(u64, SyncBatch)> {
+        // Reserve d'un coup : une dynamique pese plus d'un kibioctet, et agrandir le
+        // tampon en cours de route le recopierait sous le verrou. La taille attendue est
+        // celle du lot precedent, a une tranche pres ; toute la table au premier.
+        let expected = if self.syncs == 0 {
+            store.allocated_count()
+        } else {
+            store
+                .allocated_count()
+                .min(self.last_updates.saturating_add(SYNC_SLICE as usize))
+        };
         let cycle = self.cycle.get_or_insert_with(|| Cycle {
             next: 0,
             until: tick,
-            updates: Vec::new(),
+            updates: Vec::with_capacity(expected),
+            staged: None,
+            records: Vec::new(),
+            analyses: Vec::new(),
         });
-        let end = u32::try_from(store.allocated_count()).unwrap_or(u32::MAX);
-        let stop = cycle.next.saturating_add(slice).min(end);
-        for probe_id in cycle.next..stop {
-            if let Some(entry) = store.get(probe_id) {
-                if entry.dynamics.last_seen_tick > self.synced_through {
-                    cycle.updates.push(DynamicsUpdate {
-                        id: entry.work_id,
-                        dynamics: entry.dynamics,
-                    });
+        let mut budget = slice;
+        if cycle.staged.is_none() {
+            let end = u32::try_from(store.allocated_count()).unwrap_or(u32::MAX);
+            let stop = cycle.next.saturating_add(budget).min(end);
+            for probe_id in cycle.next..stop {
+                if let Some(entry) = store.get(probe_id) {
+                    if entry.dynamics.last_seen_tick > self.synced_through {
+                        cycle.updates.push(DynamicsUpdate {
+                            id: entry.work_id,
+                            dynamics: entry.dynamics,
+                        });
+                    }
                 }
             }
+            budget -= stop.saturating_sub(cycle.next);
+            cycle.next = stop;
+            if stop < end {
+                return None;
+            }
+            // Preleves apres le parcours : toute unite dont les dynamiques viennent
+            // d'etre collectees a son descripteur dans ce lot ou dans un precedent.
+            let staged = VecDeque::from(std::mem::take(&mut self.pending));
+            cycle.records.reserve_exact(staged.len());
+            cycle.staged = Some(staged);
+            cycle.analyses = std::mem::take(&mut self.analyses);
         }
-        cycle.next = stop;
-        if stop < end {
+
+        let environment = self.environment;
+        let staged = cycle.staged.as_mut()?;
+        let count = staged.len().min(budget as usize);
+        cycle.records.extend(
+            staged
+                .drain(..count)
+                .map(|descriptor| WorkloadRecord::new(descriptor, environment)),
+        );
+        if !staged.is_empty() {
             return None;
         }
 
         let cycle = self.cycle.take()?;
-        let environment = self.environment;
+        self.last_updates = cycle.updates.len();
         let batch = SyncBatch {
-            new_records: self
-                .pending
-                .drain(..)
-                .map(|descriptor| WorkloadRecord::new(descriptor, environment))
-                .collect(),
+            new_records: cycle.records,
             updates: cycle.updates,
-            analyses: std::mem::take(&mut self.analyses),
+            analyses: cycle.analyses,
             max_bytes: Some(max_bytes),
         };
         Some((cycle.until, batch))
@@ -382,7 +464,7 @@ impl DbLink {
         }
         // Une collecte en cours est reprise du debut ; le dernier lot n'est pas soumis
         // comme les autres, une file pleine le rendrait sans cycle suivant.
-        self.cycle = None;
+        self.abandon_cycle();
         match self.collect_slice(store, tick, max_bytes, u32::MAX) {
             Some((_, last)) => service.close_with(last, timeout),
             None => service.close(timeout),
@@ -406,7 +488,7 @@ impl DbLink {
             open_failures: self.open_failures,
             syncs: self.syncs,
             handed_back: self.handed_back,
-            pending: self.pending.len() as u64,
+            pending: self.waiting() as u64,
             pending_dropped: self.pending_dropped,
             disabled: self.suspended,
             ..DbStatus::default()
@@ -565,6 +647,71 @@ mod tests {
         assert!(closed, "fermeture reussie");
         let decoded = rfx_cache::file::decode(&written.expect("fichier")).expect("lisible");
         assert_eq!(decoded.records.len(), units, "le dernier lot compris");
+    }
+
+    /// Base ouverte dans un repertoire neuf, `units` descripteurs en attente.
+    fn opened_with_pending(tag: &str, units: usize) -> (std::path::PathBuf, DbLink) {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .expect("horloge")
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("rfx-core-{tag}-{}-{unique}", std::process::id()));
+        let mut link = DbLink::new(&RuntimeConfig::default());
+        let mut opened = open();
+        opened.dir = dir.to_string_lossy().into_owned();
+        link.open(&opened, Fingerprint::default(), usize::MAX)
+            .expect("ouverte");
+        for unit in 0..units {
+            link.note(&WorkDescriptor {
+                method_name: format!("method{unit}"),
+                ..WorkDescriptor::default()
+            });
+        }
+        (dir, link)
+    }
+
+    fn written_records(dir: &std::path::Path) -> usize {
+        let bytes = std::fs::read(dir.join(FILE_NAME)).expect("fichier");
+        let _ = std::fs::remove_dir_all(dir);
+        rfx_cache::file::decode(&bytes)
+            .expect("lisible")
+            .records
+            .len()
+    }
+
+    /// R-707 : un appel prepare au plus une tranche d'enregistrements neufs, meme quand
+    /// toutes les unites de la partie attendent leur premier lot.
+    #[test]
+    fn new_records_are_prepared_by_slices() {
+        let (dir, mut link) = opened_with_pending("slices", 10);
+        let store = rfx_profiler::Profiler::new(rfx_profiler::ProfilerConfig::default());
+        let steps: Vec<bool> = (0..3)
+            .map(|_| link.sync_slice(store.store(), 1, usize::MAX, 4))
+            .collect();
+        assert_eq!(steps, [false, false, true]);
+        assert_eq!(link.status().syncs, 1, "un seul lot");
+        assert!(link.close(store.store(), 1, usize::MAX, Duration::from_secs(30)));
+        assert_eq!(written_records(&dir), 10);
+    }
+
+    /// Fermeture au milieu de la preparation : rien de ce qui etait en cours n'est perdu.
+    #[test]
+    fn closing_in_the_middle_of_a_cycle_writes_everything() {
+        let (dir, mut link) = opened_with_pending("midcycle", 10);
+        let store = rfx_profiler::Profiler::new(rfx_profiler::ProfilerConfig::default());
+        assert!(!link.sync_slice(store.store(), 1, usize::MAX, 4));
+        assert_eq!(
+            link.status().pending,
+            10,
+            "preparees ou non, elles attendent"
+        );
+        link.note(&WorkDescriptor {
+            method_name: "late".to_owned(),
+            ..WorkDescriptor::default()
+        });
+        assert!(link.close(store.store(), 1, usize::MAX, Duration::from_secs(30)));
+        assert_eq!(written_records(&dir), 11);
     }
 
     /// Avant l'ouverture, l'attente est bornee ; base desactivee, rien n'est garde.

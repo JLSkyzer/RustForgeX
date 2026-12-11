@@ -49,6 +49,127 @@ struct Ranked {
     index: usize,
 }
 
+/// Classement de `/rfx top`, mene par tranches : la table est parcourue puis les unites
+/// retenues sont relevees, sans tenir le verrou que le tick attend le temps de tout faire.
+/// Le tri et la mise en forme ([`Self::finish`]) se font hors du verrou.
+#[derive(Debug)]
+pub struct TopScan {
+    n: usize,
+    next: usize,
+    tracked: u64,
+    measured: u64,
+    best: Vec<TopRanked>,
+    rows: Vec<TopRow>,
+}
+
+impl TopScan {
+    /// Classement des `n` premieres.
+    #[must_use]
+    pub fn new(n: usize) -> Self {
+        Self {
+            n,
+            next: 0,
+            tracked: 0,
+            measured: 0,
+            best: Vec::new(),
+            rows: Vec::new(),
+        }
+    }
+
+    /// Trie les unites relevees et les met en forme. Aucun acces a la table.
+    #[must_use]
+    pub fn finish(mut self) -> TopWorkloads {
+        // Sur les valeurs du releve : l'ordre rendu s'accorde avec les couts affiches.
+        self.rows.sort_unstable_by_key(TopRow::rank);
+        TopWorkloads {
+            schema: TopWorkloads::SCHEMA,
+            // Renseignee par le profiler, seul a connaitre la duree du tick.
+            tick_ns: 0,
+            tracked: self.tracked,
+            measured: self.measured,
+            entries: self.rows.into_iter().map(TopRow::entry).collect(),
+        }
+    }
+}
+
+/// Rang d'une unite : fenetre longue d'abord, pas la moyenne mobile (ADR-037).
+type Rank = (Reverse<u64>, Reverse<u64>, WorkId);
+
+/// Une unite retenue au parcours.
+#[derive(Debug, Clone, Copy)]
+struct TopRanked {
+    key: Rank,
+    index: usize,
+}
+
+/// Ce que le classement releve d'une unite sous le verrou : des valeurs, aucune chaine.
+#[derive(Debug, Clone, Copy)]
+struct TopRow {
+    index: usize,
+    work_id: WorkId,
+    cost_ns_per_tick: u64,
+    source: CostSource,
+    calls_per_tick_x100: u64,
+    cpu_ns_p50: u64,
+    cpu_ns_p95: u64,
+    timed_calls: u64,
+    sampled_hits: u64,
+    alloc_bytes_per_tick: u64,
+    heat: Heat,
+    level: ProbeLevel,
+    observation_quality_pct: u32,
+    window_ns_per_tick: u64,
+}
+
+impl TopRow {
+    fn rank(&self) -> Rank {
+        (
+            Reverse(self.window_ns_per_tick),
+            Reverse(self.cost_ns_per_tick),
+            self.work_id,
+        )
+    }
+
+    fn read(index: usize, e: &WorkloadEntry, window: u64) -> Self {
+        Self {
+            index,
+            work_id: e.work_id,
+            cost_ns_per_tick: e.cost_ns_per_tick(),
+            source: e.cost_source(),
+            calls_per_tick_x100: (e.dynamics.calls_per_tick.value() * 100.0).max(0.0) as u64,
+            cpu_ns_p50: e.dynamics.cpu_ns.p50(),
+            cpu_ns_p95: e.dynamics.cpu_ns.p95(),
+            timed_calls: e.dynamics.cpu_ns.count(),
+            sampled_hits: e.sampled_hits,
+            alloc_bytes_per_tick: e.dynamics.alloc_bytes.value().max(0.0) as u64,
+            heat: e.dynamics.heat,
+            level: e.level,
+            observation_quality_pct: (e.dynamics.observation_quality * 100.0).clamp(0.0, 100.0)
+                as u32,
+            window_ns_per_tick: e.ranking_cost_ns_per_tick(window),
+        }
+    }
+
+    fn entry(self) -> TopEntry {
+        TopEntry {
+            probe_id: u32::try_from(self.index).unwrap_or(u32::MAX),
+            work_id_hex: format!("{:016x}", self.work_id.0),
+            cost_ns_per_tick: self.cost_ns_per_tick,
+            source: self.source,
+            calls_per_tick_x100: self.calls_per_tick_x100,
+            cpu_ns_p50: self.cpu_ns_p50,
+            cpu_ns_p95: self.cpu_ns_p95,
+            timed_calls: self.timed_calls,
+            sampled_hits: self.sampled_hits,
+            alloc_bytes_per_tick: self.alloc_bytes_per_tick,
+            heat: self.heat.label().to_owned(),
+            level: self.level.label().to_owned(),
+            observation_quality_pct: self.observation_quality_pct,
+            window_ns_per_tick: self.window_ns_per_tick,
+        }
+    }
+}
+
 /// Une unite de travail suivie.
 #[derive(Debug, Clone)]
 pub struct WorkloadEntry {
@@ -477,39 +598,61 @@ impl WorkloadStore {
     /// l'afficheur doit pouvoir le dire plutot que d'aligner des unites a 0 ns.
     #[must_use]
     pub fn top(&self, n: usize) -> TopWorkloads {
-        let mut ranked: Vec<(usize, &WorkloadEntry)> = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.live)
-            .collect();
-        // Trie sur la fenetre longue, pas sur la moyenne mobile (ADR-037).
+        let mut scan = TopScan::new(n);
+        while !self.scan_top(&mut scan, usize::MAX) {}
+        scan.finish()
+    }
+
+    /// Avance le classement d'au plus `slice` unites, parcourues ou relevees. Renvoie
+    /// `true` quand [`TopScan::finish`] peut le rendre. Entre deux tranches la table peut
+    /// changer : chaque unite est relevee d'un bloc, mais a son propre instant.
+    pub fn scan_top(&self, scan: &mut TopScan, slice: usize) -> bool {
         let window = self.window_ticks;
-        ranked.sort_by(|(_, a), (_, b)| {
-            b.ranking_cost_ns_per_tick(window)
-                .cmp(&a.ranking_cost_ns_per_tick(window))
-                .then_with(|| b.cost_ns_per_tick().cmp(&a.cost_ns_per_tick()))
-                .then_with(|| a.work_id.cmp(&b.work_id))
-        });
-
-        let measured = ranked
-            .iter()
-            .filter(|(_, e)| e.cost_ns_per_tick() > 0 || e.ranking_cost_ns_per_tick(window) > 0)
-            .count();
-        let tracked = ranked.len();
-        ranked.truncate(n);
-
-        TopWorkloads {
-            schema: TopWorkloads::SCHEMA,
-            // Renseignee par le profiler, seul a connaitre la duree du tick.
-            tick_ns: 0,
-            tracked: tracked as u64,
-            measured: measured as u64,
-            entries: ranked
-                .into_iter()
-                .map(|(index, e)| top_entry(index, e, window))
-                .collect(),
+        let mut budget = slice.max(1);
+        let end = self.entries.len();
+        if scan.next < end {
+            let stop = scan.next.saturating_add(budget).min(end);
+            for (index, e) in self.entries.iter().enumerate().take(stop).skip(scan.next) {
+                if !e.live {
+                    continue;
+                }
+                let long = e.ranking_cost_ns_per_tick(window);
+                let short = e.cost_ns_per_tick();
+                scan.tracked += 1;
+                scan.measured += u64::from(short > 0 || long > 0);
+                if scan.n > 0 {
+                    scan.best.push(TopRanked {
+                        key: (Reverse(long), Reverse(short), e.work_id),
+                        index,
+                    });
+                }
+            }
+            budget -= stop - scan.next;
+            scan.next = stop;
+            // Ne garder que les `n` premieres, sans les trier : le tri attend la fin.
+            if scan.best.len() > scan.n && scan.n > 0 {
+                scan.best.select_nth_unstable_by_key(scan.n - 1, |r| r.key);
+                scan.best.truncate(scan.n);
+            }
+            if stop < end {
+                return false;
+            }
+            scan.rows.reserve_exact(scan.best.len());
         }
+
+        // Relever les retenues, de la fin de la liste : sa longueur dit ce qui reste.
+        // Une place reprise depuis par une autre unite est ecartee.
+        let keep = scan.best.len().saturating_sub(budget);
+        for ranked in scan.best.drain(keep..) {
+            if let Some(e) = self
+                .entries
+                .get(ranked.index)
+                .filter(|e| e.live && e.work_id == ranked.key.2)
+            {
+                scan.rows.push(TopRow::read(ranked.index, e, window));
+            }
+        }
+        scan.best.is_empty()
     }
 
     /// Entree du classement d'une unite vivante, pour sa fiche (`/rfx why`, ADR-063) ;
@@ -518,7 +661,7 @@ impl WorkloadStore {
     pub fn entry_of(&self, work_id: WorkId) -> Option<TopEntry> {
         let index = *self.by_work_id.get(&work_id)?;
         let entry = self.entries.get(index).filter(|e| e.live)?;
-        Some(top_entry(index, entry, self.window_ticks))
+        Some(TopRow::read(index, entry, self.window_ticks).entry())
     }
 
     /// Evince l'unite `COLD` la moins recemment vue.
@@ -543,29 +686,45 @@ impl WorkloadStore {
     }
 }
 
-/// Entree du classement d'une unite (`/rfx top`, `/rfx why`).
-fn top_entry(index: usize, e: &WorkloadEntry, window: u64) -> TopEntry {
-    TopEntry {
-        probe_id: u32::try_from(index).unwrap_or(u32::MAX),
-        work_id_hex: format!("{:016x}", e.work_id.0),
-        cost_ns_per_tick: e.cost_ns_per_tick(),
-        source: e.cost_source(),
-        calls_per_tick_x100: (e.dynamics.calls_per_tick.value() * 100.0).max(0.0) as u64,
-        cpu_ns_p50: e.dynamics.cpu_ns.p50(),
-        cpu_ns_p95: e.dynamics.cpu_ns.p95(),
-        timed_calls: e.dynamics.cpu_ns.count(),
-        sampled_hits: e.sampled_hits,
-        alloc_bytes_per_tick: e.dynamics.alloc_bytes.value().max(0.0) as u64,
-        heat: e.dynamics.heat.label().to_owned(),
-        level: e.level.label().to_owned(),
-        observation_quality_pct: (e.dynamics.observation_quality * 100.0).clamp(0.0, 100.0) as u32,
-        window_ns_per_tick: e.ranking_cost_ns_per_tick(window),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R-707 : un appel ne parcourt ni ne releve plus d'une tranche, quel que soit le
+    /// nombre d'unites demandees, et le classement rendu est celui d'un seul tenant.
+    #[test]
+    fn the_ranking_by_slices_gives_the_same_answer() {
+        let mut store = WorkloadStore::new(1_000);
+        for n in 0..500_u64 {
+            let id = store.register(work_id(n)).expect("place");
+            let cost = f64::from(u32::try_from(n % 17).expect("petit"));
+            store
+                .get_mut(id)
+                .expect("unite")
+                .sampled_ns_per_tick
+                .update(cost);
+        }
+        for n in [0, 20, 8_192] {
+            for slice in [1, 7, 100, 4_000] {
+                let mut scan = TopScan::new(n);
+                let mut calls = 1;
+                while !store.scan_top(&mut scan, slice) {
+                    calls += 1;
+                }
+                let touched = 500 + n.min(500);
+                assert_eq!(calls, touched.div_ceil(slice), "n {n}, tranche {slice}");
+                assert_eq!(scan.finish(), store.top(n), "n {n}, tranche {slice}");
+            }
+        }
+
+        // Une unite retenue puis evincee avant son releve n'est pas rendue.
+        let mut scan = TopScan::new(2);
+        assert!(!store.scan_top(&mut scan, 500));
+        let first = store.top(1).entries[0].probe_id as usize;
+        store.entries[first].live = false;
+        while !store.scan_top(&mut scan, 1) {}
+        assert_eq!(scan.finish().entries.len(), 1);
+    }
 
     /// La selection partielle rend exactement le debut du tri complet, egalites de cout
     /// comprises, pour toute taille demandee.
