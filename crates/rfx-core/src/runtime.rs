@@ -24,6 +24,7 @@ use crate::db::DbLink;
 use crate::error::ErrorCode;
 use crate::faults::FaultLedger;
 use crate::hw::ThreadClock;
+use crate::publication::{PublicationScan, PUBLICATION_SLICE};
 use crate::state::RuntimeState;
 use crate::tick::{EndWork, LockUse, TickPhase, TickWindow};
 
@@ -334,73 +335,109 @@ impl Runtime {
         )
     }
 
-    /// Publie l'etat de l'analyse et compte sa memoire dans le budget natif (R-533).
-    /// Rend `false` si le budget la refuse : l'analyse doit alors s'arreter.
+    /// Publie l'etat de l'analyse d'une seule prise : [`Self::publish_analysis_step`]
+    /// jusqu'au bout, pour qui tient deja le registre sans le partager avec le tick. Si
+    /// l'analyse est occupee, le decompte des decisions precedent reste : rien n'est
+    /// attendu.
     pub fn publish_analysis(&mut self, status: AnalysisStatus, bytes: u64) -> bool {
+        let mut scan = match self.analysis.try_lock() {
+            Ok(analysis) => PublicationScan::of(&analysis),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                PublicationScan::of(&poisoned.into_inner())
+            }
+            Err(std::sync::TryLockError::WouldBlock) => PublicationScan::abandoned(),
+        };
+        loop {
+            if let Some(accepted) = self.publish_analysis_step(&mut scan, status, bytes) {
+                return accepted;
+            }
+        }
+    }
+
+    /// Une tranche de la publication de l'analyse : `None` tant qu'il reste des unites a
+    /// evaluer, et l'appelant rend alors le verrou avant de rappeler. A la derniere, publie
+    /// l'etat et compte la memoire de l'analyse dans le budget natif (R-533) :
+    /// `Some(false)` si le budget la refuse, et l'analyse doit alors s'arreter.
+    pub fn publish_analysis_step(
+        &mut self,
+        scan: &mut PublicationScan,
+        status: AnalysisStatus,
+        bytes: u64,
+    ) -> Option<bool> {
+        if !self.refresh_decisions_slice(scan) {
+            return None;
+        }
         self.analysis_status = status;
-        self.refresh_decisions();
         self.calibrate();
         self.budget.release(Pool::Runtime, self.analysis_reserved);
         self.analysis_reserved = 0;
         if bytes == 0 {
-            return true;
+            return Some(true);
         }
         if self.budget.reserve(Pool::Runtime, bytes).is_err() {
-            return false;
+            return Some(false);
         }
         self.analysis_reserved = bytes;
-        true
+        Some(true)
     }
 
-    /// Recompte les decisions calculees sur toutes les unites decrites (ADR-068), hors
-    /// du tick, sur le fil d'analyse qui publie. Si l'analyse est occupee, le decompte
-    /// precedent reste : rien n'est attendu.
-    fn refresh_decisions(&mut self) {
+    /// Evalue une tranche des unites decrites (ADR-068), hors du tick, sur le fil
+    /// d'analyse qui publie, et rend `true` quand il n'y a plus rien a evaluer. Le
+    /// decompte n'est publie que complet.
+    fn refresh_decisions_slice(&mut self, scan: &mut PublicationScan) -> bool {
+        if scan.abandoned {
+            return true;
+        }
         let analysis = match self.analysis.try_lock() {
             Ok(analysis) => analysis,
             Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return,
+            Err(std::sync::TryLockError::WouldBlock) => {
+                scan.abandoned = true;
+                return true;
+            }
         };
         let store = self.profiler.store();
-        let evaluations: Vec<(rfx_model::WorkId, crate::explain::Evaluation)> = analysis
-            .described()
-            .map(|(id, descriptor)| {
-                let evaluation = crate::explain::evaluate(
-                    descriptor,
-                    store.entry_of(id).as_ref(),
-                    &crate::explain::Context {
-                        mode: self.config.mode,
-                        logical_cores: self.hardware.logical_cores,
-                        identity: self.identities.get(&id),
-                        user_rules: &self.user_rules,
-                        foreign_transformer: analysis.root_bytecode_unknown(id),
-                    },
-                );
-                (id, evaluation)
-            })
-            .collect();
-        let conflicting_classes = analysis.conflicting_classes();
-        drop(analysis);
-        // R-412, FM-21 : chaque unite tient sa strategie d'une evaluation a l'autre.
-        let now = self.profiler.ticks();
-        let mut locked = 0_u64;
-        for (id, evaluation) in &evaluations {
-            let previous = self.tenures.get(id).copied();
+        let now = *scan.now.get_or_insert(self.profiler.ticks());
+        let stop = scan
+            .next
+            .saturating_add(PUBLICATION_SLICE)
+            .min(scan.ids.len());
+        for &id in &scan.ids[scan.next..stop] {
+            // Une unite retiree depuis le releve (analyse arretee) n'est plus comptee.
+            let Some(descriptor) = analysis.descriptor(id) else {
+                continue;
+            };
+            let evaluation = crate::explain::evaluate(
+                descriptor,
+                store.entry_of(id).as_ref(),
+                &crate::explain::Context {
+                    mode: self.config.mode,
+                    logical_cores: self.hardware.logical_cores,
+                    identity: self.identities.get(&id),
+                    user_rules: &self.user_rules,
+                    foreign_transformer: analysis.root_bytecode_unknown(id),
+                },
+            );
+            // R-412, FM-21 : chaque unite tient sa strategie d'une evaluation a l'autre.
+            let previous = self.tenures.get(&id).copied();
             let (tenure, stability) = rfx_decision::advance(previous, &evaluation.decision, now);
             match stability {
                 rfx_decision::Stability::Changed if previous.is_some() => {
                     self.decision_changes = self.decision_changes.saturating_add(1);
                 }
-                rfx_decision::Stability::Locked => locked += 1,
+                rfx_decision::Stability::Locked => scan.status.locked += 1,
                 _ => {}
             }
-            self.tenures.insert(*id, tenure);
+            self.tenures.insert(id, tenure);
+            crate::explain::count(&mut scan.status, &evaluation);
         }
-        let mut status = crate::explain::summarize(evaluations.into_iter().map(|(_, e)| e));
-        status.changes = self.decision_changes;
-        status.locked = locked;
-        status.conflicting_classes = conflicting_classes;
-        self.decision_status = status;
+        scan.next = stop;
+        if stop < scan.ids.len() {
+            return false;
+        }
+        scan.status.changes = self.decision_changes;
+        self.decision_status = std::mem::take(&mut scan.status);
+        true
     }
 
     /// Vide le releve tick par tick dans l'etalonnage A/A, et renouvelle une fois par
@@ -1949,6 +1986,65 @@ mod tests {
             analysis.descriptor(work_id).expect("repris").persisted(),
             saved[0].1
         );
+    }
+
+    /// R-707 : la publication rend le verrou entre deux tranches d'unites decrites ; le
+    /// decompte publie ne change qu'une fois complet, et il l'est.
+    #[test]
+    fn the_publication_evaluates_the_units_by_slices() {
+        use crate::analysis::tests::{drive, fixtures, hierarchy};
+        use crate::analysis::Analysis;
+
+        let classes = fixtures();
+        let base = WorkDescriptor {
+            owner_id: "fixtures".to_owned(),
+            class_internal_name: "fixtures/Calls".to_owned(),
+            method_name: "vehicle".to_owned(),
+            method_descriptor: "(Lfixtures/Vehicle;)I".to_owned(),
+            ..WorkDescriptor::default()
+        };
+        let work_id = rfx_model::WorkId::compute(&base);
+        let saved = {
+            let mut analysis = Analysis::new(&RuntimeConfig::default());
+            analysis.note(
+                work_id,
+                rfx_analyzer::MethodRef::new(
+                    &base.class_internal_name,
+                    &base.method_name,
+                    &base.method_descriptor,
+                ),
+                base.side,
+            );
+            analysis.declare(hierarchy(&classes));
+            let hot = [HotWorkload {
+                work_id,
+                heat: rfx_model::Heat::Hot,
+                observation_quality: 1.0,
+            }];
+            drive(&mut analysis, &hot, &classes);
+            analysis.take_unsaved().remove(0).1
+        };
+        let mut rt = Runtime::new(RuntimeConfig::default());
+        let units = 2 * PUBLICATION_SLICE + 1;
+        let restored = (0..units)
+            .map(|i| (rfx_model::WorkId(i as u64 + 1), saved.clone()))
+            .collect();
+        assert_eq!(rt.analysis.lock().unwrap().restore(restored), units);
+
+        let mut scan = PublicationScan::of(&rt.analysis.lock().unwrap());
+        let status = AnalysisStatus::default();
+        for _ in 0..2 {
+            assert_eq!(rt.publish_analysis_step(&mut scan, status, 0), None);
+            assert_eq!(rt.status().decision.evaluated, 0, "rien de partiel");
+        }
+        assert_eq!(rt.publish_analysis_step(&mut scan, status, 0), Some(true));
+        let decision = rt.status().decision;
+        assert_eq!(decision.evaluated, units as u64);
+        assert_eq!(
+            decision.strategies[rfx_model::StrategyKind::JavaOnly as usize],
+            units as u64
+        );
+        assert_eq!(decision.verdicts.iter().sum::<u64>(), units as u64);
     }
 
     fn panic_three_times(rt: &mut Runtime, subsystem: Subsystem) {

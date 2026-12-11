@@ -27,9 +27,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Instant;
 
 use rfx_core::error::{ErrorCode, OK};
+use rfx_core::publication::PublicationScan;
 use rfx_core::tick::{LockUse, TickPhase};
 use rfx_core::{hw, runtime, ABI_VERSION};
-use rfx_model::{RuntimeConfig, RuntimeMode, Side};
+use rfx_model::{AnalysisStatus, RuntimeConfig, RuntimeMode, Side};
 
 use crate::entries::Entry;
 
@@ -285,6 +286,26 @@ fn with_analysis<R>(
     Ok(f(&mut analysis))
 }
 
+/// Publie l'analyse par tranches, en rendant le verrou du runtime entre elles : le tick
+/// passe entre deux. Rend `false` si le budget memoire refuse l'analyse (R-533).
+fn publish_analysis(
+    handle: u64,
+    mut scan: PublicationScan,
+    status: AnalysisStatus,
+    bytes: u64,
+) -> Result<bool, ErrorCode> {
+    loop {
+        let step = runtime::with_as(handle, LockUse::Publication, |rt| {
+            rt.publish_analysis_step(&mut scan, status, bytes)
+        })?;
+        if let Some(accepted) = step {
+            return Ok(accepted);
+        }
+        // Un `Mutex` n'est pas equitable : laisser le fil reveille le prendre.
+        std::thread::yield_now();
+    }
+}
+
 /// Choisit les racines des prochains graphes par tranches, en rendant le verrou du
 /// runtime entre elles : le tick passe entre deux.
 fn hot_roots(handle: u64) -> Result<Vec<rfx_core::analysis::HotWorkload>, ErrorCode> {
@@ -415,9 +436,10 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
                 analysis.status(),
                 analysis.estimated_bytes(),
                 analysis.take_unsaved(),
+                PublicationScan::of(analysis),
             )
         });
-        let (state, status, bytes, unsaved) = match stepped {
+        let (state, status, bytes, unsaved, scan) = match stepped {
             Ok(stepped) => stepped,
             Err(e) => return e.ffi_code(),
         };
@@ -426,9 +448,7 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
         {
             return e.ffi_code();
         }
-        let accepted = match runtime::with_as(handle, LockUse::Publication, |rt| {
-            rt.publish_analysis(status, bytes)
-        }) {
+        let accepted = match publish_analysis(handle, scan, status, bytes) {
             Ok(accepted) => accepted,
             Err(e) => return e.ffi_code(),
         };
@@ -436,12 +456,10 @@ pub unsafe extern "C" fn rfx_analysis_step(handle: u64, out_state: *mut u32) -> 
             // R-533 : le budget refuse la memoire de l'analyse, qui s'arrete et la rend.
             let stopped = with_analysis(handle, |analysis| {
                 analysis.disable();
-                analysis.status()
+                (analysis.status(), PublicationScan::of(analysis))
             });
-            if let Ok(status) = stopped {
-                let _ = runtime::with_as(handle, LockUse::Publication, |rt| {
-                    rt.publish_analysis(status, 0)
-                });
+            if let Ok((status, scan)) = stopped {
+                let _ = publish_analysis(handle, scan, status, 0);
             }
         }
         // SAFETY : precondition de la fonction, non nul verifie ci-dessus.

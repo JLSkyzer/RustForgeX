@@ -17,6 +17,7 @@ pub mod error;
 pub mod explain;
 pub mod faults;
 pub mod hw;
+pub mod publication;
 pub mod runtime;
 pub mod state;
 pub mod tick;

@@ -177,28 +177,33 @@ pub fn evaluate(
 pub fn summarize(evaluations: impl IntoIterator<Item = Evaluation>) -> DecisionStatus {
     let mut status = DecisionStatus::default();
     for e in evaluations {
-        status.evaluated += 1;
-        status.strategies[e.decision.strategy as usize] += 1;
-        for rejected in &e.decision.rejected {
-            for reason in &rejected.reasons {
-                status.rejected[*reason as usize] += 1;
-            }
-        }
-        for reason in &e.risk.reasons {
-            if let Some(i) = RiskReason::ALL.iter().position(|r| r == reason) {
-                status.risk_rules[i] += 1;
-            }
-        }
-        status.verdicts[e.compat.verdict as usize] += 1;
-        status.blasts[e.risk.max_blast_radius as usize] += 1;
-        let c = e.risk.correctness_risk;
-        let bucket = CORRECTNESS_BOUNDS
-            .iter()
-            .position(|bound| c <= *bound)
-            .unwrap_or(CORRECTNESS_BOUNDS.len() - 1);
-        status.correctness[bucket] += 1;
+        count(&mut status, &e);
     }
     status
+}
+
+/// Ajoute une evaluation au decompte.
+pub fn count(status: &mut DecisionStatus, e: &Evaluation) {
+    status.evaluated += 1;
+    status.strategies[e.decision.strategy as usize] += 1;
+    for rejected in &e.decision.rejected {
+        for reason in &rejected.reasons {
+            status.rejected[*reason as usize] += 1;
+        }
+    }
+    for reason in &e.risk.reasons {
+        if let Some(i) = RiskReason::ALL.iter().position(|r| r == reason) {
+            status.risk_rules[i] += 1;
+        }
+    }
+    status.verdicts[e.compat.verdict as usize] += 1;
+    status.blasts[e.risk.max_blast_radius as usize] += 1;
+    let c = e.risk.correctness_risk;
+    let bucket = CORRECTNESS_BOUNDS
+        .iter()
+        .position(|bound| c <= *bound)
+        .unwrap_or(CORRECTNESS_BOUNDS.len() - 1);
+    status.correctness[bucket] += 1;
 }
 
 /// Bornes hautes des tranches de risque de correction : celles des modes (0,05 ; 0,15 ;
