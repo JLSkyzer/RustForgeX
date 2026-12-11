@@ -4,12 +4,24 @@
 //! caractere hors du plan de base s'ecrit en deux demi-codets de trois octets chacun.
 //! Les octets sont donc lus en codets UTF-16, puis assembles.
 
-/// Decode une chaine, ou rend `None` si elle est invalide.
+/// Decode une chaine, ou rend `None` si elle est invalide ou si un demi-codet isole la
+/// rend impossible a ecrire en UTF-8 ([`is_well_formed`] distingue les deux).
 pub(crate) fn decode(bytes: &[u8]) -> Option<String> {
     // Cas courant : des noms de classes et de methodes en ASCII.
     if bytes.iter().all(|&b| b != 0 && b < 0x80) {
         return std::str::from_utf8(bytes).ok().map(str::to_owned);
     }
+    String::from_utf16(&units(bytes)?).ok()
+}
+
+/// `true` si les octets sont du UTF-8 modifie valide, demi-codets isoles compris : la
+/// JVM les accepte (JVMS §4.4.7).
+pub(crate) fn is_well_formed(bytes: &[u8]) -> bool {
+    units(bytes).is_some()
+}
+
+/// Codets UTF-16 ecrits par `bytes`, ou `None` si la suite est mal formee.
+fn units(bytes: &[u8]) -> Option<Vec<u16>> {
     let mut units = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
@@ -33,7 +45,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<String> {
             return None;
         }
     }
-    String::from_utf16(&units).ok()
+    Some(units)
 }
 
 /// Six bits utiles d'un octet de continuation `10xxxxxx`.

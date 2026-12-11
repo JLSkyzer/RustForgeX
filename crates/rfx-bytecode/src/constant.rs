@@ -12,6 +12,9 @@ use crate::ParseError;
 pub enum Constant {
     /// Chaine en UTF-8 modifie, decodee.
     Utf8(String),
+    /// Chaine valide pour la JVM mais portant un demi-codet isole : elle peut etre un
+    /// litteral, jamais un nom lu ici (aucun texte n'est rendu, rien n'est approxime).
+    UnpairedSurrogate,
     /// Entier sur 32 bits.
     Integer(i32),
     /// Flottant sur 32 bits, tel qu'ecrit.
@@ -143,7 +146,11 @@ impl ConstantPool {
                 1 => {
                     let len = usize::from(cursor.u16()?);
                     let bytes = cursor.take(len)?;
-                    Constant::Utf8(mutf8::decode(bytes).ok_or(ParseError::InvalidUtf8 { index })?)
+                    match mutf8::decode(bytes) {
+                        Some(text) => Constant::Utf8(text),
+                        None if mutf8::is_well_formed(bytes) => Constant::UnpairedSurrogate,
+                        None => return Err(ParseError::InvalidUtf8 { index }),
+                    }
                 }
                 3 => Constant::Integer(i32::from_be_bytes(cursor.u32()?.to_be_bytes())),
                 4 => Constant::Float(cursor.u32()?),
@@ -365,5 +372,32 @@ impl ConstantPool {
                 expected: "MethodHandle",
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// JVMS §4.4.7 : un litteral de chaine peut porter un demi-codet isole (les tables de
+    /// `sun/nio/cs/GB18030` du JDK 17). La classe se lit ; la constante n'a pas de texte,
+    /// et un nom qui la designerait reste refuse.
+    #[test]
+    fn a_literal_with_an_unpaired_surrogate_is_read_but_never_names_anything() {
+        // Trois constantes : Utf8 « U+D800 », String -> 1, Class -> 1.
+        let bytes = [0, 4, 1, 0, 3, 0xED, 0xA0, 0x80, 8, 0, 1, 7, 0, 1];
+        let pool = ConstantPool::parse(&mut Cursor::new(&bytes)).expect("lisible");
+        assert!(matches!(pool.get(2), Ok(Constant::String { value: 1 })));
+        assert!(pool.utf8(1).is_err(), "aucun texte");
+        assert!(pool.class_name(3).is_err(), "aucun nom");
+    }
+
+    #[test]
+    fn a_malformed_utf8_constant_is_still_refused() {
+        let bytes = [0, 2, 1, 0, 1, 0xC3];
+        assert_eq!(
+            ConstantPool::parse(&mut Cursor::new(&bytes)),
+            Err(ParseError::InvalidUtf8 { index: 1 })
+        );
     }
 }
