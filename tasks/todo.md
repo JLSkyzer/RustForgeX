@@ -1543,13 +1543,13 @@ Aucun n'a été reproduit par l'audit ; une case n'est cochée qu'après un test
 - [x] Exécution 7 : buffer fantôme non commitable
 - [x] Exécution 8 : `Ledger` compare les empreintes
 - [ ] Préalable à tout branchement : hook Java des écritures du monde alimentant `drain_external_writes` (ADR-103)
-- [ ] `finish_run` compte une violation pour un buffer fantôme déjà jeté (R-462)
+- [x] `finish_run` : un buffer fantôme déjà jeté n'est plus une violation (R-462)
 - [x] FFI 1 : en `HALTED`, le côté Java arrête sondes, tick, analyse et base (T-362 côté
       Java ; pas encore vérifié en jeu)
 - [x] FFI 2 : un tampon remis à Java n'est jamais libéré (test)
 - [~] FFI 3 : voir Java 1
 - [x] FFI 4 : `runtime.panic_threshold` appliqué par sous-système (ADR-110) ; pas vérifié en jeu
-- [ ] FFI 5 : publication de l'analyse sous le verrou global (connu)
+- [x] FFI 5 : publication de l'analyse par tranches de 64 unités
 - [x] FFI 6 et 7 : `HALTED` relu tous les 600 ticks, symboles JNI sous garde (ADR-107) ; reste la panic isolée d'un point d'entrée à tableau, non consignée
 - [ ] À vérifier en jeu : sur client CurseForge, les classes `net/minecraftforge/**` semblent n'être jamais ciblées (déduit du code)
 - [x] Outils 1 : une restauration ratée vide son journal et annonce un succès
@@ -1660,9 +1660,9 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
 
 - [x] Essai « deux-mondes » lancé à 06:13 : relire `rfx-essai/resultats/<horodatage>-deux-mondes/` et latest.log, vérifier que le verrou est vidé, puis commiter le scénario (tools/essai-client, non commité).
 - [x] Lot analyseur intégré le 2026-12-10 (Analyseur 2 à 7, ADR-108).
-- [ ] Analyseur 9 : exception levée puis rattrapée dans la même méthode, valeur publiée non échappée (à reproduire).
+- [x] Analyseur 9 corrigé, avec trois cas voisins (borne de sources, objet rendu à deux niveaux, confinement sans le bon verrou) (ADR-113).
 - [ ] Mesurer en jeu le coût des arêtes `<clinit>` (ADR-108) : durée d'analyse, unités inconnues avec cibles de mixin ; relancer les acceptances C-07 de rfx-bench.
-- [ ] `mutf8.rs` : `sun/nio/cs/GB18030` du JDK 17 refusée (observé, cause supposée : demi-codet isolé).
+- [x] `GB18030` du JDK 17 lue : un demi-codet isolé en littéral ne fait plus refuser la classe.
 - [x] Analyseur 8 corrigé le 2026-12-10 (ADR-102).
 
 ## Essai « deux-mondes » du 2026-12-10
@@ -1673,7 +1673,7 @@ commence qu'une fois la 1.0.0 publiée ; rien de ce qui suit ne doit infléchir 
 - [ ] Mesures du second monde non obtenues (le plantage du modpack arrive 6 à 10 s après l'entrée) : à voir sur un modpack sans ce défaut, ou en retirant ce qu'il faut dans la copie.
 - [x] Jar factice de l'installeur (10 octets) ignoré sans avertissement ; verrou partagé lu et récrit sans perdre les octets d'une autre session ; `--restaurer` ne touche rien hors de l'instance visée (réaudit).
 - [x] Ordonnanceur 5 : le fil qui attend n'aide que son groupe (ADR-109, option A choisie par Killian). Reste assumé : tâche du groupe non coopérative (R-434) ou sans échéance `THIS_TICK`, pas d'escalade FM-24 hors graphe.
-- [ ] ADR-110 : capturer les panics du fil dédié de `rfx-cache` (ordonnanceur non démarré)
+- [x] ADR-110 : panics du fil dédié de `rfx-cache` comptées
 - [ ] M4 : une analyse désactivée doit ramener les décisions appliquées à `JAVA_ONLY`
 - [x] Réaudit du 2026-12-10 : bannissements rendus au retour d'un code déjà fautif (R-512) ; un `tick_begin` tardif ne referme plus la fenêtre critique d'une mesure désactivée (ADR-110). Aucun défaut grave.
 
@@ -1693,3 +1693,16 @@ Résultats : `rfx-essai/resultats/2026-12-10_23-31-43-deux-mondes/`. Une seule e
   établie.
 - [x] `/rfx status` n'affiche plus de numéro de jalon dans son titre (il disait M1).
 
+
+## Nuit du 2026-12-11 (autonomie)
+- [x] Lecture de la hiérarchie interrompue reprise au lancement suivant (ADR-111). En jeu : voir
+  « lecture reprise d'un lancement interrompu », puis un graphe après plusieurs sessions courtes.
+- [x] Base et classement : verrou global tenu par tranches. En jeu : relire
+  `rfx.lock.worst_hold_ns{holder=database,report,publication}`.
+- [x] Fermeture de la fenêtre critique : réveil des workers seulement s'il reste du travail de fond.
+  Effet sur les accroches lentes : hypothèse, non vérifiée.
+- [x] Acceptances C-07 relancées après ADR-108 : atteintes (0 faux résolu), coût fort (ADR-108).
+- [ ] Coût des initialiseurs statiques (ADR-108) : correctif en cours.
+- [ ] Empreinte recalculée entière à chaque lancement (112 s) : gardée telle quelle, la raccourcir
+  affaiblirait ADR-100. Décision de Killian s'il le souhaite.
+- [ ] M4 : analyse désactivée -> décisions appliquées à `JAVA_ONLY` (rien n'est appliqué à ce jalon).

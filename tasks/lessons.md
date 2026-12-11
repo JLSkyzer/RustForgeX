@@ -991,3 +991,11 @@ conclure qu'un écart vient du jeu, relire ce que le test lui-même rend variabl
 - [2026-12-10] | le fil autoritatif « aidait » en prenant la tête d'une file globale et pouvait exécuter un travail qu'il n'attendait pas | aide pensée par priorité seulement | un fil qui aide en attendant ne prend que le travail de ce qu'il attend
 
 - [2026-12-10] | couper un sous-système au milieu d'un tick aurait laissé la fenêtre critique ouverte, et la base n'aurait plus jamais écrit | `tick_begin` ouvre un état que seul `tick_end` referme | désactiver un composant, c'est aussi relâcher chaque état global qu'il a posé ; l'écrire en test
+
+- [2026-12-11] | une lecture de plusieurs minutes ne gardait que son résultat final, une session courte repartait de zéro | rien n'était écrit avant la fin | un travail de fond plus long qu'une session garde son avancement, sous la même clé d'invalidation que le résultat, et sous une forme qui ne peut pas passer pour complète
+
+- [2026-12-11] | des parcours « par tranches » ou groupés tenaient encore le verrou global plusieurs millisecondes à la taille réelle | essais faits avec quelques dizaines d'unités ; tampons grandissant sous le verrou, dernière tranche traitant tout le reste | tout parcours sous le verrou partagé se mesure au plafond configuré ; borner aussi la fin de cycle et réserver d'avance les tampons
+
+- [2026-12-11] | une borne qui élargit une valeur vers Unknown faisait perdre ce qu'elle absorbait | élargir était cru suffisant | ce qu'une valeur abstraite élargie remplace garde son pire cas (échappé)
+
+- [2026-12-11] | une comparaison avant/après mesurait deux fois le même binaire | source extraite par `git archive` (dates anciennes) avec un `target` partagé | un répertoire `target` par source comparée, et vérifier que les binaires diffèrent
