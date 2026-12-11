@@ -4,9 +4,11 @@
 //! Ces faits ne disent encore rien des domaines memoire (DM-06) : c'est la phase
 //! suivante qui les en deduit, a partir des classes et des sources.
 
+use std::collections::BTreeSet;
+
 use rfx_bytecode::{CallTarget, InvokeKind, MemberRef, ParseError};
 
-use super::value::Sources;
+use super::value::{Source, Sources};
 
 /// Ce qu'un acces atteint.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,8 +68,7 @@ pub struct Monitor {
     pub lock: Sources,
 }
 
-/// Un `athrow` qu'aucun gestionnaire universel de la methode ne couvre : l'exception
-/// peut en sortir.
+/// Un `athrow`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Throw {
     /// Position de l'instruction.
@@ -90,13 +91,21 @@ pub struct MethodFacts {
     pub allocations: Vec<Allocation>,
     /// Prises de verrou.
     pub monitors: Vec<Monitor>,
-    /// Exceptions qui peuvent sortir par `athrow`.
+    /// Exceptions qui peuvent sortir par `athrow` : aucun gestionnaire universel de la
+    /// methode ne couvre l'instruction.
     pub throws: Vec<Throw>,
+    /// Exceptions levees sous un gestionnaire universel : elles ne sortent pas par la,
+    /// mais le gestionnaire les recoit sans lien avec leur origine, et peut les publier.
+    /// La valeur levee s'echappe donc aussi.
+    pub caught_throws: Vec<Throw>,
     /// Origine des references rendues ; `None` si la methode ne rend pas de reference.
     pub returns: Option<Sources>,
     /// Unions que la borne de sources a rendues inconnues : perte de precision, jamais
     /// de surete.
     pub widened: u32,
+    /// Sources absorbees par la borne : on ne sait plus ou elles vont, elles sont tenues
+    /// pour echappees.
+    pub lost: BTreeSet<Source>,
     /// Travail de l'analyse.
     pub work: Work,
 }

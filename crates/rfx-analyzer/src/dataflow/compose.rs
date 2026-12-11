@@ -12,10 +12,11 @@
 //! # Echappement
 //!
 //! Une racine s'echappe si elle est passee a un parametre qui s'echappe chez l'appele,
-//! levee, ou ecrite dans une base partagee, un parametre ou une allocation qui
-//! s'echappe ; jusqu'au point fixe. Un parametre ecrit dans une allocation que la
-//! methode rend s'echappe aussi : l'appelant ne doit pas croire local un objet
-//! atteignable par ce qu'on lui rend. Une allocation seulement rendue reste locale ici :
+//! levee (meme rattrapee sur place), absorbee par la borne de sources, ou ecrite dans
+//! une base partagee, un parametre ou une allocation qui s'echappe ; jusqu'au point
+//! fixe. Un parametre ecrit dans une allocation que la methode rend, directement ou a
+//! travers d'autres allocations, s'echappe aussi : l'appelant ne doit pas croire local
+//! un objet atteignable par ce qu'on lui rend. Une allocation seulement rendue reste locale ici :
 //! avant le retour, personne d'autre ne la voit.
 //!
 //! Une reference relue dans un objet ou un tableau est tenue pour partagee, sans lien
@@ -186,8 +187,11 @@ pub(super) fn summarize(
             }
         }
     }
-    for throw in &facts.throws {
+    for throw in facts.throws.iter().chain(&facts.caught_throws) {
         escape.mark(&roots.of(&throw.value));
+    }
+    for source in &facts.lost {
+        escape.mark(&roots.of(&Sources::one(*source)));
     }
     if let Some(returned) = &facts.returns {
         for root in roots.of(returned) {
@@ -246,6 +250,8 @@ pub(super) fn summarize(
             Some((base, roots.of(value)))
         })
         .collect();
+    // Allocations atteignables depuis ce que la methode rend, a toute profondeur.
+    let mut inside = escape.returned.clone();
     loop {
         let mut changed = false;
         for (base, value) in &stores {
@@ -257,12 +263,14 @@ pub(super) fn summarize(
                 changed |= escape.mark(value);
             } else if base.as_ref().is_some_and(|base| {
                 base.iter()
-                    .any(|root| matches!(root, Root::Alloc(site) if escape.returned.contains(site)))
+                    .any(|root| matches!(root, Root::Alloc(site) if inside.contains(site)))
             }) {
                 for root in value {
-                    if let Root::Param(p) = root {
-                        changed |= escape.params.insert(*p);
-                    }
+                    changed |= match *root {
+                        Root::Param(p) => escape.params.insert(p),
+                        Root::Alloc(site) => inside.insert(site),
+                        Root::Shared => false,
+                    };
                 }
             }
         }

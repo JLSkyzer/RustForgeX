@@ -20,7 +20,8 @@
 //! # Surete
 //!
 //! Toute incertitude elargit, aucune ne reduit : une union qui depasse la borne de
-//! sources devient [`Source::Unknown`], une variable locale de natures differentes
+//! sources devient [`Source::Unknown`] et ce qu'elle absorbe est tenu pour echappe, une
+//! valeur levee s'echappe meme rattrapee sur place, une variable locale de natures differentes
 //! selon le chemin devient inutilisable, et une methode que l'analyse ne comprend pas
 //! ou qui depasse son budget rend [`Unanalysable`], jamais des faits partiels.
 
@@ -44,7 +45,7 @@ pub use interproc::{
     WorkloadEffects, MAX_PASSES_PER_METHOD,
 };
 pub use summary::Summary;
-pub use value::{Frame, Source, Sources, Value, MAX_SOURCES};
+pub use value::{Frame, Source, Sources, Value, Widening, MAX_SOURCES};
 
 use rfx_bytecode::{access, method_signature, ClassFile, MethodInfo, Slot};
 

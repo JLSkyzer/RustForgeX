@@ -1,5 +1,6 @@
 //! Regressions des constats de l'audit de l'analyseur, sur les classes `audit` de
-//! `rfx-bytecode/tests/fixtures`. L'index ne contient pas le JDK.
+//! `rfx-bytecode/tests/fixtures`. L'index ne contient pas le JDK, mais le bouchon
+//! `java/lang/Throwable` de `classes/stubs`.
 
 use std::path::PathBuf;
 
@@ -7,15 +8,17 @@ use rfx_analyzer::dataflow::{
     analyze, intraprocedural_effects, workload_effects, DataflowLimits, DomainTable,
     WorkloadEffects,
 };
+use rfx_analyzer::thread::ThreadSafetyTable;
 use rfx_analyzer::{CallGraph, ClassIndex, Limits, MethodRef};
 use rfx_bytecode::ClassFile;
 use rfx_model::{Domain, Domains, Precision};
 
 fn classes() -> Vec<ClassFile> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../rfx-bytecode/tests/fixtures/classes/audit");
-    std::fs::read_dir(dir)
-        .expect("classes de test")
+    let fixtures =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../rfx-bytecode/tests/fixtures/classes");
+    ["audit", "stubs/java/lang"]
+        .into_iter()
+        .flat_map(|dir| std::fs::read_dir(fixtures.join(dir)).expect("classes de test"))
         .map(|entry| {
             let bytes = std::fs::read(entry.expect("entree").path()).expect("lecture");
             ClassFile::parse(&bytes).expect("lisible")
@@ -177,6 +180,76 @@ fn an_implicit_static_initializer_is_part_of_the_unit() {
     .map(|(name, _)| name)
     .collect();
     assert!(missed.is_empty(), "initialiseur absent : {missed:?}");
+}
+
+/// Les racines `audit/{class}.{name}()V` dont l'ecriture sur l'objet publie est tenue
+/// pour locale.
+fn publications_missed<'a>(class: &str, names: &[&'a str]) -> Vec<&'a str> {
+    names
+        .iter()
+        .copied()
+        .filter(|name| !published_write_is_shared(&effects(class, name, "()V")))
+        .collect()
+}
+
+#[test]
+fn an_exception_caught_where_it_is_thrown_can_be_published() {
+    let missed = publications_missed(
+        "Caught",
+        &["catchThrowable", "catchAndStore", "calleeCatches"],
+    );
+    assert!(missed.is_empty(), "ecriture tenue pour locale : {missed:?}");
+    // Rattrapee sur place : rien n'en sort.
+    let found = effects("Caught", "catchThrowable", "()V");
+    assert!(!found.side_effects.throws_observable);
+}
+
+#[test]
+fn a_value_lost_to_the_source_bound_still_escapes() {
+    let missed = publications_missed(
+        "Widened",
+        &["merged", "returnedAmongMany", "calleePublishesAmongMany"],
+    );
+    assert!(missed.is_empty(), "ecriture tenue pour locale : {missed:?}");
+}
+
+#[test]
+fn the_intraprocedural_phase_sees_a_value_lost_to_the_source_bound() {
+    let all = classes();
+    let class = all
+        .iter()
+        .find(|c| c.name == "audit/Widened")
+        .expect("Widened");
+    let method = class.method("merged", "()V").expect("merged");
+    let facts = analyze(class, method, &DataflowLimits::DEFAULT).expect("analysable");
+    let found = intraprocedural_effects(&facts, &index(), &DomainTable::new());
+    // Le tableau est le seul objet publie dans lequel la methode ecrit un element.
+    assert!(
+        found.writes.domains.contains(Domain::Unknown),
+        "{:?}",
+        found.writes
+    );
+}
+
+#[test]
+fn a_parameter_kept_two_levels_inside_a_returned_object_escapes() {
+    let missed = publications_missed("Widened", &["returnedNested", "returnedNestedReversed"]);
+    assert!(missed.is_empty(), "ecriture tenue pour locale : {missed:?}");
+}
+
+#[test]
+fn a_private_field_written_without_its_lock_is_not_confined() {
+    let index = index();
+    let table = ThreadSafetyTable::new();
+    let missed: Vec<&str> = ["Peer", "Tally", "Bumped", "Gift"]
+        .into_iter()
+        .filter(|name| !table.is_unsafe(&index, &format!("audit/{name}")))
+        .collect();
+    assert!(missed.is_empty(), "classe tenue pour sure : {missed:?}");
+    assert!(
+        !table.is_unsafe(&index, "audit/Sound"),
+        "chaque ecriture est protegee"
+    );
 }
 
 #[test]

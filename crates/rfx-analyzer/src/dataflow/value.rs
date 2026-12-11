@@ -1,5 +1,7 @@
 //! Valeurs abstraites de l'interpretation : origine des references (ADR-055).
 
+use std::collections::BTreeSet;
+
 use rfx_bytecode::Slot;
 
 /// Origine possible d'une reference. Un site est designe par la position de son
@@ -142,6 +144,29 @@ impl Value {
     }
 }
 
+/// Ce que la borne de sources a fait perdre.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Widening {
+    /// Unions que la borne a rendues inconnues.
+    pub unions: u32,
+    /// Sources absorbees par [`Source::Unknown`] : on ne sait plus ou elles vont.
+    pub lost: BTreeSet<Source>,
+}
+
+impl Widening {
+    /// Union de `a` et `b`, en retenant ce qu'elle absorbe. Une union avec un ensemble
+    /// deja inconnu absorbe aussi.
+    pub fn union(&mut self, a: &Sources, b: &Sources) -> Sources {
+        let (union, lost) = a.union(b);
+        self.unions += u32::from(lost);
+        if union.is_unknown() {
+            self.lost
+                .extend(a.iter().chain(b.iter()).filter(|s| *s != Source::Unknown));
+        }
+        union
+    }
+}
+
 /// Etat en un point du code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
@@ -156,14 +181,14 @@ pub struct Frame {
 pub struct Mismatch;
 
 impl Frame {
-    /// Joint `other` dans `self`. Rend `true` si `self` a change ; compte dans
-    /// `widened` les unions que la borne a rendues inconnues.
+    /// Joint `other` dans `self`. Rend `true` si `self` a change ; retient dans
+    /// `widening` ce que la borne de sources a fait perdre.
     ///
     /// # Errors
     ///
     /// [`Mismatch`] si les piles different de hauteur ou de nature : le code n'est pas
     /// verifiable, aucune valeur ne peut etre choisie.
-    pub fn join(&mut self, other: &Self, widened: &mut u32) -> Result<bool, Mismatch> {
+    pub fn join(&mut self, other: &Self, widening: &mut Widening) -> Result<bool, Mismatch> {
         if self.stack.len() != other.stack.len() || self.locals.len() != other.locals.len() {
             return Err(Mismatch);
         }
@@ -171,8 +196,7 @@ impl Frame {
         for (mine, theirs) in self.stack.iter_mut().zip(&other.stack) {
             match (*mine, theirs) {
                 (Value::Ref(a), Value::Ref(b)) => {
-                    let (union, lost) = a.union(b);
-                    *widened += u32::from(lost);
+                    let union = widening.union(&a, b);
                     changed |= union != a;
                     *mine = Value::Ref(union);
                 }
@@ -182,11 +206,7 @@ impl Frame {
         }
         for (mine, theirs) in self.locals.iter_mut().zip(&other.locals) {
             let joined = match (*mine, theirs) {
-                (Value::Ref(a), Value::Ref(b)) => {
-                    let (union, lost) = a.union(b);
-                    *widened += u32::from(lost);
-                    Value::Ref(union)
-                }
+                (Value::Ref(a), Value::Ref(b)) => Value::Ref(widening.union(&a, b)),
                 (a, b) if a == *b => a,
                 _ => Value::Top,
             };
@@ -236,18 +256,30 @@ mod tests {
             locals: vec![p(2), Value::Prim, p(3)],
             stack: vec![p(4)],
         };
-        let mut widened = 0;
-        assert_eq!(a.join(&b, &mut widened), Ok(true));
+        let mut widening = Widening::default();
+        assert_eq!(a.join(&b, &mut widening), Ok(true));
         assert_eq!(a.locals[2], Value::Top, "int ou reference : inutilisable");
         assert!(matches!(a.locals[0], Value::Ref(s) if s.contains(Source::Param(2))));
-        assert_eq!(a.join(&b, &mut widened), Ok(false), "point fixe");
+        assert_eq!(a.join(&b, &mut widening), Ok(false), "point fixe");
 
         let wide = Frame {
             locals: a.locals.clone(),
             stack: vec![Value::Wide],
         };
-        assert_eq!(a.join(&wide, &mut widened), Err(Mismatch));
-        assert_eq!(widened, 0);
+        assert_eq!(a.join(&wide, &mut widening), Err(Mismatch));
+        assert_eq!(widening, Widening::default());
+    }
+
+    #[test]
+    fn a_union_that_becomes_unknown_remembers_what_it_absorbed() {
+        let mut widening = Widening::default();
+        let new = Sources::one(Source::New(3));
+        assert!(widening.union(&Sources::UNKNOWN, &new).is_unknown());
+        assert_eq!(
+            widening.unions, 0,
+            "deja inconnu : la borne n'est pas atteinte"
+        );
+        assert!(widening.lost.contains(&Source::New(3)));
     }
 
     #[test]

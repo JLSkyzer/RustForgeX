@@ -5,8 +5,9 @@
 //!
 //! - Un objet alloue par la methode et qui ne s'en echappe pas est local : ses acces ne
 //!   touchent aucun domaine. Il s'echappe s'il est ecrit dans un champ, un statique ou
-//!   un tableau non local, passe a un appel, rendu ou leve ; ce qui est ecrit dans un
-//!   objet qui s'echappe s'echappe aussi.
+//!   un tableau non local, passe a un appel, rendu ou leve (meme rattrape sur place),
+//!   ou absorbe par la borne de sources ; ce qui est ecrit dans un objet qui s'echappe
+//!   s'echappe aussi.
 //! - Un champ d'instance prend les domaines de sa classe de reference
 //!   ([`DomainTable`]) ; sans domaine, `Unknown`.
 //! - Un statique est `JavaStatics` s'il appartient au JDK, `ModStatics` sinon.
@@ -103,10 +104,20 @@ pub fn escaping_allocations(facts: &MethodFacts) -> BTreeSet<u32> {
         .iter()
         .flat_map(|call| call.args.iter().flatten())
         .chain(facts.returns.iter())
-        .chain(facts.throws.iter().map(|throw| &throw.value));
+        .chain(
+            facts
+                .throws
+                .iter()
+                .chain(&facts.caught_throws)
+                .map(|throw| &throw.value),
+        );
     for sources in direct {
         escaping.extend(new_sites(sources));
     }
+    escaping.extend(facts.lost.iter().filter_map(|source| match source {
+        Source::New(site) => Some(*site),
+        _ => None,
+    }));
     let loaded: BTreeSet<u32> = facts
         .reads
         .iter()

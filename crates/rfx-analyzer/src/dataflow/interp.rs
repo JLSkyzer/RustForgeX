@@ -12,7 +12,7 @@ use rfx_bytecode::{apply_stack_op, Handler, Instruction, Op, Slot};
 use super::facts::{
     Access, Allocation, CallFact, MethodFacts, Monitor, Target, Throw, Unanalysable, Work,
 };
-use super::value::{Frame, Source, Sources, Value};
+use super::value::{Frame, Source, Sources, Value, Widening};
 
 /// Budget de l'analyse d'une methode. Le depasser rend la methode non analysee, donc
 /// d'effet inconnu : jamais un resultat partiel.
@@ -138,7 +138,7 @@ pub(super) fn run(
     let mut queued = vec![false; count];
     let mut visits = vec![0_u32; count];
     let mut pending = vec![0_usize];
-    let mut widened = 0_u32;
+    let mut widening = Widening::default();
     entries[0] = Some(entry);
     queued[0] = true;
 
@@ -152,7 +152,7 @@ pub(super) fn run(
         let mut edge = |to: usize, incoming: &Frame| -> Result<(), Unanalysable> {
             let changed = match &mut entries[to] {
                 Some(known) => known
-                    .join(incoming, &mut widened)
+                    .join(incoming, &mut widening)
                     .map_err(|_| incoherent("piles differentes a une jonction"))?,
                 slot @ None => {
                     *slot = Some(incoming.clone());
@@ -195,7 +195,8 @@ pub(super) fn run(
             &mut |_, _| Ok(()),
         )?;
     }
-    facts.widened += widened;
+    facts.widened += widening.unions;
+    facts.lost.append(&mut widening.lost);
     facts.work = Work {
         blocks: u32::try_from(count).unwrap_or(u32::MAX),
         cells: cells as u64,
@@ -493,8 +494,10 @@ fn step(
             if *slot == Some(Slot::Ref) {
                 let value = pop_ref(stack)?;
                 if let Some(facts) = facts {
-                    let (union, lost) = facts.returns.unwrap_or(Sources::NULL).union(&value);
-                    facts.widened += u32::from(lost);
+                    let mut widening = Widening::default();
+                    let union = widening.union(&facts.returns.unwrap_or(Sources::NULL), &value);
+                    facts.widened += widening.unions;
+                    facts.lost.append(&mut widening.lost);
                     facts.returns = Some(union);
                 }
             }
@@ -502,10 +505,13 @@ fn step(
         }
         Op::Throw => {
             let value = pop_ref(stack)?;
-            if !caught_all {
-                if let Some(facts) = facts {
-                    facts.throws.push(Throw { offset, value });
-                }
+            if let Some(facts) = facts {
+                let throws = if caught_all {
+                    &mut facts.caught_throws
+                } else {
+                    &mut facts.throws
+                };
+                throws.push(Throw { offset, value });
             }
             stack.clear();
         }

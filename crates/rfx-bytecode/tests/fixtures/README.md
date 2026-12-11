@@ -11,6 +11,8 @@ Après toute modification d'une source, recompiler depuis ce répertoire, puis r
 javac --release 17 -encoding UTF-8 -d classes src/fixtures/*.java
 javac --release 17 -encoding UTF-8 -d classes src/corpus/*.java $(find src/net -name "*.java")
 javac --release 17 -encoding UTF-8 -d classes src/audit/*.java
+javac -source 17 -target 17 -encoding UTF-8 --patch-module java.base=src/stubs \
+    -d classes/stubs src/stubs/java/lang/Throwable.java
 ```
 
 Compilé avec `javac 17.0.20.1` (Eclipse Adoptium). Le bytecode couvre ce que les tests
@@ -82,6 +84,12 @@ javac -encoding UTF-8 --add-exports java.base/jdk.internal.org.objectweb.asm=ALL
 java --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED \
     -cp "$OUT" generator.CondyGenerator classes
 ```
+
+`audit` couvre aussi (ADR-113) : `Caught`, une exception levée puis rattrapée sur place ;
+`Widened`, plus de sources que la borne n'en garde, et un paramètre rangé à deux niveaux
+dans un objet rendu ; `Confinement`, des champs privés écrits sans le bon verrou. `Caught`
+s'appuie sur `src/stubs/java/lang/Throwable.java`, un **bouchon écrit pour ce projet**
+dont le constructeur ne publie pas `this` ; aucun code du JDK n'y est repris.
 
 `corpus` est le corpus annoté de C-11 (T-204, ADR-071) : 150 méthodes en sept familles,
 chacune portant sa vérité (`@W.<Domaine>`, les domaines qu'elle écrit réellement). Les

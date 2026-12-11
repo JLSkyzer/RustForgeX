@@ -27,7 +27,8 @@ use rfx_model::{DeterminismFacts, Domain, Precision, ThreadFacts, Tri};
 
 use crate::callgraph::CallGraph;
 use crate::dataflow::{
-    escaping_allocations, DomainTable, GraphFacts, Source, Sources, Target, WorkloadEffects,
+    analyze, escaping_allocations, DataflowLimits, DomainTable, GraphFacts, Source, Sources,
+    Target, WorkloadEffects,
 };
 use crate::hierarchy::{ClassIndex, OBJECT};
 
@@ -57,10 +58,10 @@ const MAX_DEPTH: usize = 256;
 ///
 /// Une classe est non sure entre fils si elle, ou une de ses super-classes, declare un
 /// champ ni `final` ni `volatile` qui est soit non prive, soit prive mais dans un nid
-/// (des classes imbriquees peuvent l'ecrire), soit ecrit par une de ses methodes autre
-/// que le constructeur (ou `<clinit>` pour un statique) et non `synchronized`. Une
-/// classe dont le bytecode ou une super-classe manque est tenue pour non sure ; ce
-/// resultat-la n'est pas memorise, le bytecode pouvant arriver plus tard.
+/// (des classes imbriquees peuvent l'ecrire), soit ecrit sans que la construction ni le
+/// verrou de son porteur ne protege l'ecriture ([`written_unprotected`]). Une classe dont
+/// le bytecode ou une super-classe manque est tenue pour non sure ; ce resultat-la n'est
+/// pas memorise, le bytecode pouvant arriver plus tard.
 #[derive(Debug, Default)]
 pub struct ThreadSafetyTable {
     memo: RefCell<HashMap<String, bool>>,
@@ -105,7 +106,7 @@ fn compute_unsafe(index: &ClassIndex, class: &str) -> Option<bool> {
             field.is_plain_mutable()
                 && (field.access & access::PRIVATE == 0
                     || file.nested
-                    || written_outside_construction(file, field))
+                    || written_unprotected(file, field))
         });
         if mutable {
             return Some(true);
@@ -115,26 +116,43 @@ fn compute_unsafe(index: &ClassIndex, class: &str) -> Option<bool> {
     None
 }
 
-/// `true` si une methode de `class`, hors construction et non `synchronized`, ecrit
-/// `field` ; une methode illisible est tenue pour l'ecrire.
-fn written_outside_construction(class: &ClassFile, field: &FieldInfo) -> bool {
+/// `true` si une methode de `class` ecrit `field` sans que la construction ni le bon
+/// verrou ne protege l'ecriture ; une methode illisible est tenue pour l'ecrire.
+///
+/// Un statique n'est protege que dans `<clinit>` et dans une methode `static
+/// synchronized` (verrou de la classe). Un champ d'instance ne l'est que dans `<init>` et
+/// dans une methode `synchronized` d'instance, et seulement sur `this` : ni le
+/// constructeur ni le verrou ne couvrent un autre objet (ADR-113).
+fn written_unprotected(class: &ClassFile, field: &FieldInfo) -> bool {
     let builder = if field.is_static() {
         "<clinit>"
     } else {
         "<init>"
     };
+    let this = Sources::one(Source::Param(0));
+    let named = |target: &MemberRef| target.owner == class.name && target.name == field.name;
     class.methods.iter().any(|method| {
-        if method.name == builder || method.access & access::SYNCHRONIZED != 0 {
+        let synced =
+            method.access & access::SYNCHRONIZED != 0 && method.is_static() == field.is_static();
+        let protects = method.name == builder || synced;
+        if protects && field.is_static() {
             return false;
         }
         let Ok(instructions) = class.instructions(method) else {
             return true;
         };
-        instructions.iter().any(|insn| match &insn.op {
-            Op::PutField(target) | Op::PutStatic(target) => {
-                target.owner == class.name && target.name == field.name
-            }
+        let writes = instructions.iter().any(|insn| match &insn.op {
+            Op::PutField(target) | Op::PutStatic(target) => named(target),
             _ => false,
+        });
+        if !writes || !protects {
+            return writes;
+        }
+        let Ok(facts) = analyze(class, method, &DataflowLimits::DEFAULT) else {
+            return true;
+        };
+        facts.writes.iter().any(|write| {
+            matches!(&write.target, Target::Field(target) if named(target)) && write.base != this
         })
     })
 }
