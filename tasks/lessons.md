@@ -999,3 +999,5 @@ conclure qu'un écart vient du jeu, relire ce que le test lui-même rend variabl
 - [2026-12-11] | une borne qui élargit une valeur vers Unknown faisait perdre ce qu'elle absorbait | élargir était cru suffisant | ce qu'une valeur abstraite élargie remplace garde son pire cas (échappé)
 
 - [2026-12-11] | une comparaison avant/après mesurait deux fois le même binaire | source extraite par `git archive` (dates anciennes) avec un `target` partagé | un répertoire `target` par source comparée, et vérifier que les binaires diffèrent
+
+- [2026-12-11] | une comparaison avant/après a tourné avec l'ancien analyseur | trois copies du dépôt partageaient un `--target-dir`, cargo juge la fraîcheur par date | un dossier de build par copie comparée, et vérifier qu'un chiffre déjà connu ressort avant de conclure

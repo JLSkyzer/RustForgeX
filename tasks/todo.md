@@ -1702,7 +1702,8 @@ Résultats : `rfx-essai/resultats/2026-12-10_23-31-43-deux-mondes/`. Une seule e
 - [x] Fermeture de la fenêtre critique : réveil des workers seulement s'il reste du travail de fond.
   Effet sur les accroches lentes : hypothèse, non vérifiée.
 - [x] Acceptances C-07 relancées après ADR-108 : atteintes (0 faux résolu), coût fort (ADR-108).
-- [ ] Coût des initialiseurs statiques (ADR-108) : correctif en cours.
+- [x] Coût des initialiseurs statiques ramené près d'avant l'ADR-108 (ADR-114) ; à mesurer en jeu.
+- [ ] C-07 : conclusions dépendantes des classes déjà chargées (borne de tours), à examiner.
 - [ ] Empreinte recalculée entière à chaque lancement (112 s) : gardée telle quelle, la raccourcir
   affaiblirait ADR-100. Décision de Killian s'il le souhaite.
 - [ ] M4 : analyse désactivée -> décisions appliquées à `JAVA_ONLY` (rien n'est appliqué à ce jalon).
