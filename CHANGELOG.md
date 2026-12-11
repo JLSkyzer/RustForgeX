@@ -13,6 +13,8 @@ transformé en rien.
 
 #### Modifié
 
+- C-04 : les classes de Forge (`forge-universal`) sont désormais sondées ; elles ne l'étaient
+  sur aucune installation de production.
 - C-40 : `artifactVerify` contrôle la version du manifeste (et le tag) et la présence dans
   `NOTICE` de chaque bibliothèque embarquée ; `NOTICE` en omettait quatre
   (`crossbeam-deque`, `crossbeam-epoch`, `crossbeam-utils`, `windows_x86_64_msvc`).

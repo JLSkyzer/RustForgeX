@@ -1720,5 +1720,6 @@ Une exécution ; une autre session pouvait tourner en parallèle : durées indic
   (`Handle is not valid`) : le contournement n'est pas fiable. Mesures du second monde non refaites.
 - [ ] L'analyse n'a toujours pas fini sur cette session (empreinte en 59 s) : point de reprise et
   coût des initialiseurs à vérifier sur une session plus longue.
-- [ ] Serveur dédié avec les classes de Forge sondées : en file.
+- [x] Serveur dédié (`RFX-Bench-Server`, 273 mods, Forge 47.4.23) : « Done », `/rfx status`, arrêt
+  propre, 0 enregistrement perdu, classes de Forge sondées ; jars d'origine restaurés.
 

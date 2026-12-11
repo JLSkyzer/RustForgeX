@@ -93,6 +93,24 @@ class LaunchUniverseTest {
         assertFalse(TargetScanner.tooSmallForAnArchive(real));
     }
 
+    @Test
+    @DisplayName("Client : les classes de Forge de cette version sont ciblées, pas son chargeur")
+    void theForgeUniversalJarOfThisLaunchIsTargeted(@TempDir Path root) throws IOException {
+        Path shared = sharedLibraries(root);
+        Path loader = shared.resolve(
+                "net/minecraftforge/fmlloader/1.20.1-47.4.20/fmlloader-1.20.1-47.4.20.jar");
+        jar(loader, "net/minecraftforge/fml/Loader");
+        System.setProperty(LIBRARY_DIRECTORY, shared.toString());
+        System.setProperty(CLASS_PATH, loader.toString());
+
+        Set<String> targets = TargetScanner.scan(gameWithMod(root), false);
+
+        assertTrue(targets.contains("net/minecraftforge/common/Hook"));
+        assertFalse(targets.contains("net/minecraftforge/common/NewHook"), "autre version");
+        assertFalse(targets.contains("net/minecraftforge/fml/Loader"),
+                "le chargeur n'est pas dans la couche du jeu");
+    }
+
     /** Deux versions du jeu et de Forge, et une bibliothèque d'un autre chargeur. */
     private static Path sharedLibraries(Path root) throws IOException {
         Path shared = root.resolve("Install/libraries");

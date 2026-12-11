@@ -240,6 +240,14 @@ public final class TargetScanner {
                 for (Path version : launch.gameDirectories(libraries)) {
                     scanGameLibraries(version, targets, dedicatedServer);
                 }
+                // Les classes de Forge elles-mêmes vivent dans l'artefact `forge`, hors du
+                // classpath sur un client. Ses autres artefacts servent au chargement et ne
+                // sont pas dans la couche du jeu.
+                for (Path version : launch.forgeDirectories(libraries)) {
+                    if (version.getParent().endsWith("forge")) {
+                        scanGameLibraries(version, targets, dedicatedServer);
+                    }
+                }
             } else {
                 // Une classe d'une autre version n'est jamais chargée : la désigner ne
                 // coûte que de la mémoire, ne pas désigner le jeu coûterait la mesure.
